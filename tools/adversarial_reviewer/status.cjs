@@ -4,7 +4,7 @@ const reasons = {
   author_unauthorized:'Review not performed: the PR author is neither a repository admin nor a named CODEOWNER with write access.',
   disabled:'Review not performed: the Bedrock reviewer is disabled.',
   spending_unresolved:'Review blocked: earlier spending is missing or unattributed. Reconcile the ledger before new inference. A waiver cannot repair spending evidence.',
-  cost_limit:'Automated review blocked by cost.',
+  cost_limit:'Hosted review reached its spending limit. Awaiting local review.',
   budget_exhausted:'Review stopped at its spending limit. Coverage is incomplete.',
   qualification_failed:'Review not performed: live model qualification failed.',
   infrastructure_failed:'Review unavailable: an infrastructure prerequisite failed. Inspect the linked workflow; this is not a code finding.',
@@ -24,12 +24,22 @@ const reasons = {
 const usd = (n, round=Math.floor) => '$'+(round(n/1e7)/100).toFixed(2);
 function render(reason, quote, budget, report) {
   const lines = [reasons[reason] || reasons.infrastructure_failed];
+  const sizing = report?.review_sizing || quote?.review_sizing;
+  if (sizing) {
+    for (const strategy of ['baseline','adaptive']) {
+      const plan = sizing[strategy];
+      if (Number.isSafeInteger(plan?.first_pass_nanodollars) && plan.first_pass_nanodollars >= 0)
+        lines.push(`${strategy} first pass, ${plan.chunks} chunks: ${usd(plan.first_pass_nanodollars,Math.ceil)} (byte-based estimate, excluding qualification, verification and retries; ${plan.complete_evidence ? 'complete' : 'incomplete'} evidence).`);
+    }
+  }
   if (reason === 'cost_limit' && quote?.policy) {
     lines.push(`Next-call reservation: ${usd(quote.next_call_reserved_nanodollars,Math.ceil)}`,
       `Whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}`,
       `PR allowance remaining: ${usd(quote.policy.pr_remaining_nanodollars)} of $2.00`,
       `Daily allowance remaining: ${usd(quote.policy.daily_remaining_nanodollars)} of $5.00`,
       'Daily reset: midnight UTC. The PR allowance does not reset.',
+      '', `Run a local review from trusted main: \`npm run review:local -- ${quote.binding.pr}\`.`,
+      'The default agent is agy. Append claude or codex to select another installed reviewer.',
       '', 'A repository admin can waive automated review for this revision using:',
       '```', `/savior review skip ${quote.binding.head}`, '```',
       'The waiver submits an approval without asserting a code-review pass. Other reviews and required checks still apply.');

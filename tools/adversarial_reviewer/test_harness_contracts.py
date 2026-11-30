@@ -8,11 +8,27 @@ import unittest
 from unittest.mock import patch
 
 from adversarial_review import verify_candidates, _run_model_reviewer
-from quote import create, execution_strategy
+from quote import create, execution_strategy, qualified_strategy
+from review_plan import PlanningError
 from result_cache import source_identity
 
 
 class HarnessContracts(unittest.TestCase):
+    def test_per_file_retry_needs_complete_evidence_and_qualification(self):
+        plans = {s: {'chunks': [{'input_tokens': 100}] * n}
+                 for s, n in [('baseline', 3), ('adaptive', 1)]}
+        qualification = {'qualified': True, 'comparison': {s: {'passed': True} for s in plans}}
+        self.assertEqual(qualified_strategy(plans, qualification), 'adaptive')
+        with patch.dict(os.environ, REVIEW_PLAN_PREFERENCE='baseline'):
+            self.assertIsNone(qualified_strategy(plans, None))
+            self.assertEqual(qualified_strategy(plans, qualification), 'baseline')
+            qualification['comparison']['baseline']['passed'] = False
+            with self.assertRaisesRegex(PlanningError, 'qualification'):
+                qualified_strategy(plans, qualification)
+            plans['baseline']['chunks'][0]['omitted_support'] = ['missing dependency']
+            with self.assertRaisesRegex(PlanningError, 'infeasible'):
+                qualified_strategy(plans, None)
+
     def test_cheapest_qualified_plan_is_bound(self):
         plans = {s: {'chunks': [{'input_tokens': 100}] * n}
                  for s, n in [('baseline', 1), ('adaptive', 3)]}
@@ -66,7 +82,8 @@ class HarnessContracts(unittest.TestCase):
     def test_verification_batches_preserve_findings_and_incompleteness(self):
         candidates = [{'location': 1}, {'location': 2}]
         def size(messages):
-            return 49000 if messages[-1]['content'].count('"finding_id":') == 2 else 47000
+            from model_catalog import input_capacity
+            return input_capacity('verification') + (1 if messages[-1]['content'].count('"finding_id":') == 2 else -1)
         retained = [{'file': 'x:1', 'details': 'verified first finding'}]
         with patch('adversarial_review.estimate_input_units', side_effect=size), \
                 patch('adversarial_review._run_model_reviewer', side_effect=[
@@ -77,7 +94,8 @@ class HarnessContracts(unittest.TestCase):
         self.assertTrue(result[2].startswith('review incomplete:'))
 
     def test_indivisible_verification_never_calls_transport(self):
-        with patch('adversarial_review.estimate_input_units', return_value=48001), \
+        from model_catalog import input_capacity
+        with patch('adversarial_review.estimate_input_units', return_value=input_capacity('verification')+1), \
                 patch('adversarial_review.complete') as transport:
             result = verify_candidates('', [], '', [{'file':'x', 'line':1}], [{'location': 1}], deadline=time.monotonic()+5, supporting_context='')
         transport.assert_not_called()

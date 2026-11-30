@@ -24,9 +24,9 @@ from prompt_profiles import prompts
 from evidence import locations, location_ranges, validate as validate_evidence
 from bedrock_client import BedrockError, complete, estimate_input_units
 from runtime_facts import runtime_facts
+from model_catalog import input_capacity
 
 CHUNK_BYTES = 49152  # 48 KiB; group related file diffs into larger requests.
-CONTEXT_TOKENS = 131072  # 128 KiB; includes evidence locations and supporting context.
 REVIEW_WORKERS = 3
 MAX_CHUNKS = 128
 SUPPORT_BYTES = 32768  # 32 KiB; include complete referenced release helpers.
@@ -59,7 +59,7 @@ RESPONSE_SCHEMA = {
 }
 
 SYSTEM_PROMPT = """You are a careful code reviewer. Determine whether the changes introduce a bug.
-First explain what changed and whether it introduces a defect.
+Use the rationale for the reason behind the verdict. Put each concrete defect in findings.
 Finish evaluating hypotheses before composing the final response. A rejected hypothesis
 is not a finding. If the rationale concludes there is no defect, return an empty findings array.
 For clean changes, give one sentence of at most 25 words. For findings, use at most two short sentences.
@@ -279,8 +279,6 @@ def review_messages(diff, files, doc_context, anchors, candidate=None, supportin
         "Evidence location IDs and source coordinates. Within each inclusive range, IDs and lines advance together. Select one integer ID, not a range. 'file' means metadata:\n"
         + location_ranges(anchors)
         + "\n"
-        + ('Return JSON with "rationale", "findings", and "abstention" fields, in that order.\n'
-           if candidate is None else 'Return JSON containing decisions keyed by finding_id.\n')
     )
     if candidate is not None:
         content += (
@@ -289,6 +287,12 @@ def review_messages(diff, files, doc_context, anchors, candidate=None, supportin
     system = (system_prompt if candidate is None else verification_prompt) + '\n' + runtime_facts()
     system += "\nReturn JSON matching this schema: " + json.dumps(RESPONSE_SCHEMA if candidate is None else verification_schema)
     content += supporting_context
+    if candidate is None:
+        content += ('\nReturn JSON with "rationale", "findings", and "abstention" in that order. '
+                    'Write one sentence of at most 25 words in rationale, stating the deciding reason. '
+                    'Put detailed evidence in findings. Use abstention for uncertainty that prevents a verdict.')
+    else:
+        content += '\nReturn JSON containing decisions keyed by finding_id.'
     return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 
 
@@ -341,13 +345,13 @@ def verify_candidates(diff, files, docs, anchors, candidates, *, deadline, suppo
     batches, batch = [], []
     for finding in candidates:
         proposed = batch + [finding]
-        if estimate_input_units(review_messages(diff, files, docs, anchors, proposed, supporting_context)) > 48000:
+        if estimate_input_units(review_messages(diff, files, docs, anchors, proposed, supporting_context)) > input_capacity('verification'):
             if batch:
                 batches.append(batch)
             batch = [finding]
         else:
             batch = proposed
-        if estimate_input_units(review_messages(diff, files, docs, anchors, batch, supporting_context)) > 48000:
+        if estimate_input_units(review_messages(diff, files, docs, anchors, batch, supporting_context)) > input_capacity('verification'):
             return 'COMMENT', [], 'review incomplete: indivisible verification exceeds capacity; subdivision required.'
     if batch:
         batches.append(batch)
@@ -386,7 +390,7 @@ def _run_model_reviewer(
         messages = review_messages(diff, files, doc_context, anchors, candidate, supporting_context)
     except ValueError as error:
         return 'COMMENT', [], f'review incomplete: {error}.'
-    if estimate_input_units(messages) > 48000:
+    if estimate_input_units(messages) > input_capacity():
         return "COMMENT", [], "review incomplete: prompt exceeds the context budget; subdivision required."
     try:
         response = complete(messages, deadline, purpose="verification" if candidate is not None else "assessment")
