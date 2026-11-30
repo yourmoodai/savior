@@ -4,11 +4,10 @@ Date: 2026-10-20
 
 ## Status
 
-Accepted for implementation. The gateway remains a development path; native
-enforcement and real-client qualification are incomplete. Acceptance does not
-establish complete egress coverage or authorize host activation. The
-[network guide](../network.md#implementation-status) owns implementation status
-and deferrals. ADR 1's qualified Claude mod boundary remains separate.
+Accepted for development. A real Claude Code composer delivered a synthetic
+submission through the explicit HTTPS proxy on Apple silicon. Native routing,
+general client qualification and egress enforcement remain open. The
+[network guide](../network.md#implementation-status) tracks those release gates.
 
 ## Context
 
@@ -59,6 +58,25 @@ routing, blocking, and OS lifecycle; the gateway and detector run unprivileged.
 The macOS relay authenticates the local gateway through TLS anchored to the
 installation's CA before forwarding application TLS bytes. Its upstream
 exemption requires the configured gateway's signed code identity.
+
+### Observed explicit proxy delivery
+
+On November 30, 2026, Claude Code 2.1.330 ran in a disposable profile with
+the Savior plugin absent. In the direct control, a loopback HTTPS receiver
+matched the original synthetic text. With `HTTPS_PROXY` set to the Rust
+gateway, the receiver matched the enrolled edit from `idiot` to `colleague`,
+including the surrounding Unicode text and the five-block message layout.
+It found no original marker elsewhere in the rewritten body. An unchanged
+canary also arrived intact. Each delivery produced one POST and a fresh
+streamed receipt visible in the composer.
+
+The client displayed a refusal for an unrelated prompt, ambiguous request,
+wrong case identifier, protected span, detector failure and untrusted
+upstream certificate. The receiver counted zero POSTs in each case and
+eleven failed TLS handshakes in the certificate case. This run used a
+configured client and a controlled receiver. The Moodring Network Extension
+was inactive. The [rehearsal record](../evidence/2026-11-30-claude-proxy.json)
+identifies the clean source revision, executables, commands and observations.
 
 ### Native pilot
 
