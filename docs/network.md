@@ -16,7 +16,7 @@ and remaining qualification work.
 | macOS relay | Compiled candidate; no native activation or live routing qualification. Apple silicon macOS is the first native target. |
 | Client qualification | No qualified Codex, Claude Code, ChatGPT web, or Claude web adapter. |
 | OS enforcement | Independent bypass blocking and authenticated privileged control are unimplemented. No routing or firewall rules are installed. |
-| Distribution | The network binary builds from source but is outside the plugin's signed inventory. Signing and activation are deferred. Windows/Linux native work is deferred. |
+| Distribution | The network binary builds from source outside the plugin's signed inventory. Moodring supports unsigned local staging. Signed pilot distribution and Windows/Linux native work are deferred. |
 
 The CLI's `status` reports `enforced: false` and an empty qualified-client list.
 `install`, `enable`, `disable`, and `uninstall` return
@@ -30,7 +30,7 @@ single text field in its final user message, and the corresponding final user
 message in an Anthropic Messages request. These are development format contracts;
 they do not identify a client version or prove that text originated in its
 prompt box. Multi-block submissions, tool continuations, unknown endpoints,
-WebSocket upgrades, and unsupported encodings are refused.
+WebSocket upgrades, and unsupported encodings are refused. The separate Moodring adapter accepts its enrolled synthetic five-block case only.
 
 Only the selected JSON string token is serialized again. Prior history,
 instructions, metadata, and other serialized bytes remain unchanged. Existing
@@ -121,14 +121,11 @@ property lists, and optionally execute destination-policy tests. They do not
 register the extension, install certificate trust, or change network settings.
 The executable has no production publisher signature or entitlement approval.
 
-The extension expects a `policy_data` value in its provider configuration,
-containing JSON for `NativePolicy` in `platforms/macos/Policy.swift`. That
-configuration supplies the local gateway port, public CA certificate as DER,
-the actual signed gateway's designated code requirement, flow limits, and
-reviewed hostname/address mappings. It contains no CA private key. No policy
-exporter, containing application, privileged installer, or activation path is
-provided yet. Address refresh and independent blocking remain release work;
-the extension alone cannot establish coverage when DNS or routing changes.
+The [Moodring pilot](moodring.md) stages a Swift containing app. The app
+enrolls one synthetic case, configures the authenticated gateway hop and
+requests macOS approval. The extension selects the signed pilot client for
+the dedicated receiver. Native routing and failure containment still require
+an installed rehearsal.
 
 The Rust receiver tests exercise the authenticated local TLS hop, and a separate
 opt-in test can use the already installed model without downloading artifacts:

@@ -38,7 +38,9 @@ final class SaviorProxyProvider: NETransparentProxyProvider, NEAppProxyUDPFlowHa
         queue.sync {
             guard let policy else { reject(flow); return true }
             // Only the configured, signed gateway may open provider connections without recursion.
-            if policy.is_gateway(audit_token: flow.metaData.sourceAppAuditToken) { return false }
+            guard let token = flow.metaData.sourceAppAuditToken else { reject(flow); return true }
+            if policy.matches(audit_token: token, requirement: policy.gateway_requirement) { return false }
+            guard policy.matches(audit_token: token, requirement: NativePolicy.clientRequirement) else { return false }
             guard let tcp = flow as? NEAppProxyTCPFlow,
                   case .hostPort(let host, let port) = tcp.remoteFlowEndpoint else { reject(flow); return true }
             let name: String
@@ -67,8 +69,12 @@ final class SaviorProxyProvider: NETransparentProxyProvider, NEAppProxyUDPFlowHa
 
     func handleNewUDPFlow(_ flow: NEAppProxyUDPFlow, initialRemoteFlowEndpoint remoteEndpoint: Network.NWEndpoint) -> Bool {
         // Covered QUIC cannot leave through an unprocessed UDP path.
-        reject(flow)
-        return true
+        queue.sync {
+            guard let policy, let token = flow.metaData.sourceAppAuditToken else { reject(flow); return true }
+            guard policy.matches(audit_token: token, requirement: NativePolicy.clientRequirement) else { return false }
+            reject(flow)
+            return true
+        }
     }
 
     override func stopProxy(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {

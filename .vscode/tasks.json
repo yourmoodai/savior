@@ -9,6 +9,8 @@
     {"label":"profile network gateway memory","type":"process","command":"npm","args":["run","network:profile","--","${input:network_configuration_directory}"],"problemMatcher":[]},
     {"label":"build macos network extension debug","type":"process","command":"npm","args":["run","network:macos:debug"],"problemMatcher":[]},
     {"label":"build macos network extension release","type":"process","command":"npm","args":["run","network:macos:release"],"problemMatcher":[]},
+    {"label":"test moodring composer delivery","type":"process","command":"npm","args":["run","network:pilot:test"],"problemMatcher":[]},
+    {"label":"stage moodring macos app","type":"process","command":"npm","args":["run","network:pilot:stage"],"problemMatcher":[]},
     {"label":"test macos network policy","type":"process","command":"npm","args":["run","network:macos:test"],"problemMatcher":[]},
     {"label":"replay reviewer experiment", "type":"process", "command":"npm", "args":["run","reviewer:experiment","--","replay"], "problemMatcher":[]},
     {"label":"audit reviewer context offline", "type":"process", "command":"npm", "args":["run","reviewer:experiment","--","context-audit","--base","origin/main","--head","HEAD","--output",".cache/context-audit.json"], "problemMatcher":[]},

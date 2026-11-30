@@ -18,6 +18,8 @@ pub enum Error {
     TooLarge,
     #[error("processing_failed")]
     Processing,
+    #[error("protected_span_detected")]
+    ProtectedSpan,
     #[error("processing_busy")]
     Busy,
     #[error("network_timeout")]

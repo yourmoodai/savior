@@ -26,9 +26,24 @@ pub fn transform(
     let prompt = match format {
         Format::OpenaiResponses => openai_prompt(&root)?,
         Format::AnthropicMessages => anthropic_prompt(&root)?,
+        Format::MoodringCanary(case) => moodring_prompt(&root, source, case)?,
     };
     let text: String = serde_json::from_str(prompt.get()).map_err(|_| Error::Ambiguous)?;
-    let result = rewrite(detector, &text, threshold, replacement).map_err(|_| Error::Processing)?;
+    let pilot = matches!(format, Format::MoodringCanary(_));
+    let result = rewrite(detector, &text, threshold, replacement).map_err(|error| {
+        if pilot && error == savior::Error::ProtectedSpan {
+            Error::ProtectedSpan
+        } else {
+            Error::Processing
+        }
+    })?;
+    // Even a detector miss must withhold the protected fixture.
+    if pilot
+        && (text.starts_with("You `idiot`,")
+            || result.text != text.replacen("You idiot,", "You colleague,", 1))
+    {
+        return Err(Error::Processing);
+    }
     if result.replacement_count == 0 {
         return Ok(Transformed {
             body: body.to_vec(),
@@ -93,6 +108,67 @@ fn anthropic_prompt<'a>(root: &BTreeMap<String, &'a RawValue>) -> Result<&'a Raw
         return Err(Error::Ambiguous);
     }
     text_content(last.get("content").ok_or(Error::Ambiguous)?, "text")
+}
+
+/// The pilot composer submits a known nonce. A reminder or unrelated draft cannot nominate a field.
+fn moodring_prompt<'a>(
+    root: &BTreeMap<String, &'a RawValue>,
+    source: &str,
+    case: [u8; 16],
+) -> Result<&'a RawValue> {
+    let messages: [&RawValue; 1] =
+        serde_json::from_str(root.get("messages").ok_or(Error::Ambiguous)?.get())
+            .map_err(|_| Error::Ambiguous)?;
+    let message = object(messages[0])?;
+    if message.len() != 2 || !message.get("role").is_some_and(|v| is_string(v, "user")) {
+        return Err(Error::Ambiguous);
+    }
+    let blocks: [&RawValue; 5] =
+        serde_json::from_str(message.get("content").ok_or(Error::Ambiguous)?.get())
+            .map_err(|_| Error::Ambiguous)?;
+    let hex = format!("{:032x}", u128::from_be_bytes(case));
+    let id = format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    );
+    // Decode escapes before counting: a second copy in metadata would survive the rewrite.
+    let normalized = serde_json::from_str::<serde_json::Value>(source)
+        .map_err(|_| Error::Request)?
+        .to_string();
+    if normalized.matches(&id).count() != 1 {
+        return Err(Error::Ambiguous);
+    }
+    for (index, raw) in blocks.iter().enumerate() {
+        let block = object(raw)?;
+        if !block.get("type").is_some_and(|v| is_string(v, "text"))
+            || block
+                .keys()
+                .any(|k| !["type", "text", "cache_control"].contains(&k.as_str()))
+        {
+            return Err(Error::Ambiguous);
+        }
+        let token = block.get("text").ok_or(Error::Ambiguous)?;
+        let value: String = serde_json::from_str(token.get()).map_err(|_| Error::Ambiguous)?;
+        if index == 4 {
+            if ["idiot", "friend", "`idiot`"]
+                .iter()
+                .any(|word| value == format!("You {word}, keep café {id}."))
+            {
+                return Ok(token);
+            }
+        } else if value.trim().starts_with("<system-reminder>")
+            && value.trim().ends_with("</system-reminder>")
+            && !value.contains(&id)
+        {
+            continue;
+        }
+        return Err(Error::Ambiguous);
+    }
+    Err(Error::Ambiguous)
 }
 
 fn text_content<'a>(raw: &'a RawValue, text_type: &str) -> Result<&'a RawValue> {

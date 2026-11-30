@@ -4,66 +4,20 @@ import http.server
 import json
 import os
 from pathlib import Path
-import select
 import shutil
-import struct
 import subprocess
 import tempfile
 import threading
 import time
 import traceback
-import queue
 import re
 import sys
 import hashlib
 import signal
 from contextlib import nullcontext
-from release.host_fixture import CASES, prepare, arm, recover, worker_alive, close_windows_terminal
+from release.host_fixture import CASES, prepare, arm, recover, worker_alive
 
-class Terminal:
-    def __init__(self, argv, cwd, env):
-        self.messages = queue.Queue()
-        if os.name == 'nt':
-            from winpty import PtyProcess
-            self.process = PtyProcess.spawn(argv, cwd=str(cwd), env=env, dimensions=(50,160))
-            self.master = None
-        else:
-            import fcntl, pty, termios
-            self.master, slave = pty.openpty()
-            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH',50,160,0,0))
-            self.process = subprocess.Popen(argv,cwd=cwd,env=env,stdin=slave,stdout=slave,stderr=slave,start_new_session=True)
-            os.close(slave)
-        def read():
-            try:
-                while True:
-                    data = self.process.read(65536).encode() if self.master is None else os.read(self.master,65536)
-                    if not data: break
-                    self.messages.put(data)
-            except (OSError,EOFError): pass
-        threading.Thread(target=read,daemon=True).start()
-    def read(self):
-        try: return self.messages.get(timeout=0.1)
-        except queue.Empty: return b''
-    def write(self,data):
-        if self.master is None: self.process.write(data.decode())
-        else: os.write(self.master,data)
-    def alive(self):
-        return self.process.isalive() if self.master is None else self.process.poll() is None
-    def close(self):
-        if self.master is None:
-            close_windows_terminal(self.process)
-        else:
-            if self.process.poll() is None:
-                self.process.terminate()
-                try: self.process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    self.process.kill();self.process.wait(timeout=3)
-            try:
-                os.killpg(self.process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            # Darwin can block close while the reader holds a pending PTY read.
-            os.close(self.master)
+from release.host_terminal import Terminal, stream_reply
 
 root = Path(os.environ.get("SAVIOR_PLUGIN_ROOT", Path(__file__).resolve().parent.parent)).resolve()
 scenario = os.environ.get("SAVIOR_HOST_SCENARIO", "success")
@@ -152,21 +106,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         submissions.append(body)
-        message = {"id": "msg_synthetic", "type": "message", "role": "assistant", "model": "claude-sonnet-4-5", "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 20, "output_tokens": 1}}
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        events = [
-            {"type": "message_start", "message": message},
-            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "synthetic response"}},
-            {"type": "content_block_stop", "index": 0},
-            {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 2}},
-            {"type": "message_stop"},
-        ]
-        for event in events:
-            self.wfile.write(("event: " + event["type"] + "\ndata: " + json.dumps(event) + "\n\n").encode())
-        self.wfile.flush()
+        stream_reply(self)
 
 
 def main():

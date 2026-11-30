@@ -195,8 +195,12 @@ async fn run() -> Result<(), String> {
                 serde_json::json!({"version":1,"status":"development_only","enforced":false,"native_enforcement":"unavailable","qualified_clients":[],"configured_destinations":policy.destinations.len()})
             );
         }
-        "serve" => {
+        "serve" | "pilot" => {
             let (policy, authority) = load(&directory)?;
+            let pilot = command == "pilot";
+            if pilot {
+                policy.validate_pilot().map_err(|e| e.to_string())?;
+            }
             let model_dir =
                 std::env::var("SAVIOR_MODEL_DIR").map_err(|_| "model_not_configured")?;
             let kind = std::env::var("SAVIOR_DETECTOR").unwrap_or_else(|_| "bert".into());
@@ -224,9 +228,7 @@ async fn run() -> Result<(), String> {
             );
             let roots =
                 rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            let listener = tokio::net::TcpListener::bind(policy.listen)
-                .await
-                .map_err(|_| "network_bind_failed")?;
+            let explicit_address = policy.listen;
             let native_listener = match policy.native_listen {
                 Some(address) => Some(
                     tokio::net::TcpListener::bind(address)
@@ -243,6 +245,23 @@ async fn run() -> Result<(), String> {
             if std::env::var("LOG_LEVEL").as_deref() != Ok("silent") {
                 eprintln!("savior: development_proxy_listening");
             }
+            if pilot {
+                let listener = native_listener.ok_or("missing_native_listener")?;
+                let (closed, parent_closed) = tokio::sync::oneshot::channel();
+                std::thread::spawn(move || {
+                    let _ = std::io::stdin().read(&mut [0u8]);
+                    let _ = closed.send(());
+                });
+                println!("ready");
+                tokio::select! {
+                    _ = parent_closed => (),
+                    result = gateway.serve_local_tls(listener, native_tls) => result.map_err(|e| e.to_string())?,
+                }
+                return Ok(());
+            }
+            let listener = tokio::net::TcpListener::bind(explicit_address)
+                .await
+                .map_err(|_| "network_bind_failed")?;
             tokio::select! {
                 result = gateway.clone().serve(listener) => result.map_err(|error: Error| error.to_string())?,
                 result = async {

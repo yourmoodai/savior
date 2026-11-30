@@ -1,5 +1,6 @@
 import os
 import json
+import runpy
 import http.client
 import http.server
 import threading
@@ -17,6 +18,19 @@ spec.loader.exec_module(installed)
 
 
 class InstalledTerminalTests(unittest.TestCase):
+    def test_pilot_requires_gateway_refusal_in_the_client_response(self):
+        pilot = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'network-pilot.py'))
+        observed = pilot['observed_refusal']
+        case = b'You stranger, keep cafe 00000000-0403-4000-8000-000000000001.'
+        body = b'{"code":"ambiguous_prompt","status":"blocked","version":1}'
+        self.assertFalse(observed(case, 403, 'ambiguous_prompt'))
+        self.assertFalse(observed(b'API Error: 403 forbidden', 403, 'ambiguous_prompt'))
+        self.assertFalse(observed(b'API Error: 403 ' + body, 403, 'protected_span_detected'))
+        self.assertTrue(observed(b'API Error: 403 ' + body, 403, 'ambiguous_prompt'))
+        retry = b'API Error: 502 {"status":"blocked","code":"upstream_unavailable","version":1}'
+        self.assertFalse(observed(retry + b' retrying in 3s', 502, 'upstream_unavailable'))
+        self.assertTrue(observed(retry + b'. This is a server-side issue', 502, 'upstream_unavailable'))
+
     def test_token_counting_is_observed_but_is_not_a_submission(self):
         installed.received.clear()
         installed.submissions.clear()

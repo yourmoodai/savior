@@ -11,6 +11,7 @@ pub const MAX_CONNECTIONS: usize = 128;
 pub enum Format {
     OpenaiResponses,
     AnthropicMessages,
+    MoodringCanary([u8; 16]),
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -77,6 +78,24 @@ impl Policy {
                     return Err(Error::Policy);
                 }
             }
+        }
+        Ok(())
+    }
+
+    pub fn validate_pilot(&self) -> Result<()> {
+        let [destination] = self.destinations.as_slice() else {
+            return Err(Error::Policy);
+        };
+        let [route] = destination.submissions.as_slice() else {
+            return Err(Error::Policy);
+        };
+        if destination.host != "echo.moodring.yourmood.ai"
+            || destination.port != 443
+            || route.path != "/v1/messages"
+            || !matches!(route.format, Format::MoodringCanary(_))
+            || self.native_listen.is_none()
+        {
+            return Err(Error::Policy);
         }
         Ok(())
     }

@@ -284,7 +284,7 @@ impl Gateway {
                 .try_acquire_owned()
                 .map_err(|_| Error::Busy)?,
         );
-        if request.method() != Method::POST || request.uri().query().is_some() {
+        if request.method() != Method::POST {
             return Err(Error::Unsupported);
         }
         if request.uri().authority().is_some_and(|a| {
@@ -310,6 +310,24 @@ impl Gateway {
             .find(|entry| entry.path == request.uri().path())
             .ok_or(Error::Unsupported)?
             .format;
+        match format {
+            crate::policy::Format::MoodringCanary(_) => {
+                let keys = request.headers().get_all("x-api-key");
+                if request.uri().path_and_query().map(|v| v.as_str())
+                    != Some("/v1/messages?beta=true")
+                    || keys.iter().count() != 1
+                    || keys
+                        .iter()
+                        .next()
+                        .is_none_or(|v| v != "synthetic-local-key")
+                    || request.headers().contains_key(header::AUTHORIZATION)
+                {
+                    return Err(Error::Unsupported);
+                }
+            }
+            _ if request.uri().query().is_some() => return Err(Error::Unsupported),
+            _ => {}
+        }
         validate_headers(request.headers())?;
         let (mut parts, body) = request.into_parts();
         let encoded = Limited::new(body, self.policy.max_body_bytes)
@@ -353,7 +371,7 @@ impl Gateway {
             "https://{}:{}{}",
             destination.host,
             destination.port,
-            parts.uri.path()
+            parts.uri.path_and_query().ok_or(Error::Request)?.as_str()
         )
         .parse()
         .map_err(|_| Error::Request)?;
@@ -406,7 +424,13 @@ impl Gateway {
                 .ok_or(Error::Request)?
                 .as_str()
                 .to_owned();
-            let path = request.uri().path().parse().map_err(|_| Error::Request)?;
+            let path = request
+                .uri()
+                .path_and_query()
+                .ok_or(Error::Request)?
+                .as_str()
+                .parse()
+                .map_err(|_| Error::Request)?;
             *request.uri_mut() = path;
             request.headers_mut().insert(
                 header::HOST,

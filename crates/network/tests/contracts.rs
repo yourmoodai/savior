@@ -120,3 +120,60 @@ fn certificate_authorities_are_unique_and_reloadable() {
     assert!(Authority::from_pem(authority.pem(), "invalid").is_err());
     assert!(Authority::from_pem(authority.pem(), &other_key).is_err());
 }
+
+#[test]
+fn moodring_rewrites_only_the_enrolled_synthetic_composer_block() {
+    let reminder = serde_json::json!({"type":"text", "text":"<system-reminder>synthetic reminder</system-reminder>"});
+    let draft = "You idiot, keep café 00000000-0000-0000-0000-000000000000.";
+    let last =
+        serde_json::json!({"type":"text", "text":draft, "cache_control":{"type":"ephemeral"}});
+    let payload = serde_json::json!({"messages":[{"role":"user","content":[reminder,reminder,reminder,reminder,last]}]});
+    let source = serde_json::to_string_pretty(&payload).unwrap();
+    let format = Format::MoodringCanary([0; 16]);
+    assert_eq!(
+        transform(source.as_bytes(), format).unwrap(),
+        source.replace("You idiot", "You colleague").as_bytes()
+    );
+    assert_eq!(
+        transform(source.as_bytes(), Format::MoodringCanary([1; 16])),
+        Err(Error::Ambiguous)
+    );
+    for changed in [
+        source.replace("synthetic reminder", draft),
+        source.replacen(
+            "{",
+            r#"{"metadata":"00000000-0000-0000-0000-00000000000\u0030","#,
+            1,
+        ),
+        source.replace("<system-reminder>", "paste"),
+        source.replace("You idiot", "some other submission"),
+    ] {
+        assert_eq!(transform(changed.as_bytes(), format), Err(Error::Ambiguous));
+    }
+    let unchanged = source.replace("You idiot", "You friend");
+    assert_eq!(
+        transform(unchanged.as_bytes(), format).unwrap(),
+        unchanged.as_bytes()
+    );
+    let protected = source.replace("You idiot", "You `idiot`");
+    assert_eq!(
+        transform(protected.as_bytes(), format),
+        Err(Error::ProtectedSpan)
+    );
+    struct MissedSpan;
+    impl Detector for MissedSpan {
+        fn detect(&mut self, _: &str) -> savior::Result<Vec<Span>> {
+            Ok(Vec::new())
+        }
+    }
+    assert!(matches!(
+        adapter::transform(
+            protected.as_bytes(),
+            format,
+            &mut MissedSpan,
+            0.5,
+            &ReplacementMode::default()
+        ),
+        Err(Error::Processing)
+    ));
+}

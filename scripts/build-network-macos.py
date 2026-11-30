@@ -32,7 +32,7 @@ def main():
                     str(source / 'extension-entitlements.plist')], check=True)
     if args.test:
         test = output / 'policy-tests'
-        subprocess.run(flags + [str(source / name) for name in ['Policy.swift', 'PolicyTests.swift']]
+        subprocess.run(flags + [str(source / name) for name in ['Policy.swift', 'PilotInventory.swift', 'PolicyTests.swift']]
                        + ['-o', str(test)], check=True)
         subprocess.run([str(test)], check=True)
     print(json.dumps({'version': 1, 'status': 'unsigned_candidate', 'enforced': False,

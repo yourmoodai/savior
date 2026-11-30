@@ -60,6 +60,39 @@ The macOS relay authenticates the local gateway through TLS anchored to the
 installation's CA before forwarding application TLS bytes. Its upstream
 exemption requires the configured gateway's signed code identity.
 
+### Native pilot
+
+Moodring targets a single synthetic composer submission at a dedicated receiver.
+The app supplies a case identifier and policy. The relay matches the flow’s
+audit token to the pinned client code identity. Rust selects a user text token
+only when the enrolled canary occupies the qualified position in the request.
+
+```mermaid
+sequenceDiagram
+    participant C as Claude Code
+    participant E as macOS relay
+    participant G as Local Rust gateway
+    participant D as Offline detector
+    participant R as Independent receiver
+    C->>E: TLS stream for pilot receiver
+    E->>G: Relay encrypted stream over authenticated local TLS
+    G->>D: Selected synthetic prompt in memory
+    D-->>G: Protected spans and replacement result
+    alt Exact enrolled edit or unchanged canary
+        G->>R: Reconstructed request over validated upstream TLS
+        R-->>C: Streamed case receipt through gateway and relay
+    else Unsupported shape or processing failure
+        G-->>C: Refusal through relay
+    end
+```
+
+Plaintext exists in the composer and local gateway. The receiver sees what the
+gateway sent. The relay transports encrypted bytes. A local protocol rehearsal
+can establish request fidelity before native activation. A clean-machine
+receiver observation with explicit proxy settings absent establishes delivery
+for the tested native route. Companion distribution is a separate
+[deferred decision](0015-distribute-the-moodring-pilot.md).
+
 ## Invariants & Abstention
 
 - Preserve supported non-text fields. Never apply source offsets to serialized
