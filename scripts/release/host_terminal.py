@@ -70,3 +70,19 @@ def stream_reply(handler, reply="synthetic response"):
     for event in events:
         handler.wfile.write(("event: " + event["type"] + "\ndata: " + json.dumps(event) + "\n\n").encode())
     handler.wfile.flush()
+
+
+def observed_refusal(visible, status, code):
+    prefix = f'API Error: {status} '.encode()
+    for segment in visible.split(prefix)[1:]:
+        message = segment.decode(errors='replace')
+        try:
+            result, end = json.JSONDecoder().raw_decode(message)
+        except ValueError:
+            continue
+        # Only the final 502 from the pinned client includes this explanation.
+        if status == 502 and not message[end:].startswith('. This is a server-side issue'):
+            continue
+        if result == {'version': 1, 'status': 'blocked', 'code': code}:
+            return True
+    return False

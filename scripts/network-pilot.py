@@ -16,7 +16,7 @@ import time
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from release.host_terminal import Terminal, stream_reply
+from release.host_terminal import Terminal, observed_refusal, stream_reply
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = json.loads((ROOT / 'tools/host/package.json').read_text())['dependencies']['@anthropic-ai/claude-code']
@@ -108,22 +108,6 @@ def receiver(address, port, certificate, key, case, mode):
     ctx.load_cert_chain(certificate, key)
     server.socket = ctx.wrap_socket(server.socket, server_side=True)
     return server, receipt
-
-
-def observed_refusal(visible, status, code):
-    prefix = f'API Error: {status} '.encode()
-    for segment in visible.split(prefix)[1:]:
-        message = segment.decode(errors='replace')
-        try:
-            result, end = json.JSONDecoder().raw_decode(message)
-        except ValueError:
-            continue
-        # Only the final 502 from the pinned client includes this explanation.
-        if status == 502 and not message[end:].startswith('. This is a server-side issue'):
-            continue
-        if result == {'version': 1, 'status': 'blocked', 'code': code}:
-            return True
-    return False
 
 
 def composer(url, ca, case, mode, receipt, proxy=None):
