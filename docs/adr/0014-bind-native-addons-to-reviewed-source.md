@@ -49,18 +49,21 @@ through the CI control plane. A JSON file supplied by the PR cannot authorize
 its own output. A changed revision, recipe, target or workflow identity
 invalidates the handoff. Dependency caches may still accelerate compilation.
 
-**At installation**, the packager binds the qualified artifact to the signed
-runtime manifest. When platform signing changes bytes, its protected job
-records and verifies both the input and final digests. The manifest names the
-final bytes. The Claude plugin installs ordinary files in the user's plugin
-directory or runtime cache, including the existing macOS app bundle. The loader
-derives the addon from the verified manifest and target. It checks length and
-digest and must protect the verified file from replacement through loading
-in that per-user location. On macOS, qualification uses the bundled Node with
-its upstream signature. An environment
-directory can locate a candidate only if the same checks succeed. Source
-development can use an explicitly requested local build with its own receipt.
-Its authority ends at that checkout. [Release signing](0005-sign-binaries-before-release.md) ·
+**At distribution**, install the versioned archive from the project's GitHub
+Release. The protected signing job records the qualified input digest and the
+digest after platform signing. The signed inventory identifies the final
+archive and runtime bytes. On macOS the archive contains the notarized,
+stapled Savior app bundle and its upstream-signed Node runtime. After
+publication, fresh hosts download the release, verify it against the trusted
+release key, and exercise the installed runtime before marketplace promotion.
+[Release sequence](../releases.md#release-sequence) ·
+[Release signing](0005-sign-binaries-before-release.md)
+
+**At installation**, keep the addon and worker as ordinary files in the user's
+plugin directory or runtime cache. The loader derives their location from the
+verified manifest and target, and checks the expected file length and digest
+before use. A supplied runtime directory must identify that same installation.
+An explicitly requested development build uses its own checkout-local receipt.
 [Windows signing handoff](https://github.com/yourmoodai/savior/blob/31e2495c142d46cdf646398e8eaf879c201b5706/scripts/release/windows_handoff.py)
 
 ### Retire the historical bridge loader
@@ -95,23 +98,28 @@ migration merges, retire the historical rule. [Revision approval](0012-approve-b
 - Native jobs receive no publication credentials. GitHub readiness requires
   every applicable target's exact-revision evidence. Release signing and
   publication retain their protected environment approvals.
-- The installed loader refuses a wrong target, stale or missing receipt,
-  changed bytes, unexpected file, link or replaceable path. Failure stops
-  processing before the bridge forwards input. Developer receipts cannot
+- The installed loader refuses a wrong target, stale or missing release
+  evidence, changed bytes, an unexpected file, a link or an alternate
+  directory. Failure stops processing before the bridge forwards input.
+  Developer receipts cannot
   satisfy installed release verification.
 - Rehearse the handoff with a harmless fixture on macOS ARM64, Windows x64
   and both Linux architectures using the ordinary per-user installation.
-  Check the happy path plus substituted bytes, wrong architecture, a replayed
-  receipt, a directory override and a swapped file between verification and
-  loading. Record each platform's result before enabling the new admission rule.
+  Check a valid rewrite, substituted bytes, wrong architecture, a replayed
+  receipt and an alternate directory. Record each platform's result before
+  enabling the new admission rule. A private test key qualifies this candidate
+  path only. Public installation requires the production release signature,
+  the exact downloaded bytes and the applicable platform trust checks.
 
 ## Consequences
 
 Ordinary review can inspect one tracked interface before paying for a native
 build. Maintainers must keep the interface and Rust exports in sync and retain
-per-target evidence long enough to verify an installed release. The rehearsal
-must establish how each operating system protects the verified file through
-loading, and how a signing retry binds its output to the original input.
+per-target evidence long enough to verify an installed release. A signing
+retry must bind its final bytes to the qualified input. The per-user install
+trusts the account that owns the plugin and its verifier. A process with write
+access to that installation can change a file after verification. Defending
+against a compromised local account would require a separate trust boundary.
 
 After the migration lands, PR #43 can incorporate the verified loader and
 receive a fresh review against its new base. The historical exception ends
