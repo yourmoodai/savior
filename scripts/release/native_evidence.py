@@ -40,6 +40,33 @@ def measure(stream):
     return {'bytes': length, 'sha256': digest.hexdigest()}
 
 
+def verify_addon_architecture(binary, target, size):
+    header = binary.read(64)  # 64-byte ELF64 or DOS header
+    if target in ('linux-arm64', 'linux-x64'):
+        machine = {'linux-arm64': 183, 'linux-x64': 62}[target]
+        valid = (len(header) == 64 and header[:7] == b'\x7fELF\x02\x01\x01'
+                 and int.from_bytes(header[16:18], 'little') == 3  # ET_DYN
+                 and int.from_bytes(header[18:20], 'little') == machine)
+    elif target == 'darwin-arm64':
+        valid = (len(header) >= 32 and header[:4] == b'\xcf\xfa\xed\xfe'
+                 and int.from_bytes(header[4:8], 'little') == 0x0100000C  # CPU_TYPE_ARM64
+                 and int.from_bytes(header[12:16], 'little') in (6, 8))  # dylib or bundle
+    elif target == 'win32-x64':
+        offset = int.from_bytes(header[60:64], 'little')
+        valid = len(header) == 64 and header[:2] == b'MZ' and 64 <= offset <= size - 26
+        if valid:
+            binary.seek(offset)
+            pe = binary.read(26)  # signature, COFF header and optional-header magic
+            optional_size = int.from_bytes(pe[20:22], 'little')
+            valid = (pe[:6] == b'PE\0\0\x64\x86' and pe[24:26] == b'\x0b\x02'
+                     and 2 <= optional_size <= size - offset - 24
+                     and int.from_bytes(pe[22:24], 'little') & 0x2000 != 0)  # IMAGE_FILE_DLL
+    else:
+        valid = False
+    if not valid:
+        raise ValueError('native_addon_architecture_mismatch')
+
+
 def measure_stage(archive, target, revision, declaration):
     addon = 'native/savior.' + PLATFORMS[target][1] + '.node'
     names = (addon, 'native/index.d.ts', 'stage.json')
@@ -53,6 +80,8 @@ def measure_stage(archive, target, revision, declaration):
                 raise ValueError('invalid_native_stage_entry')
         metadata = json.loads(bundle.read('stage.json'))
         with bundle.open(addon) as binary:
+            verify_addon_architecture(binary, target, bundle.getinfo(addon).file_size)
+            binary.seek(0)
             output = measure(binary)
         if (metadata.get('schema') != 1 or metadata.get('target') != target
                 or metadata.get('revision') != revision

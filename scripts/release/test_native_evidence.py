@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 import zipfile
@@ -10,9 +11,34 @@ import native_evidence as evidence
 
 
 class NativeStageTests(unittest.TestCase):
+    def test_architecture_comes_from_the_addon_header(self):
+        elf = b'\x7fELF\x02\x01\x01'.ljust(16, b'\0')
+        mach = struct.pack('<IIII', 0xFEEDFACF, 0x0100000C, 0, 6).ljust(32, b'\0')
+        pe = bytearray(128)
+        pe[:2] = b'MZ'
+        struct.pack_into('<I', pe, 60, 80)
+        struct.pack_into('<4sH', pe, 80, b'PE\0\0', 0x8664)
+        struct.pack_into('<HHH', pe, 100, 24, 0x2000, 0x20B)
+        headers = {'linux-x64': (elf + struct.pack('<HH', 3, 62)).ljust(64, b'\0'),
+                   'linux-arm64': (elf + struct.pack('<HH', 3, 183)).ljust(64, b'\0'),
+                   'darwin-arm64': mach, 'win32-x64': pe}
+        for actual, header in headers.items():
+            for target in headers:
+                with self.subTest(actual=actual, target=target):
+                    if target == actual:
+                        evidence.verify_addon_architecture(io.BytesIO(header), target, len(header))
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'architecture_mismatch'):
+                            evidence.verify_addon_architecture(io.BytesIO(header), target, len(header))
+        for offset in (0, len(pe) - 25, 0xffffffff):
+            struct.pack_into('<I', pe, 60, offset)
+            with self.assertRaisesRegex(ValueError, 'architecture_mismatch'):
+                evidence.verify_addon_architecture(io.BytesIO(pe), 'win32-x64', len(pe))
+
     def test_stage_bytes_match_the_exact_reviewed_contract(self):
         addon = 'native/savior.linux-x64-gnu.node'
-        files = {addon: b'synthetic addon', 'native/index.d.ts': b'reviewed interface'}
+        elf = b'\x7fELF\x02\x01\x01'.ljust(16, b'\0') + struct.pack('<HH', 3, 62)
+        files = {addon: elf.ljust(64, b'\0'), 'native/index.d.ts': b'reviewed interface'}
         hashes = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
         stage = {'schema': 1, 'target': 'linux-x64', 'revision': 'a'*40, 'files': hashes}
 
@@ -27,7 +53,7 @@ class NativeStageTests(unittest.TestCase):
         actual = evidence.measure_stage(archive(files), 'linux-x64', 'a'*40, files['native/index.d.ts'])
         self.assertEqual(actual, {'bytes': len(files[addon]), 'sha256': hashes[addon]})
         for members, target, revision, declaration in (
-                ({**files, addon: b'other'}, 'linux-x64', 'a'*40, files['native/index.d.ts']),
+                ({**files, addon: files[addon] + b'other'}, 'linux-x64', 'a'*40, files['native/index.d.ts']),
                 (files, 'linux-arm64', 'a'*40, files['native/index.d.ts']),
                 (files, 'linux-x64', 'b'*40, files['native/index.d.ts']),
                 (files, 'linux-x64', 'a'*40, b'other interface')):
