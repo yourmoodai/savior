@@ -64,6 +64,11 @@ test('context requests must add evidence and can follow transitive dependencies'
   });
   assert.equal(result.verdict,'approve');
   await assert.rejects(assess(source,[claim],()=>({request:[{path:'add.js',side:'new'}]})),/already supplied/);
+  await assert.rejects(assess(source,[claim],prompt=>{
+    assert.match(prompt,/at most 20 path and side pairs/);
+    assert.equal(JSON.parse(prompt.split('\n').at(-1)).remaining_context_rounds,8);
+    return {request:Array(21).fill({path:'add.js',side:'old'})};
+  }),/review context unresolved/);
 });
 
 test('requests can establish the absent side of an added or deleted file',async()=>{

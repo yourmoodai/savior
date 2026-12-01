@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir,homedir} from 'node:os';
 import {join} from 'node:path';
+import {context_request_limit} from './assess.mjs';
 import receipt from './receipt.cjs';
 
 const deny = ['command','read_file','write_file','read_url','execute_url','download_url','mcp'].map(tool=>tool+'(*)');
@@ -9,7 +10,7 @@ const settings = {allowNonWorkspaceAccess:false,toolPermission:'strict',useG1Cre
 const strings = fields => Object.fromEntries(fields.map(key=>[key,{type:'string'}]));
 const rows = properties => ({type:'array',items:{type:'object',properties,required:Object.keys(properties)}});
 const schema = {type:'object', properties:{
-  request:rows(strings(['path','side'])),
+  request:{...rows(strings(['path','side'])),maxItems:context_request_limit},
   verdict:{type:'string',enum:['approve','changes_requested','incomplete']},
   coverage:rows(strings(['path','reason'])),
   prior:rows({id:{type:'integer'},...strings(['status','reason'])}),
