@@ -343,7 +343,8 @@ class LocalReleaseTests(unittest.TestCase):
         with patch.dict(os.environ, env):
             signatures = {p: {'publisher':'fixture', 'profile_eku':eku,'timestamp':'fixture',
                               'timestamp_signer_sha256':'b'*64,'signer_sha256':'a'*64} for p in (*BINARIES,NODE)}
-            record = {'schema':1, 'kind':'release', 'context':context(), 'signatures':signatures,
+            record = {'schema':2, 'kind':'release', 'context':context(), 'signatures':signatures,
+                      'unsigned_addon': {'bytes': 72, 'sha256': 'c'*64},
                       'files':inventory(self.parts/'win32-x64','release')}
             receipt.write_text(json.dumps(record))
             os.environ['WINDOWS_RECORD_SHA256'] = hashlib.sha256(receipt.read_bytes()).hexdigest()
@@ -351,6 +352,11 @@ class LocalReleaseTests(unittest.TestCase):
             self.simulate_signed_release(signers)
             with zipfile.ZipFile(next(self.release.candidate.glob('*.zip'))) as archive:
                 evidence = json.loads(archive.read('release.json'))['windows_verification']
+                runtime = json.loads(archive.read('runtime-manifest.json'))
+                self.assertEqual(runtime['addon_build']['revision'], self.revision)
+                self.assertEqual(runtime['addon_build']['inputs']['win32-x64'], record['unsigned_addon'])
+                final = next(e for e in runtime['targets']['win32-x64'] if e['name'] == 'savior.node')
+                self.assertEqual(final['sha256'], record['files'][next(p for p in BINARIES if p.endswith('.node'))])
             self.assertEqual(evidence, {'record':record,'artifact_id':'456',
                                         'record_sha256':os.environ['WINDOWS_RECORD_SHA256']})
             # validate() already finished. Remove its completion marker to test resume's input gate.
@@ -358,6 +364,15 @@ class LocalReleaseTests(unittest.TestCase):
             os.environ['GITHUB_RUN_ATTEMPT'] = '2'
             with self.assertRaisesRegex(ValueError,'windows_verification_context_changed'):
                 self.release.execute('package')
+
+    def test_addon_inputs_require_the_exact_stage_revision_and_bytes(self):
+        expected = local.packaging.addon_build_inputs(self.parts, self.version, self.revision)
+        self.assertEqual(set(expected['inputs']), set(local.packaging.TARGETS))
+        with self.assertRaisesRegex(ValueError, 'addon_build_revision_mismatch'):
+            local.packaging.addon_build_inputs(self.parts, self.version, 'b'*40)
+        (self.parts/'linux-x64/native/savior.linux-x64-gnu.node').write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'addon_build_input_mismatch'):
+            local.packaging.addon_build_inputs(self.parts, self.version, self.revision)
 
     def simulate_signed_release(self, signers):
         key_script = r'''

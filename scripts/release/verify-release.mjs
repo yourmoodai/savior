@@ -20,6 +20,17 @@ export async function verify_release(directory, public_key, version, revision, w
   const runtime_files=new Map();
   for(const target of release_targets(runtime_bytes)) {
     runtime=verify_manifest(runtime_bytes,runtime_signature,public_key,version,target);
+    if (runtime.addon_build !== undefined) {
+      const build = runtime.addon_build;
+      const input = build?.inputs?.[target];
+      if (build?.revision !== revision || Object.keys(build.inputs ?? {}).length !== Object.keys(runtime.targets).length ||
+          !Number.isSafeInteger(input?.bytes) || input.bytes <= 0 ||
+          typeof input.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(input.sha256))
+        throw Error('invalid_addon_build_input');
+      const final = runtime.targets[target].find(file => file.name === 'savior.node');
+      if (target.startsWith('linux-') && (final.bytes !== input.bytes || final.sha256 !== input.sha256))
+        throw Error('unsigned_linux_addon_changed');
+    }
     for(const file of runtime.targets[target]) if(file.asset) {
       if(expected.has(file.asset)) throw Error('duplicate_release_asset');
       expected.add(file.asset);

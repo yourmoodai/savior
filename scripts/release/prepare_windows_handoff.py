@@ -14,7 +14,7 @@ def prepare(directory, kind):
     stage = directory/'stage'
     before = inventory(stage, kind)
     targets = ('fixture.exe',) if kind == 'fixture' else BINARIES
-    record = {'schema': 1, 'kind': kind, 'context': context(), 'signatures': {}}
+    record = {'schema': 2, 'kind': kind, 'context': context(), 'signatures': {}}
     if kind == 'release':
         metadata_path = stage/'stage.json'
         metadata = json.loads(metadata_path.read_bytes())
@@ -27,6 +27,8 @@ def prepare(directory, kind):
         if not re.fullmatch('[0-9a-f]{64}', node_pin):
             raise ValueError('missing_upstream_node_identity')
         record['unsigned_stage_sha256'] = before['stage.json']
+        addon = next(name for name in BINARIES if name.endswith('.node'))
+        record['unsigned_addon'] = {'sha256': before[addon], 'bytes': (stage/addon).stat().st_size}
 
     def inspect(name, *extra):
         result = subprocess.check_output(['pwsh', '-NoProfile', '-NonInteractive', '-File',

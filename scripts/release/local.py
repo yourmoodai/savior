@@ -416,7 +416,7 @@ class Release:
             signer_args.extend(['--windows-verification-record', self.windows_record])
         run([os.sys.executable, ROOT/'scripts/release/package.py', 'assemble', self.work_parts,
              self.candidate/'plugin', '--node', self.tools['node'], '--npm', self.tools['npm'],
-             '--require-signed', *signer_args], env=env, timeout=600)
+             '--require-signed', '--source-parts', self.parts, *signer_args], env=env, timeout=600)
 
     def validate(self):
         safe_path(self.candidate)

@@ -100,8 +100,30 @@ def stage(target, destination):
                   'files': {p.relative_to(destination).as_posix(): digest(p) for p in sorted(destination.rglob('*')) if p.is_file() and p.name != 'stage.json'}}
     (destination/'stage.json').write_text(json.dumps(provenance, indent=2)+'\n')
 
+def addon_build_inputs(parts, version, revision):
+    inputs = {}
+    for target, (_, _, addon) in TARGETS.items():
+        directory = parts/target
+        name = f'native/savior.{addon}.node'
+        path = directory/name
+        stage = directory/'stage.json'
+        if any(p.is_symlink() for p in (parts, directory, stage, path.parent, path)):
+            raise ValueError('linked_addon_build_input')
+        metadata = json.loads(stage.read_bytes())
+        if (metadata.get('schema') != 1 or metadata.get('version') != version
+                or metadata.get('target') != target or metadata.get('revision') != revision):
+            raise ValueError('addon_build_revision_mismatch')
+        with path.open('rb') as stream:
+            measured = {'sha256': hashlib.file_digest(stream, 'sha256').hexdigest(),
+                        'bytes': os.fstat(stream.fileno()).st_size}
+        if measured['bytes'] <= 0 or measured['sha256'] != metadata['files'].get(name):
+            raise ValueError('addon_build_input_mismatch')
+        inputs[target] = measured
+    return {'revision': revision, 'inputs': inputs}
+
+
 def assemble(parts, destination, node='node', npm='npm', require_signed=False, development=False,
-             windows_signers=None, windows_record=None):
+             windows_signers=None, windows_record=None, source_parts=None):
     version=json.loads((ROOT/'package.json').read_text())['version']
     ref=os.environ.get('GITHUB_REF', '')
     if windows_signers is not None and (
@@ -115,6 +137,10 @@ def assemble(parts, destination, node='node', npm='npm', require_signed=False, d
         raise ValueError('development packaging requires matching development tag')
     if destination.exists():
         raise ValueError('output already exists; use a fresh staging directory')
+    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    if require_signed and source_parts is None:
+        raise ValueError('missing_addon_build_inputs')
+    addon_build = addon_build_inputs(source_parts, version, revision) if require_signed else None
     destination.mkdir(parents=True)
     version=json.loads((ROOT/'package.json').read_text())['version']
     for target in TARGETS:
@@ -145,6 +171,12 @@ def assemble(parts, destination, node='node', npm='npm', require_signed=False, d
             raise ValueError('verified_windows_stage_requires_signed_assembly')
         from windows_handoff import verify
         evidence = verify(parts/'win32-x64', windows_record, os.environ['WINDOWS_RECORD_SHA256'], 'release')
+        if evidence['schema'] != 2:
+            raise ValueError('missing_unsigned_windows_addon')
+        signed_addon = 'native/savior.'+TARGETS['win32-x64'][2]+'.node'
+        if addon_build['inputs']['win32-x64']['sha256'] != evidence['files'][signed_addon]:
+            raise ValueError('windows_addon_handoff_mismatch')
+        addon_build['inputs']['win32-x64'] = evidence['unsigned_addon']
         manifest['windows_verification'] = {'artifact_id':os.environ['WINDOWS_ARTIFACT_ID'],
                                            'record_sha256':os.environ['WINDOWS_RECORD_SHA256'],
                                            'record':evidence}
@@ -156,6 +188,8 @@ def assemble(parts, destination, node='node', npm='npm', require_signed=False, d
         raise ValueError('stapled macos ticket required')
     runtime={'schema':2,'protocol':1,'version':version,'model':manifest['model'],'targets':{},
              'macos_bundle': []}
+    if addon_build is not None:
+        runtime['addon_build'] = addon_build
     for path in sorted((destination/BUNDLE).rglob('*')):
         if path.is_symlink(): raise ValueError('bundle contains symlink')
         if path.is_file():
@@ -193,6 +227,10 @@ def assemble(parts, destination, node='node', npm='npm', require_signed=False, d
             (directory/'savior-node-launcher').replace(node_binary)
             node_binary.chmod(0o755)
         runtime['targets'][target]=entries
+        if addon_build is not None and target.startswith('linux-'):
+            final = next(entry for entry in entries if entry['name'] == 'savior.node')
+            if any(final[k] != v for k, v in addon_build['inputs'][target].items()):
+                raise ValueError('unsigned_linux_addon_changed')
     (destination/'runtime-manifest.json').write_text(json.dumps(runtime,sort_keys=True,separators=(',',':'))+'\n')
     signing_env = dict(os.environ)
     if not signing_env.get('SAVIOR_RELEASE_SIGNING_KEY'):
@@ -218,7 +256,7 @@ def assemble(parts, destination, node='node', npm='npm', require_signed=False, d
     (destination.parent/'marketplace.json').write_text(json.dumps(marketplace,indent=2)+'\n')
     (destination.parent/'SHA256SUMS').write_text(f'{digest(output)}  {output.name}\n')
     envelope = {'schema':1, 'version':version,
-                'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
+                'revision':revision,
                 'assets':{p.name:digest(p) for p in sorted(destination.parent.iterdir()) if p.is_file()},
                 'models':{('model-'+a['file']):a['sha256'] for a in manifest['model']['artifacts']}}
     envelope_path = destination.parent/'release-envelope.json'
@@ -238,10 +276,11 @@ def package_command(argv=None):
     p.add_argument('--development',action='store_true')
     p.add_argument('--windows-signers',type=json.loads)
     p.add_argument('--windows-verification-record',type=Path)
+    p.add_argument('--source-parts',type=Path)
     args=parser.parse_args(argv)
     if args.command=='stage':stage(args.target,args.destination)
     else:assemble(args.parts,args.destination,args.node,args.npm,args.require_signed,args.development,
-                  args.windows_signers,args.windows_verification_record)
+                  args.windows_signers,args.windows_verification_record,args.source_parts)
 
 if __name__=='__main__':
     package_command()
