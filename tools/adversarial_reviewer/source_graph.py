@@ -203,6 +203,8 @@ class Graph:
         self.rust_macros = {side: MacroDependencies(rust) for side, rust in self.rust_sources.items()}
         self.literal_files = {}
         self.imported_modules = {}
+        self.dynamic_sites = {}
+        self.require_sites = {}
         self.namespace_aliases = {}
         self.namespace_uses = {}
 
@@ -347,6 +349,8 @@ class Graph:
             parameters = set().union(*(parameter_names(n) for n in members
                                        if n.type in ('parameters', 'formal_parameters')))
             dynamic = False
+            unresolved_calls = []
+            require_sites = {}
             limitations = []
             expansions, literal_files, imported_modules = [], set(), set()
             for call in members:
@@ -388,10 +392,17 @@ class Graph:
                     if target in self.sources[side].files:
                         imported_modules.add(target)
                     else:
-                        dynamic = True
+                        unresolved_calls.append(call)
                 if javascript and function is not None and function.text == b'require':
                     arguments = call.child_by_field_name('arguments')
-                    dynamic |= arguments is None or len(arguments.named_children) != 1 or arguments.named_children[0].type != 'string'
+                    if arguments is None or len(arguments.named_children) != 1 or arguments.named_children[0].type != 'string':
+                        unresolved_calls.append(call)
+                    else:
+                        specifier = arguments.named_children[0].text[1:-1].decode()
+                        if specifier.startswith('.'):
+                            local = posixpath.normpath(posixpath.join(posixpath.dirname(path), specifier))
+                            require_sites.setdefault(local, []).append(
+                                f'{side} {path}:{call.start_point.row+1}:{call.start_point.column+1}')
                 if function is not None and function.type in ('attribute', 'member_expression', 'field_expression'):
                     receiver = function.child_by_field_name('object') or function.child_by_field_name('value')
                     if receiver is None or receiver.type not in ('string', 'string_literal'):
@@ -427,6 +438,9 @@ class Graph:
             self.nodes[identity] = evidence
             self.enclosing_scope[identity] = scope
             evidence.macro_expansions = expansions
+            self.record_dynamic_calls(evidence, unresolved_calls)
+            if require_sites:
+                self.require_sites[identity] = require_sites
             self.literal_files[identity] = literal_files
             self.imported_modules[identity] = imported_modules
             if language == 'rust':
@@ -486,12 +500,16 @@ class Graph:
                                    refs={n.text.decode() for n in header if n.type in ('identifier', 'type_identifier')}-names,
                                    imports='', dynamic=False,
                                    limitations=[item for item in limitations if item['line'] <= deferred.start_point.row])
-                    init.dynamic = bool(init.refs & reflective_names) or any(
-                        n.type == 'call_expression' and n.child_by_field_name('function') is not None
-                        and n.child_by_field_name('function').text in (b'import', b'require')
-                        for n in header)
+                    init.dynamic = bool(init.refs & reflective_names)
+                    self.record_dynamic_calls(init, [n for n in header if n.type == 'call_expression'
+                        and n.child_by_field_name('function') is not None
+                        and n.child_by_field_name('function').text in (b'import', b'require')])
                 if deferred is None:
                     self.imported_modules[init.id] = imported_modules
+                    if identity in self.dynamic_sites:
+                        self.dynamic_sites[init.id] = self.dynamic_sites[identity]
+                    if require_sites:
+                        self.require_sites[init.id] = require_sites
                 if scope:
                     evidence.refs.add(scope.rstrip('.'))
                     init.refs.add(scope.rstrip('.'))
@@ -504,6 +522,15 @@ class Graph:
             for identity in nodes:
                 self.issues.setdefault(identity, []).append('syntax analysis incomplete: '+path)
         return nodes
+
+    def record_dynamic_calls(self, evidence, calls):
+        if calls:
+            sites = [f'{evidence.side} {evidence.path}:{call.start_point.row+1}:{call.start_point.column+1}'
+                     for call in calls]
+            if evidence.dynamic:
+                sites.append(f'{evidence.path}:{evidence.start}')
+            self.dynamic_sites[evidence.id] = sites
+            evidence.dynamic = True
 
     def imports(self, evidence):
         path, text = evidence.path, evidence.imports
@@ -559,6 +586,8 @@ class Graph:
             result.extend((p, tuple(sorted(symbols))) for p in candidates)
             if required and not candidates:
                 missing.append('unresolved local import: '+local)
+                for site in self.require_sites.get(evidence.id, {}).get(local, []):
+                    missing.append(f'unresolved require: {site} -> {local}')
             elif not candidates:
                 self.external_imports.add(absolute or local)
         return sorted(set(result)), missing
@@ -636,7 +665,8 @@ class Graph:
         issues = self.issues.setdefault(identity, [])
         issues.extend(missing)
         if evidence.dynamic:
-            issues.append('unresolved dynamic dependency: '+evidence.path+':'+str(evidence.start))
+            sites = self.dynamic_sites.get(identity, [f'{evidence.path}:{evidence.start}'])
+            issues.extend('unresolved dynamic dependency: '+site for site in sites)
         # Duplicate definitions are conservative alternatives, never silently selected.
         for name in evidence.refs:
             bindings = [self.nodes[n] for n in siblings if name in self.nodes[n].names]

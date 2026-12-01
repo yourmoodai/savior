@@ -66,6 +66,33 @@ class PlatformEvidenceTests(unittest.TestCase):
                  'loaded.js': 'export function opaque() { return eval("dynamic"); }'}
         self.assertTrue(self.graph(files, 'main.mjs', 'run')[1])
 
+    def test_unresolved_calls_identify_the_side_and_column_without_hiding_other_dependencies(self):
+        source = ('export function run(name) {\n'
+                  '  require(name); import(name);\n'
+                  '  eval(name);\n'
+                  '}')
+        graph = Graph(sources({'a.mjs':source}, {'a.mjs':'\n'+source}))
+        for side, row in (('old', 2), ('new', 3)):
+            root = next(n for n in graph.module(side, 'a.mjs') if 'run' in graph.nodes[n].names)
+            _, issues = graph.closure([root])
+            self.assertIn(f'unresolved dynamic dependency: {side} a.mjs:{row}:3', issues)
+            self.assertIn(f'unresolved dynamic dependency: {side} a.mjs:{row}:18', issues)
+            self.assertIn(f'unresolved dynamic dependency: a.mjs:{row-1}', issues)
+
+    def test_importing_a_function_checks_its_default_but_defers_the_body(self):
+        files = {'a.mjs': 'export function run(value = require(path)) {\n  import(other);\n}\nexport const x = 1;',
+                 'main.mjs': 'import {x} from "./a.mjs";\nexport function read() { return x; }'}
+        _, issues = self.graph(files, 'main.mjs', 'read')
+        self.assertIn('unresolved dynamic dependency: new a.mjs:1:29', issues)
+        self.assertFalse(any('a.mjs:2:' in issue for issue in issues))
+
+    def test_missing_static_require_retains_each_call_site(self):
+        source = 'export function run() {\n  require("./absent.cjs"); require("./absent.cjs");\n}'
+        _, issues = self.graph({'dir/a.mjs': source}, 'dir/a.mjs', 'run')
+        self.assertEqual(set(issues), {'unresolved local import: dir/absent.cjs',
+                                      'unresolved require: new dir/a.mjs:2:28 -> dir/absent.cjs',
+                                      'unresolved require: new dir/a.mjs:2:3 -> dir/absent.cjs'})
+
     def test_included_bytes_preserve_delimiters_and_block_missing_input(self):
         files = {'src/lib.rs': 'const RULES: &[u8] = include_bytes!("../rules.json");',
                  'rules.json': '[\n  "first",\n  "second"\n]\n'}
