@@ -61,6 +61,9 @@ def verify_linux_architecture(part, target):
 
 def stage(target, destination):
     ext, expected, addon = TARGETS[target]
+    declarations = (ROOT/'native/index.d.ts').read_bytes()
+    if declarations != (ROOT/'crates/node/api-v1.d.ts').read_bytes():
+        raise ValueError('native_api_contract_mismatch')
     suffix = '.exe' if target.startswith('win32') else ''
     directory = destination / 'runtime' / target
     directory.mkdir(parents=True, exist_ok=True)
@@ -83,8 +86,8 @@ def stage(target, destination):
         (directory/name).chmod(0o755)
     (destination/'native').mkdir(exist_ok=True)
     shutil.copy2(ROOT/'native'/f'savior.{addon}.node',destination/'native')
-    for name in ['index.cjs','index.d.ts']:
-        shutil.copy2(ROOT/'native'/name,destination/'native'/name)
+    shutil.copy2(ROOT/'native/index.cjs', destination/'native/index.cjs')
+    (destination/'native/index.d.ts').write_bytes(declarations)
     if target == 'darwin-arm64':
         shutil.copy2(ROOT/'target/release/savior-bootstrap', directory/'savior-bootstrap')
     if target == 'linux-arm64':
