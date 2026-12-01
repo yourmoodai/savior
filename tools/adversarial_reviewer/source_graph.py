@@ -41,6 +41,7 @@ def git_snapshots(base, head):
     result = {}
     for side, revision in revisions.items():
         files = {}
+        modes = {}
         for row in git('ls-tree', '-rz', '--full-tree', revision).split(b'\0'):
             if not row:
                 continue
@@ -50,13 +51,15 @@ def git_snapshots(base, head):
             if mode not in ('100644', '100755') or kind != 'blob':
                 continue
             files[path] = oid
-        result[side] = GitSnapshot(revision, files)
+            modes[path] = mode
+        result[side] = GitSnapshot(revision, files, modes)
     return result
 
 
 class GitSnapshot:
-    def __init__(self, revision, files):
+    def __init__(self, revision, files, modes):
         self.revision, self.files, self.cache = revision, files, {}
+        self.modes = modes
 
     def read(self, path):
         if path not in self.files:
@@ -401,8 +404,7 @@ class Graph:
                         specifier = arguments.named_children[0].text[1:-1].decode()
                         if specifier.startswith('.'):
                             local = posixpath.normpath(posixpath.join(posixpath.dirname(path), specifier))
-                            require_sites.setdefault(local, []).append(
-                                f'{side} {path}:{call.start_point.row+1}:{call.start_point.column+1}')
+                            require_sites.setdefault(local, []).append(self.call_location(side, path, call))
                 if function is not None and function.type in ('attribute', 'member_expression', 'field_expression'):
                     receiver = function.child_by_field_name('object') or function.child_by_field_name('value')
                     if receiver is None or receiver.type not in ('string', 'string_literal'):
@@ -523,10 +525,17 @@ class Graph:
                 self.issues.setdefault(identity, []).append('syntax analysis incomplete: '+path)
         return nodes
 
+    def call_location(self, side, path, call):
+        line, column = call.start_point
+        location = f'{side} {path}:{line+1}:{column+1}'
+        source = self.sources[side]
+        if isinstance(source, GitSnapshot):
+            return f'{location} [{source.modes[path]} {source.files[path]}]'
+        return location
+
     def record_dynamic_calls(self, evidence, calls):
         if calls:
-            sites = [f'{evidence.side} {evidence.path}:{call.start_point.row+1}:{call.start_point.column+1}'
-                     for call in calls]
+            sites = [self.call_location(evidence.side, evidence.path, call) for call in calls]
             if evidence.dynamic:
                 sites.append(f'{evidence.path}:{evidence.start}')
             self.dynamic_sites[evidence.id] = sites
