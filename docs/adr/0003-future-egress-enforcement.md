@@ -75,8 +75,10 @@ wrong case identifier, protected span, detector failure and untrusted
 upstream certificate. The receiver counted zero POSTs in each case and
 eleven failed TLS handshakes in the certificate case. This run used a
 configured client and a controlled receiver. The Moodring Network Extension
-was inactive. The [rehearsal record](../evidence/2026-11-30-claude-proxy.json)
-identifies the clean source revision, executables, commands and observations.
+was inactive. A fresh build on December 1 reproduced all nine outcomes.
+Both records identify the clean source revision, executables, commands and
+per-case observations. [November 30 rehearsal](../evidence/2026-11-30-claude-proxy.json) ·
+[December 1 rehearsal](../evidence/2026-12-01-claude-proxy.json)
 
 ### Native pilot
 
