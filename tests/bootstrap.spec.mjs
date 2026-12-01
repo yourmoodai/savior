@@ -7,6 +7,32 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {verify_manifest,verify_bundle,download_file,private_directory,prepare_runtime} from '../bridge/bootstrap.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
+test('signed addon evidence binds the release revision, target and unsigned input', () => {
+  const {publicKey, privateKey} = generateKeyPairSync('ed25519');
+  const key = publicKey.export({type:'spki',format:'pem'});
+  const target = 'linux-x64';
+  const revision = 'a'.repeat(40);
+  const input = {bytes: 12, sha256: hash('fixture')};
+  const record = {
+    schema: 1, target, revision, head: revision, base: null, workflow_sha: revision,
+    tree: 'f'.repeat(40), repository: 'yourmoodai/savior', repository_id: 42,
+    workflow_ref: 'yourmoodai/savior/.github/workflows/release.yml@refs/tags/v1.0.0',
+    run_id: 10, attempt: 1, artifact_id: 100, archive: input, addon: input,
+  };
+  const files = ['savior','savior-review','savior.node'].map(name => ({...input, name, asset:name}));
+  function verify(qualification, runtimeFiles = files) {
+    const bytes = Buffer.from(JSON.stringify({schema:1, protocol:1, version:'1.0.0',
+      targets:{[target]:runtimeFiles}, addon_build:{revision, inputs:{[target]:input}, qualification}}));
+    return verify_manifest(bytes, sign(null, bytes, privateKey), key, '1.0.0', target);
+  }
+  assert.equal(verify({[target]:record}).addon_build.qualification[target].revision, revision);
+  for (const change of [{target:'win32-x64'}, {revision:'b'.repeat(40)}, {workflow_ref:'other'},
+    {addon:{...input, bytes:1}}, {artifact_id:0}, {repository:'another/savior'}]) {
+    assert.throws(() => verify({[target]:{...record, ...change}}), /invalid_native_qualification/);
+  }
+  assert.throws(() => verify({}), /invalid_native_qualification/);
+  assert.throws(() => verify({[target]:record}, files.map(file => ({...file, bytes:1}))), /unsigned_linux_addon_changed/);
+});
 test('included macOS bundle is verified offline and rejects changed or extra files',async()=>{
  const root=await realpath(await mkdtemp(join(tmpdir(),'savior-bundle-')));
  const base='runtime/darwin-arm64/SaviorRuntime.app/Contents';
