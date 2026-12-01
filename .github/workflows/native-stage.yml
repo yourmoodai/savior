@@ -90,11 +90,15 @@ jobs:
           ref: ${{ inputs.revision }}
           fetch-depth: 2
           path: source
-          sparse-checkout: crates/node
+          sparse-checkout: |
+            .github/actions/release-build
+            crates/node
+            scripts/release
       - name: measure immutable native stage
         id: measure
         working-directory: source
         env:
+          GIT_NO_LAZY_FETCH: '1'
           GH_TOKEN: ${{ github.token }}
           STAGE_ID: ${{ needs.build.outputs.artifact_id }}
           STAGE_SHA256: ${{ needs.build.outputs.artifact_sha256 }}
