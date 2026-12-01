@@ -130,13 +130,21 @@ test('checked-in initial inventory is frozen and covers all three native platfor
   const value = validate_inventory(JSON.parse(await readFile(new URL('../tools/host/releases-2026-11-11.json',import.meta.url))));
   assert.equal(value.releases.length,75);
   const versions = value.releases.map(release=>release.version);
-  for (const [adapters, limit] of [[[], 12], [[{client_versions: versions}], 2]]) {
+  const platforms = Object.keys(value.releases[0].artifacts).sort();
+  for (const reviewed of [[], versions, versions.slice(10, 16)]) {
+    const adapters = [{client_versions:reviewed}];
     const matrix = job_matrix(value, adapters).include;
-    for (const target of Object.keys(value.releases[0].artifacts)) {
+    assert.deepEqual(matrix.slice(0, platforms.length).map(job=>job.target).sort(), platforms);
+    for (const target of platforms) {
+      const capacity = target === 'darwin-arm64' ? 36 : 12;
       const batches = matrix.filter(job=>job.target===target).map(job=>job.versions.split(','));
-      assert.equal(batches.length, Math.ceil(versions.length/limit));
       assert.deepEqual(batches.flat(), versions);
-      assert.ok(batches.every(batch=>batch.length<=limit));
+      if (!reviewed.length) assert.equal(batches.length, Math.ceil(versions.length/capacity));
+      if (reviewed.length===versions.length) assert.equal(batches.length, Math.ceil(versions.length/2));
+      for (const batch of batches) {
+        const installed = batch.filter(version=>reviewed.includes(version)).length;
+        assert.ok(installed * capacity/2 + (batch.length - installed) <= capacity);
+      }
     }
   }
 });
