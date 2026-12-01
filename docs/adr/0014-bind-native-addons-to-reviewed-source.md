@@ -59,6 +59,30 @@ directory can locate a candidate only if the same checks succeed. Source
 development can use an explicitly requested local build with its own receipt.
 Its authority ends at that checkout. [Windows signing handoff](https://github.com/yourmoodai/savior/blob/31e2495c142d46cdf646398e8eaf879c201b5706/scripts/release/windows_handoff.py)
 
+### Retire the historical bridge loader
+
+The migration review may account for one historical dependency as unknown.
+At `bridge/cli.mjs`, Git blob `1acd3331d47861eb888705c80d3ea7bf2a640e48`
+selected either a caller-supplied addon or an untracked generated shim.
+The review packet must include the entire old bridge and identify both
+choices. The bytes either choice loaded are unknowable from Git.
+[Historical bridge](https://github.com/yourmoodai/savior/blob/574889547685c264d62935aa42fea0e9edec98d6/bridge/cli.mjs#L64)
+
+Apply this disposition only on the old side of a migration that removes
+both choices and installs the verified loader described above. The trusted
+base must pin the repository, path, regular-file mode and historical blob.
+It must recognize the specific removed dependency expression. A diagnostic
+for the enclosing function cannot identify which dependency caused it.
+Every other dependency on either side requires ordinary source review.
+
+Before enabling this rule, review its implementation separately and record
+the four target rehearsals below. Test that a changed historical blob, a
+renamed or copied loader, a surviving directory override, a missing
+replacement receipt and an unrelated unresolved import each block the
+migration at the applicable gate. Bind approval and native results to the
+successor's exact revision through the ordinary PR coordinator. Once the
+migration merges, retire the historical rule. [Revision approval](0012-approve-before-building.md)
+
 ## Invariants & Abstention
 
 - Only a static, recognized loader contract qualifies for source review.
@@ -85,8 +109,6 @@ per-target evidence long enough to verify an installed release. The rehearsal
 must establish how each operating system protects the verified file through
 loading, and how a signing retry binds its output to the original input.
 
-PR #43's historical loader remains an opaque dependency. Adopting this proposal
-first requires maintainers to establish an authorized route to review the
-legacy side of the loader migration. Then #43 can rebase onto that migration
-and receive a fresh review. A later receipt cannot establish what an arbitrary
-historical runtime directory held.
+After the migration lands, PR #43 can incorporate the verified loader and
+receive a fresh review against its new base. The historical exception ends
+with removal of the pinned loader.
