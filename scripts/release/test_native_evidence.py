@@ -60,18 +60,39 @@ class NativeStageTests(unittest.TestCase):
             with self.subTest(target=target, revision=revision), self.assertRaises(ValueError):
                 evidence.measure_stage(archive(members), target, revision, declaration)
 
+    def test_collector_identity_checks_both_reference_and_resolved_commit(self):
+        name = 'example/savior/.github/workflows/native-stage.yml'
+        sha = 'a' * 40
+        for ref, short in [('refs/heads/main', 'main'), ('refs/tags/v1.0.0', 'v1.0.0')]:
+            for suffix, recorded_ref in [(sha, None), (sha, ref), (short, ref), (ref, ref)]:
+                item = {'path': name + '@' + suffix, 'sha': sha}
+                if recorded_ref is not None:
+                    item['ref'] = recorded_ref
+                with self.subTest(item=item):
+                    evidence.verify_collector([item], name, ref, sha)
+            item = {'path': name + '@' + short, 'sha': sha, 'ref': ref}
+            for changes in ({'sha': 'b'*40}, {'ref': 'refs/heads/other'}, {'ref': None},
+                            {'path': name+'@other'}, {'path': 'someone/else.yml@'+short},
+                            {'path': name+'@'+sha, 'ref': 'refs/heads/other'}):
+                with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, 'collector_identity_mismatch'):
+                    evidence.verify_collector([{**item, **changes}], name, ref, sha)
+
     def test_control_plane_binds_archive_to_repository_workflow_run_and_attempt(self):
         repo = 'example/savior'
         workflow = '.github/workflows/pr-validation.yml'
         env = dict(GITHUB_REPOSITORY=repo, GITHUB_REPOSITORY_ID='42', GITHUB_RUN_ID='10',
                    GITHUB_RUN_ATTEMPT='2', STAGE_ID='50', STAGE_TARGET='linux-arm64',
-                   GITHUB_WORKFLOW_REF=f'{repo}/{workflow}@refs/heads/main', STAGE_SHA256='b'*64)
+                   GITHUB_WORKFLOW_REF=f'{repo}/{workflow}@refs/heads/main', GITHUB_WORKFLOW_SHA='c'*40,
+                   STAGE_SHA256='b'*64)
         run = {'repository': {'id': 42, 'full_name': repo}, 'id': 10, 'run_attempt': 2, 'path': workflow,
                'head_sha': 'c'*40, 'run_started_at': '2026-11-15T15:00:00Z', 'event': 'workflow_dispatch'}
         binding = dict(id=10, repository_id=42, head_repository_id=42, head_sha=run['head_sha'])
         artifact = dict(id=50, workflow_run=binding, expired=False, name='linux-arm64',
                         created_at='2026-11-15T15:05:00Z', digest='sha256:'+'b'*64)
-        evidence.verify_producer(run, artifact, env)
+        for path in (workflow, workflow+'@main', workflow+'@refs/heads/main', workflow+'@'+'c'*40):
+            self.assertEqual(evidence.verify_producer({**run, 'path': path}, artifact, env), workflow)
+        with self.assertRaisesRegex(ValueError, 'producer_mismatch'):
+            evidence.verify_producer({**run, 'path': workflow+'@other'}, artifact, env)
         for change in ({'id': 51}, {'name': 'darwin-arm64'}, {'expired': True}, {'digest': 'sha256:'+'a'*64},
                        {'workflow_run': {**binding, 'head_repository_id': 43}},
                        {'workflow_run': {**binding, 'id': 11}}, {'created_at': '2026-11-14T15:00:00Z'}):

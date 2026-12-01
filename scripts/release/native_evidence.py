@@ -92,6 +92,19 @@ def measure_stage(archive, target, revision, declaration):
         return output
 
 
+def verify_collector(workflows, name, ref, sha):
+    for item in workflows:
+        path, _, revision = item['path'].rpartition('@')
+        if path != name or item.get('sha') != sha:
+            continue
+        recorded_ref = item.get('ref')
+        if revision == sha and recorded_ref in (None, ref):
+            return
+        if recorded_ref == ref and revision in (ref, ref.split('/', 2)[-1]):
+            return
+    raise ValueError('native_collector_identity_mismatch')
+
+
 def verify_producer(run, artifact, env):
     repo = env['GITHUB_REPOSITORY']
     workflow = env['GITHUB_WORKFLOW_REF'].partition('@')[0]
@@ -106,8 +119,11 @@ def verify_producer(run, artifact, env):
     if not allowed:
         raise ValueError('unexpected_native_workflow')
     binding = artifact['workflow_run']
+    caller = workflow.removeprefix(repo + '/')
+    path, qualified, revision = run['path'].partition('@')
     if (run['repository']['full_name'] != repo or str(run['repository']['id']) != env['GITHUB_REPOSITORY_ID']
-            or run['path'] != workflow[len(repo) + 1:] or str(run['id']) != env['GITHUB_RUN_ID']
+            or path != caller or (qualified and revision not in (ref, ref.split('/', 2)[-1], env['GITHUB_WORKFLOW_SHA']))
+            or str(run['id']) != env['GITHUB_RUN_ID']
             or str(run['run_attempt']) != env['GITHUB_RUN_ATTEMPT']
             or binding['id'] != run['id'] or binding['repository_id'] != run['repository']['id']
             or binding['head_repository_id'] != binding['repository_id'] or binding['head_sha'] != run['head_sha']
@@ -115,6 +131,7 @@ def verify_producer(run, artifact, env):
             or str(artifact['id']) != env['STAGE_ID'] or artifact['name'] != env['STAGE_TARGET']
             or artifact['digest'] != 'sha256:' + env['STAGE_SHA256']):
         raise ValueError('native_stage_producer_mismatch')
+    return caller
 
 
 def release_record(path, checksum, target, addon, revision, env):
@@ -169,20 +186,19 @@ def main():
     repo = 'repos/' + env['GITHUB_REPOSITORY']
     run = api(f"{repo}/actions/runs/{env['GITHUB_RUN_ID']}/attempts/{env['GITHUB_RUN_ATTEMPT']}")
     workflow_sha = env['GITHUB_WORKFLOW_SHA']
-    collector = env['GITHUB_REPOSITORY'] + '/.github/workflows/native-stage.yml@' + workflow_sha
-    if not any(item['path'] == collector and item['sha'] == workflow_sha
-               for item in run.get('referenced_workflows', [])):
-        raise ValueError('native_collector_identity_mismatch')
+    collector = env['GITHUB_REPOSITORY'] + '/.github/workflows/native-stage.yml'
+    verify_collector(run.get('referenced_workflows', []), collector,
+                     env['GITHUB_WORKFLOW_REF'].partition('@')[2], workflow_sha)
     artifact_path = f"{repo}/actions/artifacts/{env['STAGE_ID']}"
     artifact = api(artifact_path)
-    verify_producer(run, artifact, env)
+    caller = verify_producer(run, artifact, env)
     parents = git('show', '-s', '--format=%P', revision).decode().split()
     base, head = env.get('STAGE_BASE'), env.get('STAGE_HEAD')
     if base or head:
-        standalone = run['path'] == '.github/workflows/qualification.yml'
+        standalone = caller == '.github/workflows/qualification.yml'
         if parents != [base, head] and not (standalone and revision == head):
             raise ValueError('native_stage_merge_changed')
-    elif run['path'].endswith('/pr-validation.yml') or revision != run['head_sha']:
+    elif caller == '.github/workflows/pr-validation.yml' or revision != run['head_sha']:
         raise ValueError('native_stage_checkout_changed')
     declaration = git('show', revision + ':crates/node/api-v1.d.ts')
     sources = {name: git('show', revision + ':' + name) for name in RECIPE}
