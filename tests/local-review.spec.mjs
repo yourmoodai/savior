@@ -66,6 +66,27 @@ test('context requests must add evidence and can follow transitive dependencies'
   await assert.rejects(assess(source,[claim],()=>({request:[{path:'add.js',side:'new'}]})),/already supplied/);
 });
 
+test('requests can establish the absent side of an added or deleted file',async()=>{
+  for (const [present,absent,change] of [['new','old','added'],['old','new','removed']]) {
+    const input={...source,read:(path,side)=>side===present ? source.read(path,side) : null};
+    let calls=0;
+    const result=await assess(input,[claim],prompt=>{
+      const packet=JSON.parse(prompt.split('\n').at(-1));
+      assert.deepEqual(packet[change],['add.js']);
+      assert.deepEqual(packet.files,[{path:'add.js',side:present,text:'1\treturn a-b;'}]);
+      if (++calls===1) return {request:[{path:'add.js',side:absent}]};
+      assert.deepEqual(packet.extra,[{path:'add.js',side:absent,text:null}]);
+      assert.deepEqual(packet.supplied,[['add.js',present],['add.js',absent]]);
+      return {...defect,findings:[{...defect.findings[0],side:present}]};
+    });
+    assert.equal(result.verdict,'changes_requested');
+    await assert.rejects(assess(input,[claim],()=>({...defect,findings:[{...defect.findings[0],side:absent}]})),
+      /unverified finding location/);
+    await assert.rejects(assess(input,[claim],()=>({request:[{path:'add.js',side:absent}]})),/already supplied/);
+    await assert.rejects(assess(input,[claim],()=>({request:[{path:'unknown.js',side:absent}]})),/unknown context/);
+  }
+});
+
 test('historical paths absent from both trees still require an explicit disposition',async()=>{
   const previous={...claim,path:'removed.js'};
   const input={...source,read:path=>path==='add.js' ? 'return a-b;' : null};
