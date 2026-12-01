@@ -10,6 +10,9 @@ inputs:
   run_training:
     description: Run optional training parity on an explicit qualification dispatch
     default: 'false'
+  upload_stage:
+    description: Upload the stage here when the caller does not collect provenance
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -97,7 +100,8 @@ runs:
           .cache/node-v*.tar.gz
           .cache/node-v*.zip
         key: ${{ steps.node_archive.outputs.cache-primary-key }}
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+    - if: inputs.upload_stage == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.target }}
         path: .cache/part

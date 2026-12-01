@@ -25,7 +25,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
   build:
-    timeout-minutes: 90
     needs: gate
     strategy:
       fail-fast: false
@@ -39,19 +38,16 @@ jobs:
             target: linux-arm64
           - os: windows-2022
             target: win32-x64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-      - uses: ./.github/actions/release-build
-        with:
-          target: ${{ matrix.target }}
-          runner_label: ${{ matrix.os }}
+    uses: ./.github/workflows/native-stage.yml
+    with:
+      revision: ${{ github.sha }}
+      target: ${{ matrix.target }}
+      runner_label: ${{ matrix.os }}
   windows:
     needs: build
     uses: ./.github/workflows/verify-windows-stage.yml
+    with:
+      native_evidence_sha256: ${{ needs.build.outputs.win32-x64 }}
     permissions:
       contents: read
       id-token: write
@@ -66,6 +62,7 @@ jobs:
     env:
       WINDOWS_ARTIFACT_ID: ${{ needs.windows.outputs.artifact_id }}
       WINDOWS_RECORD_SHA256: ${{ needs.windows.outputs.record_sha256 }}
+      NATIVE_EVIDENCE_SHA256: ${{ toJSON(needs.build.outputs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,6 +74,10 @@ jobs:
           cache: npm
       - name: require exact Windows verification outputs
         run: '[[ $WINDOWS_ARTIFACT_ID =~ ^[1-9][0-9]*$ && $WINDOWS_RECORD_SHA256 =~ ^[a-f0-9]{64}$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: native-evidence-*-${{ github.run_attempt }}
+          path: .cache/native-evidence
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: linux-x64

@@ -82,26 +82,22 @@ jobs:
           python3 -c 'from package import TARGETS; print("linux_arm64=" + str("linux-arm64" in TARGETS).lower())' >> "$GITHUB_OUTPUT"
   build:
     if: needs.gate.outputs.native_required == 'true'
-    timeout-minutes: 90
     needs: gate
     strategy:
       fail-fast: false
       matrix: &native_platforms
         os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
         exclude: ${{ fromJSON(needs.gate.outputs.linux_arm64 == 'true' && '[]' || '[{"os":"ubuntu-24.04-arm"}]') }}
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.test_sha || github.sha }}
-      - uses: ./.github/actions/release-build
-        with:
-          target: >-
-            ${{ fromJSON('{"macos-15":"darwin-arm64","ubuntu-24.04":"linux-x64",
-            "ubuntu-24.04-arm":"linux-arm64","windows-2022":"win32-x64"}')[matrix.os] }}
-          runner_label: ${{ matrix.os }}
-          run_training: ${{ github.event_name == 'workflow_dispatch' && inputs.test_sha == '' }}
+    uses: ./.github/workflows/native-stage.yml
+    with:
+      revision: ${{ inputs.test_sha || github.sha }}
+      base: ${{ inputs.base_sha }}
+      head: ${{ inputs.head_sha }}
+      target: >-
+        ${{ fromJSON('{"macos-15":"darwin-arm64","ubuntu-24.04":"linux-x64",
+        "ubuntu-24.04-arm":"linux-arm64","windows-2022":"win32-x64"}')[matrix.os] }}
+      runner_label: ${{ matrix.os }}
+      run_training: ${{ github.event_name == 'workflow_dispatch' && inputs.test_sha == '' }}
   package:
     timeout-minutes: 15
     needs: build

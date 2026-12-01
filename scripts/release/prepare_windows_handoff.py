@@ -7,6 +7,7 @@ import re
 import subprocess
 
 from sign_windows_canary import sign
+from native_evidence import release_record
 from windows_handoff import BINARIES, NODE, context, digest, inventory, verify
 
 
@@ -29,6 +30,10 @@ def prepare(directory, kind):
         record['unsigned_stage_sha256'] = before['stage.json']
         addon = next(name for name in BINARIES if name.endswith('.node'))
         record['unsigned_addon'] = {'sha256': before[addon], 'bytes': (stage/addon).stat().st_size}
+        if 'WINDOWS_NATIVE_EVIDENCE_SHA256' in os.environ:
+            release_record(Path('.cache/native-evidence-win32/native-evidence.json'),
+                           os.environ['WINDOWS_NATIVE_EVIDENCE_SHA256'], 'win32-x64', record['unsigned_addon'],
+                           metadata['revision'], os.environ)
 
     def inspect(name, *extra):
         result = subprocess.check_output(['pwsh', '-NoProfile', '-NonInteractive', '-File',

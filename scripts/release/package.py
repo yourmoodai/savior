@@ -189,6 +189,9 @@ def assemble(parts, destination, node='node', npm='npm', require_signed=False, d
     runtime={'schema':2,'protocol':1,'version':version,'model':manifest['model'],'targets':{},
              'macos_bundle': []}
     if addon_build is not None:
+        if 'NATIVE_EVIDENCE_SHA256' in os.environ:
+            from native_evidence import release_records
+            addon_build['qualification'] = release_records(ROOT/'.cache/native-evidence', addon_build, os.environ)
         runtime['addon_build'] = addon_build
     for path in sorted((destination/BUNDLE).rglob('*')):
         if path.is_symlink(): raise ValueError('bundle contains symlink')
