@@ -52,12 +52,16 @@ invalidates the handoff. Dependency caches may still accelerate compilation.
 **At installation**, the packager binds the qualified artifact to the signed
 runtime manifest. When platform signing changes bytes, its protected job
 records and verifies both the input and final digests. The manifest names the
-final bytes. The loader derives the addon from the verified manifest and
-target, including the macOS bundle layout. It checks length and digest in a
-private location protected from replacement through loading. An environment
+final bytes. The Claude plugin installs ordinary files in the user's plugin
+directory or runtime cache, including the existing macOS app bundle. The loader
+derives the addon from the verified manifest and target. It checks length and
+digest and must protect the verified file from replacement through loading
+in that per-user location. On macOS, qualification uses the bundled Node with
+its upstream signature. An environment
 directory can locate a candidate only if the same checks succeed. Source
 development can use an explicitly requested local build with its own receipt.
-Its authority ends at that checkout. [Windows signing handoff](https://github.com/yourmoodai/savior/blob/31e2495c142d46cdf646398e8eaf879c201b5706/scripts/release/windows_handoff.py)
+Its authority ends at that checkout. [Release signing](0005-sign-binaries-before-release.md) ·
+[Windows signing handoff](https://github.com/yourmoodai/savior/blob/31e2495c142d46cdf646398e8eaf879c201b5706/scripts/release/windows_handoff.py)
 
 ### Retire the historical bridge loader
 
@@ -96,10 +100,10 @@ migration merges, retire the historical rule. [Revision approval](0012-approve-b
   processing before the bridge forwards input. Developer receipts cannot
   satisfy installed release verification.
 - Rehearse the handoff with a harmless fixture on macOS ARM64, Windows x64
-  and both Linux architectures. Check the happy path plus substituted bytes,
-  wrong architecture, a replayed receipt, a directory override and a swapped
-  file between verification and loading. Record the observed result per
-  platform before enabling the new admission rule.
+  and both Linux architectures using the ordinary per-user installation.
+  Check the happy path plus substituted bytes, wrong architecture, a replayed
+  receipt, a directory override and a swapped file between verification and
+  loading. Record each platform's result before enabling the new admission rule.
 
 ## Consequences
 
