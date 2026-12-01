@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { chmod, lstat, mkdir, open, readFile, readdir, rename, unlink } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
-import { dirname, isAbsolute, join, parse, sep } from 'node:path';
+import { constants } from 'node:fs';
+import { dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { cache_root } from './directories.mjs';
@@ -89,15 +89,19 @@ export async function verify_bundle(plugin_root, manifest) {
   for (const entry of entries) if (!await matches(join(plugin_root,entry.path),entry)) fail('artifact_digest_mismatch');
 }
 
-export async function private_directory(path) {
+async function check_directory_path(path, allow_missing) {
   if (!isAbsolute(path)) fail('invalid_cache_path');
   if(path.split(sep).includes('..'))fail('unsafe_cache_path');
   let current=parse(path).root;
   for(const component of path.slice(current.length).split(sep).filter(Boolean)) {
     current=join(current,component);
     try {const meta=await lstat(current);if(meta.isSymbolicLink() || !meta.isDirectory())fail('unsafe_cache_path');}
-    catch(e){if(e.code!=='ENOENT')throw e;}
+    catch(e){if(!allow_missing || e.code!=='ENOENT')throw e;}
   }
+}
+
+export async function private_directory(path) {
+  await check_directory_path(path, true);
   const parent = dirname(path);
   if (parent !== path) {
     try { const m = await lstat(parent); if (m.isSymbolicLink() || !m.isDirectory()) fail('unsafe_cache_path'); }
@@ -120,11 +124,17 @@ async function regular(path) {
   catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
 async function matches(path, entry) {
-  const m = await regular(path);
-  if (!m || m.size !== entry.bytes) return false;
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest('hex') === entry.sha256;
+  const initial = await regular(path);
+  if (!initial || initial.size !== entry.bytes) return false;
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = await file.stat();
+    if (!opened.isFile() || opened.nlink !== 1 || opened.size !== entry.bytes ||
+        opened.ino !== initial.ino || opened.dev !== initial.dev) return false;
+    const hash = createHash('sha256');
+    for await (const chunk of file.createReadStream({end:entry.bytes - 1, autoClose:false})) hash.update(chunk);
+    return hash.digest('hex') === entry.sha256 && (await file.stat()).size === entry.bytes;
+  } finally { await file.close(); }
 }
 export async function download_file(url, path, entry, fetcher = fetch) {
   if (await matches(path, entry)) return;
@@ -150,19 +160,42 @@ export async function download_file(url, path, entry, fetcher = fetch) {
   await rename(partial, path);
 }
 
-export async function prepare_runtime(plugin_root = root, fetcher = fetch) {
+async function runtime_manifest(plugin_root) {
   const release = JSON.parse(await readFile(join(plugin_root, 'release.json')));
   const bytes = await readFile(join(plugin_root, 'runtime-manifest.json'));
   const signature = await readFile(join(plugin_root, 'runtime-manifest.sig'));
   const key = await readFile(join(plugin_root, 'release-public.pem'));
   const target = `${process.platform}-${process.arch}`;
   const manifest = verify_manifest(bytes, signature, key, release.version, target);
-  if (manifest.schema === 2 && target === 'darwin-arm64') {
-    await verify_bundle(plugin_root, manifest);
-    return {status:'ready', runtime_dir:join(plugin_root,macos_runtime), manifest_sha256:sha(bytes)};
+  const manifest_sha256 = sha(bytes);
+  const bundled = manifest.schema === 2 && target === 'darwin-arm64';
+  const directory = bundled ? join(plugin_root, macos_runtime)
+    : join(cache_root(), 'savior', 'releases', manifest.version, target, manifest_sha256);
+  return {manifest, target, directory, bundled, manifest_sha256};
+}
+
+export async function installed_runtime_file(plugin_root, name, supplied_directory, receipt) {
+  const {manifest, target, directory, manifest_sha256} = await runtime_manifest(plugin_root);
+  if (receipt !== undefined && receipt !== manifest_sha256) fail('runtime_manifest_changed');
+  if (supplied_directory !== undefined && (!isAbsolute(supplied_directory) ||
+      supplied_directory.split(sep).includes('..') || relative(directory, supplied_directory) !== '')) {
+    fail('unexpected_runtime_directory');
   }
-  const cache = cache_root();
-  const directory = join(cache, 'savior', 'releases', release.version, target, sha(bytes));
+  const entry = manifest.targets[target].find(file => file.name === name);
+  if (!entry) fail('invalid_release_manifest');
+  await check_directory_path(directory, false);
+  const path = join(directory, entry.name);
+  if (!await matches(path, entry)) fail('artifact_digest_mismatch');
+  return path;
+}
+
+export async function prepare_runtime(plugin_root = root, fetcher = fetch) {
+  const {manifest, target, directory, bundled, manifest_sha256} = await runtime_manifest(plugin_root);
+  const ready = {status:'ready', runtime_dir:directory, manifest_sha256};
+  if (bundled) {
+    await verify_bundle(plugin_root, manifest);
+    return ready;
+  }
   await private_directory(directory);
   const lock_path = join(directory, 'setup.lock');
   await regular(lock_path);
@@ -197,11 +230,11 @@ export async function prepare_runtime(plugin_root = root, fetcher = fetch) {
     await lock.writeFile(String(process.pid));
     for (const entry of manifest.targets[target]) {
       const path = join(directory, entry.name);
-      await download_file(`https://github.com/yourmoodai/savior/releases/download/v${release.version}/${entry.asset}`, path, entry, fetcher);
+      await download_file(`https://github.com/yourmoodai/savior/releases/download/v${manifest.version}/${entry.asset}`, path, entry, fetcher);
       await chmod(path, entry.name.endsWith('.node') ? 0o600 : 0o700);
     }
   } finally { await lock.close(); await unlink(lock_path); }
-  return {status:'ready', runtime_dir:directory, manifest_sha256:sha(bytes)};
+  return ready;
 }
 
 if (import.meta.main) {

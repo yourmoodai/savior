@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
+import { packaged, runtime_file } from './runtime.mjs';
 const require = createRequire(import.meta.url);
 const max_bytes = 65_536; // 64 KiB
 let observation_id;
@@ -13,13 +11,10 @@ const allowed_errors = new Set(['invalid_input','invalid_span','invalid_options'
 async function main() {
   const command = process.argv[2];
   if (!command || command === '--help') { process.stdout.write('savior rewrite | doctor | inspect | traces status|enable|disable|export|delete | watch [--view spans|span-diff|prompt-diff] | network\n'); return; }
-  const root=fileURLToPath(new URL('..',import.meta.url));
   if (['inspect','traces','watch','network'].includes(command)) {
-    if (existsSync(join(root,'release.json')) && !process.env.SAVIOR_RUNTIME_DIR) {
-      const {prepare_runtime}=await import('./bootstrap.mjs');
-      process.env.SAVIOR_RUNTIME_DIR=(await prepare_runtime()).runtime_dir;
-    }
-    const binary=join(process.env.SAVIOR_RUNTIME_DIR || join(root,'target/release'),(['watch','network'].includes(command)?'savior':'savior-review')+(process.platform==='win32'?'.exe':''));
+    const name = (['watch','network'].includes(command) ? 'savior' : 'savior-review') +
+      (process.platform === 'win32' ? '.exe' : '');
+    const binary = await runtime_file(name, {setup:true});
     if (['watch','network'].includes(command)) {
       const child=spawn(binary,process.argv.slice(2),{stdio:'inherit'});
       const interrupt=()=>child.kill('SIGINT');
@@ -64,7 +59,9 @@ async function main() {
     trace = request.version === 3;
     if (trace) observation_id = randomBytes(32).toString('hex');
   }
-  const { loadDetector } = process.env.SAVIOR_RUNTIME_DIR ? require(join(process.env.SAVIOR_RUNTIME_DIR,'savior.node')) : require('../native/index.cjs');
+  const { loadDetector } = packaged
+    ? require(await runtime_file('savior.node'))
+    : require('../native/index.cjs');
   const detector = await loadDetector({ modelDir, threshold, policy, detector: process.env.SAVIOR_DETECTOR ?? 'bert' });
   if (command === 'doctor') { process.stdout.write(JSON.stringify({ version:1, status:'ready' }) + '\n'); return; }
   if (trace) { process.stdout.write(await detector.rewriteTraced(text,replacementOptions,assess,observation_id)+'\n'); return; }

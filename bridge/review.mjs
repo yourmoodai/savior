@@ -1,4 +1,4 @@
-import {workerBinary} from './runtime.mjs';
+import {runtime_file} from './runtime.mjs';
 import {exchange_at} from './review-transport.mjs';
 import {socket_directory} from './directories.mjs';
 import {createHash} from 'node:crypto';
@@ -35,7 +35,7 @@ async function start(allow_mismatch=false) {
     if(!allow_mismatch && current.runtime_fingerprint!==runtime_fingerprint) throw Error('review_configuration_mismatch');
     return;
   }
-  const binary=workerBinary;
+  const binary=await runtime_file(process.platform==='win32'?'savior-review.exe':'savior-review');
   await access(binary).catch(()=>{throw Error('review_not_built');});
   const child=spawn(binary,['serve'],{cwd:root,env:{...process.env,CLAUDE_CONFIG_DIR:profile},detached:true,stdio:'ignore'});
   child.on('error',()=>{});child.unref();
