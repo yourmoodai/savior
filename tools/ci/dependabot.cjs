@@ -76,10 +76,14 @@ async function merge_run(options) {
   await check_revision();
   const {data} = await github.rest.pulls.merge({...args, sha: expected.head, merge_method: 'squash'});
   if (!data.merged) throw Error('dependabot merge failed');
-  // A merge made with GITHUB_TOKEN does not trigger main's push workflows.
-  await Promise.all(['invalidate-validation.yml', 'verify.yml', 'qualification.yml', 'site-publish.yml'].map(workflow_id =>
-    github.rest.actions.createWorkflowDispatch({...context.repo, workflow_id, ref: 'main',
-      inputs: workflow_id === 'invalidate-validation.yml' ? {} : {main_build: 'true'}})));
+  return data.sha;
 }
 
-module.exports = {is_dependabot, requested_pr, candidate, merge_run};
+async function dispatch_main({github, context}, workflow_id, merged_sha) {
+  const {data} = await github.rest.git.getRef({...context.repo, ref: 'heads/main'});
+  if (data.object.sha !== merged_sha) return;
+  await github.rest.actions.createWorkflowDispatch({...context.repo, workflow_id, ref: 'main',
+    inputs: workflow_id === 'invalidate-validation.yml' ? {} : {main_build: 'true'}});
+}
+
+module.exports = {is_dependabot, requested_pr, candidate, merge_run, dispatch_main};

@@ -51,20 +51,49 @@ test('approval and merge target the tested signed bot revision', async () => {
         writes.push(['approve', args.commit_id]);
         if (scenario === 'changed after approval') live.head.sha = 'new';
       },
-      merge: async args => {writes.push(['merge', args.sha]); return {data: {merged: true}};}
+      merge: async args => {writes.push(['merge', args.sha]); return {data: {merged: true, sha: 'merged'}};}
     }, git: {getRef: async () => ({data: {object: {sha: 'base'}}}), getCommit: async () => ({data: {sha: scenario === 'regenerated' ? 'other' : 'test',
       tree: {sha: scenario === 'changed tree' ? 'new' : 'tree'}, parents: [live.base, live.head]}})},
-    actions: {listJobsForWorkflowRunAttempt: 'jobs', createWorkflowDispatch: async args => writes.push([args.workflow_id, args.inputs])}}};
+    actions: {listJobsForWorkflowRunAttempt: 'jobs'}}};
     const result = automation.merge_run({github, context});
     if (['success', 'regenerated'].includes(scenario)) {
-      await result;
-      assert.deepEqual(writes, [['approve', 'head'], ['merge', 'head'], ['invalidate-validation.yml', {}],
-        ...['verify.yml', 'qualification.yml', 'site-publish.yml'].map(file => [file, {main_build:'true'}])]);
+      assert.equal(await result, 'merged');
+      assert.deepEqual(writes, [['approve', 'head'], ['merge', 'head']]);
     } else {
       await assert.rejects(result);
       assert.deepEqual(writes, scenario === 'changed after approval' ? [['approve', 'head']] : []);
     }
   }
+});
+
+test('a failed main dispatch can retry independently while the merge is current', async () => {
+  const workflow = yaml.load(readFileSync('.github/workflows/dependabot-merge.yml', 'utf8'));
+  const job = workflow.jobs.dispatch;
+  assert.equal(job.needs, 'merge');
+  assert.equal(job.strategy['fail-fast'], false);
+  assert.deepEqual(job.strategy.matrix.workflow, ['invalidate-validation.yml', 'verify.yml', 'qualification.yml', 'site-publish.yml']);
+  let main = 'merged';
+  let available = false;
+  const dispatched = [];
+  const github = {rest: {
+    git: {getRef: async () => ({data: {object: {sha: main}}})},
+    actions: {createWorkflowDispatch: async ({workflow_id, ref, inputs}) => {
+      assert.equal(ref, 'main');
+      assert.deepEqual(inputs, workflow_id === 'invalidate-validation.yml' ? {} : {main_build: 'true'});
+      if (workflow_id === 'qualification.yml' && !available) throw Error('dispatch unavailable');
+      dispatched.push(workflow_id);
+    }}
+  }};
+  const dispatch = file => automation.dispatch_main({github, context}, file, 'merged');
+  for (const file of job.strategy.matrix.workflow) {
+    if (file === 'qualification.yml') await assert.rejects(dispatch(file), /dispatch unavailable/);
+    else await dispatch(file);
+  }
+  available = true;
+  await dispatch('qualification.yml');
+  main = 'newer';
+  await dispatch('qualification.yml');
+  assert.deepEqual(dispatched, ['invalidate-validation.yml', 'verify.yml', 'site-publish.yml', 'qualification.yml']);
 });
 
 test('bot updates skip reviewer admission and rebuild when main changes', async () => {

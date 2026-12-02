@@ -52,6 +52,7 @@ export function aggregate(inventory, inventory_sha256, rows, candidate_sha256, i
     const key = `${release.version}/${target}`, row = seen.get(key), adapter = select_adapter(release.version,adapters);
     let reason = null;
     if (!Object.hasOwn(release.artifacts,target)) reason = 'missing_inventory_target';
+    else if (latest && release.artifacts[target] === null) reason = 'latest_native_package_absent';
     else if (!row) reason = 'missing_assessment';
     else if (row.schema !== 1 || row.inventory_sha256 !== inventory_sha256 || row.candidate_sha256 !== candidate_sha256 ||
              row.adapter_id !== (adapter?.id ?? null) || !isDeepStrictEqual(row.artifact,release.artifacts[target]) ||

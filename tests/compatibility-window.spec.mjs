@@ -60,6 +60,11 @@ test('latest discovery resolves exactly one stable release and its four exact na
   assert.equal(report().status, 'passed');
   assert.equal(report().supported.length, 0);
   assert.match(markdown(report()), /Latest stable/);
+  const target = rows[0].target;
+  const native = rows[0].artifact;
+  rows[0].artifact = value.releases[0].artifacts[target] = null;
+  assert.deepEqual(report().errors, [{version:upstream.tag_name.slice(1), target, reason:'latest_native_package_absent'}]);
+  rows[0].artifact = value.releases[0].artifacts[target] = native;
   rows[0].checks.handlers.status = 'failed';
   assert.equal(report().status, 'failed');
   rows[0].status = 'unavailable_artifact';
