@@ -30,6 +30,12 @@ The client trusts the session CA for the duration of the fixture.
 `network:pilot:test` runs the following cases. To repeat one case, use
 `npm run network:pilot:test -- --mode protected` with the desired mode.
 
+To try the gateway with curl, run `npm run network:pilot:control -- --client curl`
+for a direct request, then `npm run network:pilot:test -- --client curl --mode rewrite`.
+The local HTTPS receiver reports whether it received the exact edited message,
+and curl prints the receipt it read from the response. Use `--mode protected`
+to see a refusal with zero receiver requests.
+
 | Mode | Required observation |
 | --- | --- |
 | `rewrite`, `unchanged` | The expected composer text arrives in its original five-block message layout. |

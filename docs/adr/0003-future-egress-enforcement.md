@@ -80,6 +80,13 @@ Both records identify the clean source revision, executables, commands and
 per-case observations. [November 30 rehearsal](../evidence/2026-11-30-claude-proxy.json) ·
 [December 1 rehearsal](../evidence/2026-12-01-claude-proxy.json)
 
+On December 2, curl 8.19.0 sent the same synthetic message layout over
+HTTPS. The receiver matched the original text in the direct control and the
+edited and unchanged text in the two successful proxy cases. Curl read all
+three streamed receipts. The six refusal cases produced zero receiver POSTs.
+This exercises an HTTP client configured to use the gateway independently of
+an agent or plugin. [Curl rehearsal](../evidence/2026-12-02-curl-proxy.json)
+
 ### Native pilot
 
 Moodring targets a single synthetic composer submission at a dedicated receiver.

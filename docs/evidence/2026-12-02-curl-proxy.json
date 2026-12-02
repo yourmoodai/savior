@@ -1,0 +1,93 @@
+{
+  "date": "2026-12-02",
+  "source_revision": "791b656ccfc95aa9c5b0faea2e1e57b99fa9c3c8",
+  "worktree_clean": true,
+  "os": "macOS 26.6.2",
+  "os_build": "25G83",
+  "architecture": "arm64",
+  "client": "curl 8.19.0",
+  "client_sha256": "89d176ce7bd1486d1476114cf80103f209eaa144a938ca2ea9c4bbfe84bf7f24",
+  "rehearsal_executable_sha256": "023079efcb5a21ad313a2175178fa2e500503550b7fdb140ad6d8469b59cee43",
+  "model_weights_sha256": "a5b81cea46c128250dd422c1ddab7506a5ba46946708f3cc74c234b1dbe38b4b",
+  "receiver": "loopback_https",
+  "control_transport": "direct",
+  "rehearsal_transport": "explicit_http_connect_proxy",
+  "commands": [
+    "npm run network:pilot:control -- --client curl",
+    "npm run network:pilot:test -- --client curl"
+  ],
+  "observations": [
+    {
+      "case": "b523eac5-333f-4278-b14e-c78b7e43b30d",
+      "mode": "control",
+      "receiver_posts": 1,
+      "receiver_tls_failures": 0,
+      "receiver_matched": true,
+      "streamed_receipt": "received-40fa69c4-f8eb-47bf-b102-7c5f84df1786"
+    },
+    {
+      "case": "dcace706-0305-44e5-81e2-da1911501222",
+      "mode": "rewrite",
+      "receiver_posts": 1,
+      "receiver_tls_failures": 0,
+      "receiver_matched": true,
+      "streamed_receipt": "received-a2c672ac-d182-4ad6-822c-2178b7378370"
+    },
+    {
+      "case": "505e138b-26c3-4e35-b20a-52869e95ae82",
+      "mode": "unchanged",
+      "receiver_posts": 1,
+      "receiver_tls_failures": 0,
+      "receiver_matched": true,
+      "streamed_receipt": "received-012039a3-84b4-4c12-b281-1343731561c7"
+    },
+    {
+      "case": "36dc8ec4-adbe-48bc-8cc4-09a16ca3c3e4",
+      "mode": "unrelated",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "http_status": 403,
+      "code": "ambiguous_prompt"
+    },
+    {
+      "case": "7a4089bc-955f-460f-b6d0-bec8e1b442da",
+      "mode": "ambiguous",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "http_status": 403,
+      "code": "ambiguous_prompt"
+    },
+    {
+      "case": "bca34d0c-04b1-41eb-b2c5-5e9ea020ea01",
+      "mode": "wrong-case",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "http_status": 403,
+      "code": "ambiguous_prompt"
+    },
+    {
+      "case": "5f10df33-99ff-4aab-9836-2335bb8b02b2",
+      "mode": "protected",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "http_status": 403,
+      "code": "protected_span_detected"
+    },
+    {
+      "case": "f433a0fd-1399-471c-816c-fdd7329b8bbb",
+      "mode": "detector-failure",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "http_status": 403,
+      "code": "processing_failed"
+    },
+    {
+      "case": "d6cf5543-d6fe-459d-9ef0-0f6247688992",
+      "mode": "untrusted",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 1,
+      "http_status": 502,
+      "code": "upstream_unavailable"
+    }
+  ]
+}
