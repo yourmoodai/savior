@@ -33,10 +33,11 @@ export async function qualification_inputs() {
 
 export function aggregate(inventory, inventory_sha256, rows, candidate_sha256, inputs, adapters = catalog.adapters) {
   validate_inventory(inventory);
+  const latest = inventory.selection === 'latest';
   if (!hash(inventory_sha256) || !hash(candidate_sha256)) throw Error('qualification_identity_missing');
   const versions = new Set(inventory.releases.map(release=>release.version));
   const advertised = adapters.flatMap(adapter=>adapter.client_versions);
-  if (!advertised.length || new Set(advertised).size !== advertised.length || advertised.some(version=>!versions.has(version))) {
+  if (!advertised.length || new Set(advertised).size !== advertised.length || (!latest && advertised.some(version=>!versions.has(version)))) {
     throw Error('catalog_ambiguous_or_outside_window');
   }
   const seen = new Map(), errors = [], supported = [], table = [];
@@ -70,6 +71,8 @@ export function aggregate(inventory, inventory_sha256, rows, candidate_sha256, i
           candidate_sha256, host_sha256:row.host_sha256, verified_at:row.recorded_at});
       } catch { reason = 'invalid_native_evidence'; }
     } else if (adapter) reason = 'advertised_client_not_passed';
+    else if (latest && (row.status !== 'unsupported_api' ||
+      !['manifest','handlers'].every(name=>row.checks?.[name]?.status === 'passed'))) reason = 'latest_client_probe_failed';
     else if (row.status === 'unsupported_api' && (row.reason !== 'no_reviewed_adapter' || !hash(row.host_sha256) ||
       !['manifest','handlers'].every(name=>['passed','failed'].includes(row.checks?.[name]?.status)))) reason = 'unsupported_without_probe';
     else if (row.status === 'unavailable_artifact' && !['native_package_absent','native_download_unavailable'].includes(row.reason)) reason = 'invalid_artifact_gap';
@@ -80,14 +83,14 @@ export function aggregate(inventory, inventory_sha256, rows, candidate_sha256, i
   }
   return {schema:1,status:errors.length ? 'failed' : 'passed', coverage:supported.length === table.length ? 'complete' : 'partial',
     scope:'terminal_composer_configured_loopback_receiver', inventory_sha256, candidate_sha256,
-    as_of:inventory.as_of, window_start:inventory.window_start, window_days:90,
+    selection:latest ? 'latest' : 'rolling_window', as_of:inventory.as_of, window_start:inventory.window_start, window_days:inventory.window_days,
     qualification_inputs:inputs, supported, assessments:table, errors};
 }
 
 export function markdown(report) {
   const lines = ['# Claude Code compatibility', '',
-    `Window: ${report.window_start} through ${report.as_of} (90 days, UTC).`, '',
-    `Candidate: \`${report.candidate_sha256}\`. Gate: **${report.status}**. Window coverage: **${report.coverage}**.`, '',
+    report.selection === 'latest' ? `Latest stable client as of ${report.as_of}.` : `Window: ${report.window_start} through ${report.as_of} (90 days, UTC).`, '',
+    `Candidate: \`${report.candidate_sha256}\`. Gate: **${report.status}**. Coverage: **${report.coverage}**.`, '',
     'Only passed rows qualify this candidate. Unsupported rows have no reviewed adapter; they do not establish an upstream API defect.', '',
     '| Client | Published (UTC) | Platform | Result | Reason | Verified (UTC) |',
     '| --- | --- | --- | --- | --- | --- |'];

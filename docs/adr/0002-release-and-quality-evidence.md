@@ -68,10 +68,14 @@ entry needs its own bundle and selection verification before distribution.
 
 ### Rolling client qualification
 
-Assess every stable Claude Code release published in the preceding 90 days,
-using inclusive UTC publication timestamps. Exclude drafts and prereleases.
+Pull requests assess the stable Claude Code release marked latest by upstream.
+Testing one version keeps PR feedback independent of upstream release frequency.
+We accept that a regression on an older client can reach `main`. Post-merge
+qualification, daily discovery, and production releases assess every stable
+release published in the preceding 90 days using inclusive UTC publication
+timestamps. Exclude drafts and prereleases.
 Freeze the GitHub release identity and each native npm artifact's URL and SHA-512
-integrity before executing the matrix on `darwin-arm64`, `linux-x64`, and
+integrity before executing the matrix on `darwin-arm64`, `linux-x64`, `linux-arm64`, and
 `win32-x64`. Discovery does not change the reviewed compatibility catalog.
 
 Run native version, manifest, and handler probes for each available client.
@@ -82,7 +86,9 @@ Savior has no reviewed adapter; it does not assert that the upstream API is brok
 Only complete passing evidence can support a catalog entry. Unmapped gaps remain
 visible in the compatibility table; missing assessments block qualification.
 
-Candidate builds backfill the whole window. Daily discovery reuses the unchanged
+Production publication requires full-window evidence. Each new merge to `main`
+supersedes unfinished builds of the previous revision. Closing a PR cancels its
+unfinished validation. Daily discovery reuses the unchanged
 candidate at the same source revision and assesses new releases. Reuse requires
 the same candidate, client artifact, adapter, and qualification inputs, and the
 aggregator revalidates the original event evidence. Changed candidate, adapter,

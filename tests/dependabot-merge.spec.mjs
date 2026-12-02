@@ -54,11 +54,12 @@ test('approval and merge target the tested signed bot revision', async () => {
       merge: async args => {writes.push(['merge', args.sha]); return {data: {merged: true}};}
     }, git: {getRef: async () => ({data: {object: {sha: 'base'}}}), getCommit: async () => ({data: {sha: scenario === 'regenerated' ? 'other' : 'test',
       tree: {sha: scenario === 'changed tree' ? 'new' : 'tree'}, parents: [live.base, live.head]}})},
-    actions: {listJobsForWorkflowRunAttempt: 'jobs', createWorkflowDispatch: async () => writes.push(['refresh'])}}};
+    actions: {listJobsForWorkflowRunAttempt: 'jobs', createWorkflowDispatch: async args => writes.push([args.workflow_id, args.inputs])}}};
     const result = automation.merge_run({github, context});
     if (['success', 'regenerated'].includes(scenario)) {
       await result;
-      assert.deepEqual(writes, [['approve', 'head'], ['merge', 'head'], ['refresh']]);
+      assert.deepEqual(writes, [['approve', 'head'], ['merge', 'head'], ['invalidate-validation.yml', {}],
+        ...['verify.yml', 'qualification.yml', 'site-publish.yml'].map(file => [file, {main_build:'true'}])]);
     } else {
       await assert.rejects(result);
       assert.deepEqual(writes, scenario === 'changed after approval' ? [['approve', 'head']] : []);
