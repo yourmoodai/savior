@@ -80,7 +80,7 @@ export async function assess(source,claims,infer,progress=()=>{}) {
     for (let round=0; ; round++) {
       const input = instructions+'\n'+JSON.stringify({remaining_context_rounds:context_rounds-round,supplied:[...supplied.values()],...evidence});
       if (Buffer.byteLength(input)>2_000_000) throw Error('review evidence exceeds 2 MB');
-      const result = await infer(input);
+      const result = await infer(input,instructions);
       if (!Object.hasOwn(result,'request') || (Array.isArray(result.request) && result.request.length===0)) {
         groups.push(validate(result,scope,prior,source));
         break;

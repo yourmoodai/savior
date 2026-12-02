@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {snapshot} from '../tools/local_review/source.mjs';
 import {assess} from '../tools/local_review/assess.mjs';
+import {agy_assessment, agy_session} from '../tools/local_review/agent.mjs';
 import {complete} from '../tools/local_review/run.mjs';
 import {outstanding_findings} from '../tools/local_review/evidence.mjs';
 import receipt from '../tools/local_review/receipt.cjs';
@@ -25,6 +26,35 @@ const clean={verdict:'approve',coverage:[{path:'add.js',reason:'verified the ret
   prior:[{id:1,status:'refuted',reason:'verified against supplied file'}],findings:[]};
 const defect={verdict:'changes_requested',coverage:clean.coverage,prior:[{...clean.prior[0],status:'confirmed'}],
   findings:[{path:'add.js',prior_ids:[1],line:1,side:'new',evidence:'return a-b;',reason:'addition now subtracts'}]};
+
+test('AGY retains complete UTF-8 evidence and checks every turn receipt', () => {
+  const instructions = 'Review the supplied evidence.';
+  const evidence = 'x'.repeat(96 * 1024 - 1) + '🌱' + 'é'.repeat(60_000);
+  const {stdin,receipts} = agy_session(instructions+'\n'+evidence,instructions);
+  const turns = stdin.trimEnd().split('\n').map(line=>JSON.parse(line).message.content[0].text);
+  const parts = turns.slice(0,-1).map((turn,i)=>{
+    const trailer = '\nReceipt '+receipts[i];
+    assert.ok(turn.endsWith(trailer));
+    return turn.slice(turn.indexOf('\n')+1,-trailer.length);
+  });
+  assert.equal(parts.join(''),evidence);
+  assert.ok(turns.at(-1).startsWith(instructions));
+  const output = values => values.map((value,i)=>JSON.stringify({event:'result',result:{
+    status:'SUCCESS',num_turns:i+1,structured_output:value,
+  }})).join('\n');
+  const acknowledgements = receipts.map(receipt=>({receipt}));
+  const report = {...defect,receipts};
+  assert.deepEqual(agy_assessment(output([...acknowledgements,report]),receipts),report);
+  for (const invalid of [
+    [...acknowledgements.slice(1),report],
+    [...acknowledgements.toReversed(),report],
+    [...acknowledgements,{...report,receipts:receipts.toReversed()}],
+    [...acknowledgements,defect],
+  ]) assert.throws(()=>agy_assessment(output(invalid),receipts));
+  const short = agy_session('small review',instructions);
+  assert.equal(JSON.parse(short.stdin).message.content[0].text,'small review');
+  assert.deepEqual(agy_assessment(output([defect]),short.receipts),defect);
+});
 
 test('require complete source coverage, prior dispositions, and exact finding lines',async()=>{
   for (const result of [clean,defect]) assert.equal((await assess(source,[claim],()=>result)).verdict,result.verdict);
