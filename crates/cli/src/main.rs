@@ -1,3 +1,4 @@
+mod network;
 mod prepare;
 use savior::{MAX_TEXT_BYTES, ReplacementMode, RuntimeDetector, rewrite};
 use serde::Deserialize;
@@ -83,31 +84,11 @@ fn run() -> Result<serde_json::Value, String> {
 }
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("network") {
-        let executable = std::env::current_exe().ok().and_then(|path| {
-            path.parent().map(|parent| {
-                parent.join(if cfg!(windows) {
-                    "savior-network.exe"
-                } else {
-                    "savior-network"
-                })
-            })
+        let code = network::launch().unwrap_or_else(|_| {
+            println!("{}", serde_json::json!({"version":1,"status":"error","code":"network_runtime_unavailable"}));
+            1
         });
-        let status = executable.and_then(|binary| {
-            std::process::Command::new(binary)
-                .args(std::env::args().skip(2))
-                .status()
-                .ok()
-        });
-        match status {
-            Some(status) => std::process::exit(status.code().unwrap_or(1)),
-            None => {
-                println!(
-                    "{}",
-                    serde_json::json!({"version":1,"status":"error","code":"network_runtime_unavailable"})
-                );
-                std::process::exit(1);
-            }
-        }
+        std::process::exit(code);
     }
     if std::env::args().nth(1).as_deref() == Some("watch") {
         if let Err(code) = savior_review::live::watch(&std::env::args().skip(2).collect::<Vec<_>>())
