@@ -89,26 +89,29 @@ export function job_matrix(inventory, adapters = catalog.adapters) {
   validate_inventory(inventory);
   const include = [];
   const reviewed = new Set(adapters.flatMap(adapter=>adapter.client_versions));
-  // Each reviewed client also runs the installed harness, which dominates probe time.
-  const batches = [];
-  let batch = [], weight = 0;
-  for (const {version} of inventory.releases) {
-    const cost = reviewed.has(version) ? 6 : 1;
-    if (weight + cost > 12) {
-      batches.push(batch);
-      batch = [];
-      weight = 0;
-    }
-    batch.push(version);
-    weight += cost;
-  }
-  batches.push(batch);
   for (const [target, os] of Object.entries(inventory_targets(inventory))) {
+    // Amortize scarce Mac runner allocations across more ordinary probes.
+    // Each installed-client rehearsal still reserves half a job on every OS.
+    const capacity = target === 'darwin-arm64' ? 36 : 12;
+    const batches = [];
+    let versions = [], weight = 0;
+    for (const {version} of inventory.releases) {
+      const cost = reviewed.has(version) ? capacity / 2 : 1;
+      if (weight + cost > capacity) {
+        batches.push(versions);
+        versions = [];
+        weight = 0;
+      }
+      versions.push(version);
+      weight += cost;
+    }
+    batches.push(versions);
     for (const [index, versions] of batches.entries()) {
       include.push({target, os, batch:index, versions:versions.join(',')});
     }
   }
   if (include.length > 256) throw Error('inventory_exceeds_job_limit');
+  include.sort((a,b) => a.batch - b.batch);
   return {include};
 }
 
