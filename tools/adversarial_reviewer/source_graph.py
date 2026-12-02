@@ -83,6 +83,7 @@ class GitSnapshot:
 class MemorySnapshot:
     def __init__(self, files):
         self.files = files
+        self.excluded = frozenset()
         self.revision = digest(files)
 
     def read(self, path):

@@ -18,7 +18,7 @@ def scoped_registry_pin(source, importer, name):
     """Identify a direct scoped dependency of a standalone npm root."""
     if not isinstance(name, str) or not re.fullmatch(r'@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*', name):
         return None
-    paths = source.files.keys() | getattr(source, 'excluded', ())
+    paths = source.files.keys() | source.excluded
     parents = PurePosixPath(importer).parents
     if any(str(parent/file) in paths for parent in parents for file in
            ('.npmrc', 'npm-shrinkwrap.json', '.pnp.cjs', '.pnp.loader.mjs', 'node_modules')):
