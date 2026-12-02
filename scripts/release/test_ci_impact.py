@@ -14,7 +14,8 @@ class ImpactTests(unittest.TestCase):
     def test_main_carries_changes_since_the_last_success_across_cancelled_pushes(self):
         earlier, cancelled, current = (letter * 40 for letter in 'abc')
         env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main',
-               'GITHUB_WORKFLOW': 'release qualification', 'BASE_SHA': cancelled, 'HEAD_SHA': current}
+               'GITHUB_WORKFLOW': 'release qualification', 'BASE_SHA': cancelled, 'HEAD_SHA': current,
+               'VALIDATION_TEST': ''}
         with patch.dict(os.environ, env), patch.object(subprocess, 'check_output', side_effect=[
                 earlier + '\n', b'crates/core/src/lib.rs\0site/zola.toml\0']) as run:
             self.assertEqual(ci_impact.change_scope(ci_impact.build_paths()), 'full')
