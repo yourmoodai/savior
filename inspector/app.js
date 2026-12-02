@@ -5,6 +5,7 @@ history.replaceState(null, '', '/');
 let view = 'live', selected = null, rows = [], before = Number.MAX_SAFE_INTEGER, after_id = '';
 let session_id = null, sequence = 0, paused = false, state = null, latest_snapshot = null;
 let detail_key = '';
+let history_request = 0;
 const live_rows = new Map();
 
 async function api(path, body) {
@@ -67,7 +68,7 @@ function annotations(row, card) {
   section.append(save); card.append(section);
 }
 function render_detail(row) {
-  const key = JSON.stringify([view, row?.id, row?.sequence, state?.generation, row?.annotation]);
+  const key = JSON.stringify([view, row?.id, row?.sequence, row?.outcome, row?.disposition, state?.generation, row?.annotation]);
   if (key === detail_key) return;
   detail_key = key;
   const expanded = [...$('detail').querySelectorAll('details[open] summary')].map(node => node.textContent);
@@ -111,8 +112,9 @@ function display_snapshot() {
   if ($('follow').checked) selected = rows[0]?.id ?? null;
   const stats = latest_snapshot.stats, counts = stats.outcomes;
   const cards = [['Rewritten', counts.rewritten ?? 0], ['Unchanged', counts.unchanged ?? 0], ['Abstained', counts.abstained ?? 0], ['Failed', counts.failed ?? 0], ['Cancelled', counts.cancelled ?? 0], ['Replacements', stats.replacements], ['Mean processing', stats.mean_elapsed_ms == null ? '—' : stats.mean_elapsed_ms.toFixed(1) + ' ms']];
-  $('stats').replaceChildren(...cards.map(([label, value]) => { const node = element('div', undefined, 'stat'); node.append(element('strong', String(value)), element('span', label)); return node; }));
+  $('stats').replaceChildren(...cards.map(([label, value]) => { const node = element('div', undefined, 'stat'); node.append(element('strong', stats.complete === false ? '—' : String(value)), element('span', label)); return node; }));
   $('coverage').textContent = latest_snapshot.dropped ? `${latest_snapshot.dropped} events dropped or observations evicted. Coverage is incomplete; counts include completed observations already evicted.` : 'Live text stays in this inspector session unless you opt in to full history.';
+  if (stats.complete === false) $('coverage').textContent = 'Session totals unavailable. A late event arrived after its earlier stages expired from memory.';
   render();
 }
 function accept_snapshot(snapshot) {
@@ -147,12 +149,26 @@ async function refresh_state() {
   $('recording-state').textContent = state.full_text ? 'Full-text recording is on.' : 'Full-text recording is off. Live viewing does not save history.';
   $('enable').disabled = state.full_text; $('disable').disabled = !state.full_text;
 }
-async function refresh_history() { await refresh_state(); rows = await api('events', {before, after_id, outcome: $('outcome').value}); render(); }
+async function refresh_history() {
+  const request = ++history_request;
+  const query = {before, after_id, outcome: $('outcome').value};
+  try {
+    await refresh_state();
+    if (request !== history_request) return;
+    const records = await api('events', query);
+    if (request !== history_request) return;
+    rows = records;
+    render();
+  } catch (error) {
+    if (request === history_request) throw error;
+  }
+}
 async function change_view(next) {
+  history_request++;
   view = next; selected = null; $('outcome').value = ''; $('search').value = '';
   for (const button of document.querySelectorAll('[data-view]')) { if (button.dataset.view === view) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current'); }
   $('live-panel').hidden = view !== 'live'; $('history-panel').hidden = view !== 'history'; $('settings-panel').hidden = view !== 'settings'; $('activity-panel').hidden = view === 'settings';
-  if (view === 'history') { before = Number.MAX_SAFE_INTEGER; after_id = ''; await refresh_history(); }
+  if (view === 'history') { rows = []; render(); before = Number.MAX_SAFE_INTEGER; after_id = ''; await refresh_history(); }
   else if (view === 'live') { rows = []; display_snapshot(); render(); }
   else await refresh_state();
 }

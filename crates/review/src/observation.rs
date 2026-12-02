@@ -126,6 +126,9 @@ pub(crate) mod session {
         pub sequence: u64,
         pub dropped: u64,
         rows: VecDeque<Value>,
+        evicted: VecDeque<Value>,
+        forgot_evicted_stages: bool,
+        stats_complete: bool,
         bytes: usize,
         counts: std::collections::BTreeMap<String, i64>,
         replacements: u64,
@@ -140,6 +143,9 @@ pub(crate) mod session {
                 sequence: 0,
                 dropped: 0,
                 rows: VecDeque::new(),
+                evicted: VecDeque::new(),
+                forgot_evicted_stages: false,
+                stats_complete: true,
                 bytes: 0,
                 counts: Default::default(),
                 replacements: 0,
@@ -152,25 +158,42 @@ pub(crate) mod session {
     impl Session {
         pub fn apply(&mut self, event: Observation) -> ReviewResult<()> {
             event.validate()?;
-            let index = self.rows.iter().position(|r| r["id"] == event.id);
-            let mut row = if let Some(index) = index {
+            let retained = self.rows.iter().position(|r| r["id"] == event.id);
+            let evicted = if retained.is_none() {
+                self.evicted.iter().position(|r| r["id"] == event.id)
+            } else {
+                None
+            };
+            let prior = retained
+                .map(|i| &self.rows[i])
+                .or_else(|| evicted.map(|i| &self.evicted[i]));
+            // Replaying a stage cannot count an observation twice, even after its text was evicted.
+            if prior.is_some_and(|row| {
+                row["stages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|s| s["name"] == event.stage)
+            }) {
+                return Ok(());
+            }
+            let mut row = if let Some(index) = retained {
                 let row = self.rows.remove(index).expect("existing observation");
                 self.bytes -= row.to_string().len();
                 row
+            } else if let Some(index) = evicted {
+                self.evicted
+                    .remove(index)
+                    .expect("existing evicted observation")
             } else {
+                if self.forgot_evicted_stages
+                    && (event.stage == "completed"
+                        || (event.stage == "delivery" && event.data["disposition"] == "cancelled"))
+                {
+                    self.stats_complete = false;
+                }
                 json!({"id":event.id,"timestamp_ms":event.timestamp_ms,"stages":[],"outcome":null,"disposition":"pending","original":null,"output":null,"elapsed_ms":null})
             };
-            // A stage is an immutable fact; retries cannot count or apply it twice.
-            if row["stages"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|s| s["name"] == event.stage)
-            {
-                self.bytes += row.to_string().len();
-                self.rows.push_back(row);
-                return Ok(());
-            }
             match event.stage.as_str() {
                 "processing" => row["original"] = event.data["original"].clone(),
                 "detected" => row["detected_count"] = event.data["detected_count"].clone(),
@@ -205,11 +228,11 @@ pub(crate) mod session {
                 }
                 "delivery" => {
                     row["disposition"] = event.data["disposition"].clone();
-                    if row["disposition"] == "cancelled"
-                        && let Some(previous) = row["outcome"].as_str()
-                    {
-                        *self.counts.entry(previous.into()).or_default() -= 1;
-                        *self.counts.entry("cancelled".into()).or_default() += 1;
+                    if row["disposition"] == "cancelled" {
+                        if let Some(previous) = row["outcome"].as_str() {
+                            *self.counts.entry(previous.into()).or_default() -= 1;
+                            *self.counts.entry("cancelled".into()).or_default() += 1;
+                        }
                         row["outcome"] = "cancelled".into();
                     }
                 }
@@ -233,13 +256,22 @@ pub(crate) mod session {
                 if let Some(row) = self.rows.remove(index) {
                     self.bytes -= row.to_string().len();
                     self.dropped += 1;
+                    // Late delivery needs only these bounded, text-free facts to correct the totals.
+                    self.evicted.push_back(json!({
+                        "id":row["id"], "timestamp_ms":row["timestamp_ms"], "stages":row["stages"],
+                        "outcome":row["outcome"], "disposition":row["disposition"]
+                    }));
+                    if self.evicted.len() > MAX_ROWS {
+                        self.evicted.pop_front();
+                        self.forgot_evicted_stages = true;
+                    }
                 }
             }
             Ok(())
         }
 
         pub fn snapshot(&self, after: u64) -> Value {
-            json!({"session_id":self.id,"sequence":self.sequence,"dropped":self.dropped,"retained_ids":self.rows.iter().map(|r| &r["id"]).collect::<Vec<_>>(),"rows":self.rows.iter().filter(|r| r["sequence"].as_u64().unwrap_or(0)>after).collect::<Vec<_>>(),"stats":{"outcomes":self.counts,"replacements":self.replacements,"mean_elapsed_ms":if self.timed==0 {None}else{Some(self.elapsed_ms/self.timed as f64)}}})
+            json!({"session_id":self.id,"sequence":self.sequence,"dropped":self.dropped,"retained_ids":self.rows.iter().map(|r| &r["id"]).collect::<Vec<_>>(),"rows":self.rows.iter().filter(|r| r["sequence"].as_u64().unwrap_or(0)>after).collect::<Vec<_>>(),"stats":{"complete":self.stats_complete,"outcomes":self.counts,"replacements":self.replacements,"mean_elapsed_ms":if self.timed==0 {None}else{Some(self.elapsed_ms/self.timed as f64)}}})
         }
     }
 }

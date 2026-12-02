@@ -82,8 +82,34 @@ try {
 
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
   await page.getByRole('button', {name: 'Enable full traces', exact: true}).click(); await expect(page.locator('#status')).toContainText('recording on');
-  rewrite('🌱 You idiot, keep this recorded test.');
-  await page.getByRole('button', {name: 'History', exact: true}).click(); await expect(page.locator('#detail .original mark')).toHaveText('idiot');
+  const recorded = rewrite('🌱 You idiot, keep this recorded test.');
+  await page.getByRole('button', {name: 'History', exact: true}).click();
+  await expect(page.locator('#detail .original')).toHaveText('🌱 You idiot, keep this recorded test.');
+  command('disposition', recorded.trace_id, 'forwarded');
+  await page.locator('#refresh').click();
+  await expect(page.locator(`.activity[data-observation="${recorded.trace_id}"] .meta`)).toContainText('forwarded');
+  await expect(page.locator('#detail .details-meta')).toContainText('forwarded');
+
+  let release_history, history_started;
+  const held = new Promise(resolve => { release_history = resolve; });
+  const started = new Promise(resolve => { history_started = resolve; });
+  await page.route('**/api/events', async route => {
+    const response = await route.fetch();
+    history_started();
+    await held;
+    await route.fulfill({response});
+  });
+  const refresh = page.locator('#refresh').evaluate(button => button.onclick());
+  await started;
+  await page.getByRole('button', {name: 'Live', exact: true}).click();
+  const live_ids = await page.locator('.activity').evaluateAll(nodes => nodes.map(node => node.dataset.observation));
+  assert.ok(live_ids.length > 1);
+  release_history();
+  await refresh;
+  assert.deepEqual(await page.locator('.activity').evaluateAll(nodes => nodes.map(node => node.dataset.observation)), live_ids);
+  await page.unroute('**/api/events');
+  await page.getByRole('button', {name: 'History', exact: true}).click();
+  await expect(page.locator('#detail .details-meta')).toContainText('forwarded');
   await page.getByText('Human judgment', {exact: true}).click();
   const article = page.locator('#detail article'); await article.locator('select').nth(0).selectOption('pass'); await article.locator('select').nth(1).selectOption('unresolved'); await article.locator('select').nth(2).selectOption('pass');
   await article.locator('textarea').fill('synthetic review'); await article.getByRole('button', {name: 'Save human judgment'}).click(); await expect(article.getByRole('button', {name: 'Saved', exact: true})).toBeVisible();
@@ -105,7 +131,7 @@ try {
   assert.equal(await page.locator('#connection').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
   assert.ok(requests.every(url => url.startsWith(origin + '/'))); assert.deepEqual(errors, []);
 
-  const report = {schema: 2, status: 'passed', timestamp: new Date().toISOString(), platform: process.platform, arch: process.arch, checks: ['live_without_recording', 'onboarding_default_no', 'persisted_preference', 'refresh_reconnect', 'stages', 'session_statistics', 'delivery', 'cancellation', 'stable_selection', 'pause_resume', 'unicode_diff', 'annotation', 'xss_literal', 'authentication', 'origin', 'host', 'parquet_export', 'delete', 'no_external_browser_requests', 'recording_failure_live_delivery', 'mobile_layout', 'dark_theme', 'reduced_motion'], identity: {}};
+  const report = {schema: 2, status: 'passed', timestamp: new Date().toISOString(), platform: process.platform, arch: process.arch, checks: ['live_without_recording', 'onboarding_default_no', 'persisted_preference', 'refresh_reconnect', 'stages', 'session_statistics', 'delivery', 'cancellation', 'stable_selection', 'selected_history_delivery', 'stale_history_response', 'pause_resume', 'unicode_diff', 'annotation', 'xss_literal', 'authentication', 'origin', 'host', 'parquet_export', 'delete', 'no_external_browser_requests', 'recording_failure_live_delivery', 'mobile_layout', 'dark_theme', 'reduced_motion'], identity: {}};
   for (const file of ['crates/review/src/observation.rs', 'crates/review/src/traces.rs', 'crates/review/src/inspector.rs', 'inspector/app.js', 'inspector/theme.css', 'scripts/test-inspector.mjs']) report.identity[file] = createHash('sha256').update(await readFile(file)).digest('hex');
   const json = JSON.stringify(report, null, 2) + '\n'; if (process.argv[2]) {const output = resolve(process.argv[2]); await mkdir(dirname(output), {recursive: true}); await writeFile(output, json, {flag: 'wx', mode: 0o600});} process.stdout.write(json);
 } finally {

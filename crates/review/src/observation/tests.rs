@@ -134,6 +134,48 @@ fn activity_is_bounded_and_completed_rows_evict_before_active_work() {
 }
 
 #[test]
+fn a_late_cancellation_reclassifies_an_evicted_completion_once() {
+    let mut session = Session::default();
+    let first = format!("{:064x}", 0);
+    for serial in 0..1_001 {
+        session.apply(completed(&format!("{serial:064x}"))).unwrap();
+    }
+    let cancel = event(&first, "delivery", json!({"disposition":"cancelled"}));
+    session.apply(cancel.clone()).unwrap();
+    session.apply(cancel).unwrap();
+    session.apply(completed(&first)).unwrap();
+    let snapshot = session.snapshot(0);
+    assert_eq!(snapshot["stats"]["complete"], true);
+    assert_eq!(snapshot["stats"]["outcomes"]["rewritten"], 1_000);
+    assert_eq!(snapshot["stats"]["outcomes"]["cancelled"], 1);
+    assert_eq!(snapshot["stats"]["replacements"], 1_001);
+}
+
+#[test]
+fn session_marks_unreconciled_late_delivery_as_incomplete() {
+    let mut session = Session::default();
+    for serial in 0..2_001 {
+        session.apply(completed(&format!("{serial:064x}"))).unwrap();
+    }
+    session
+        .apply(event(
+            &format!("{:064x}", 0),
+            "delivery",
+            json!({"disposition":"cancelled"}),
+        ))
+        .unwrap();
+    let snapshot = session.snapshot(0);
+    assert_eq!(snapshot["stats"]["complete"], false);
+    assert!(
+        snapshot["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == format!("{:064x}", 0) && row["outcome"] == "cancelled")
+    );
+}
+
+#[test]
 fn large_live_inputs_respect_the_byte_budget_before_the_row_limit() {
     let mut session = Session::default();
     for serial in 0..550 {

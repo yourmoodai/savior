@@ -74,6 +74,35 @@ fn default_records_nothing_and_revocation_wins() {
 }
 
 #[test]
+fn opening_a_revoked_store_expires_records_and_their_projection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().canonicalize().unwrap();
+    let mut store = TraceStore::open(&path).unwrap();
+    store.set_consent(true).unwrap();
+    let generation = store.consent().unwrap().1;
+    let trace = event();
+    let id = trace.id.clone();
+    store.record(trace, generation).unwrap();
+    store.set_consent(false).unwrap();
+    drop(store);
+    rusqlite::Connection::open(path.join("traces.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE traces SET timestamp_ms=?1 WHERE id=?2",
+            rusqlite::params![now_ms() - RETENTION_MS - 1, id],
+        )
+        .unwrap();
+    std::fs::write(path.join("traces.parquet"), b"expired synthetic projection").unwrap();
+    let mut store = TraceStore::open(&path).unwrap();
+    assert!(store.get(&id).is_err());
+    assert!(!path.join("traces.parquet").exists());
+    let submitted = event();
+    let submitted_id = submitted.id.clone();
+    store.record(submitted, generation).unwrap();
+    assert!(store.get(&submitted_id).is_err());
+}
+
+#[test]
 fn history_preference_defaults_no_and_survives_reopening() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().canonicalize().unwrap();

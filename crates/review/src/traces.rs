@@ -273,11 +273,22 @@ impl TraceStore {
         if partial.exists() {
             fs::remove_file(partial).map_err(|_| "trace_store_unavailable")?;
         }
-        Ok(Self {
+        let store = Self {
             directory: directory.into(),
             connection,
             _lock: lock,
-        })
+        };
+        // Opening for a consent check still expires previously retained text and its projection.
+        let now = now_ms();
+        let expired: bool = db(store.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM traces WHERE timestamp_ms < ?1)",
+            [now - RETENTION_MS],
+            |row| row.get(0),
+        ))?;
+        if expired {
+            store.prune(now)?;
+        }
+        Ok(store)
     }
     pub fn consent(&self) -> ReviewResult<(bool, i64)> {
         db(self.connection.query_row(
