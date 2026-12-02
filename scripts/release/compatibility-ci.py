@@ -9,7 +9,7 @@ import sys
 
 def pull_request_run(event_name, event):
     return event_name in ('pull_request', 'pull_request_target') or (
-        event_name == 'workflow_dispatch' and bool(event.get('inputs', {}).get('pr_number')))
+        event_name == 'workflow_dispatch' and bool((event.get('inputs') or {}).get('pr_number')))
 
 
 def main():
