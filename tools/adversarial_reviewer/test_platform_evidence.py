@@ -1,4 +1,6 @@
 """Closure tests for platform-specific and frozen file dependencies."""
+import base64
+import json
 import unittest
 
 from source_graph import Graph
@@ -11,6 +13,43 @@ class PlatformEvidenceTests(unittest.TestCase):
         root = next(n for n in graph.module('new', path) if name in graph.nodes[n].names)
         nodes, issues = graph.closure([root])
         return [graph.nodes[n] for n in nodes], issues
+
+    def test_deferred_registry_import_retains_the_manifest_and_exact_lock_record(self):
+        name = '@example/sdk'
+        path = 'bridge/review.mjs'
+        manifest = {'name': 'client', 'dependencies': {name: '1.2.3'}}
+        entry = {'version': '1.2.3', 'resolved': 'https://registry.npmjs.org/@example/sdk/-/sdk-1.2.3.tgz',
+                 'integrity': 'sha512-'+base64.b64encode(bytes(range(64))).decode()}
+        key = 'node_modules/'+name
+        lock = {'lockfileVersion': 3, 'packages': {'': manifest, key: entry, 'node_modules/other': {}}}
+        files = {path: 'export async function load() { return import("@example/sdk"); }',
+                 'package.json': json.dumps(manifest), 'package-lock.json': json.dumps(lock, indent=2)}
+        graph = Graph(sources({}, files))
+        root = next(n for n in graph.module('new', path) if 'load' in graph.nodes[n].names)
+        nodes, issues = graph.closure([root])
+        self.assertFalse(issues)
+        self.assertIn(name+'@1.2.3', graph.external_imports)
+        support = '\n'.join(graph.nodes[n].text for n in nodes)
+        for value in (files['package.json'], entry['integrity'], entry['resolved'], '"lockfileVersion": 3'):
+            self.assertIn(value, support)
+        self.assertNotIn('node_modules/other', support)
+        for field, value in [('version', '^1.2.3'), ('integrity', 'sha512-AQ=='), ('link', True),
+                             ('resolved', 'file:local-sdk'), ('name', '@example/other')]:
+            changed = {**lock, 'packages': {**lock['packages'], key: {**entry, field: value}}}
+            with self.subTest(field=field):
+                self.assertTrue(self.graph({**files, 'package-lock.json': json.dumps(changed)}, path, 'load')[1])
+        controls = [{'bridge/package.json': '{}'}, {'bridge/node_modules/@example/sdk/index.js': ''},
+                    {'package.json': json.dumps({**manifest, 'name': name})},
+                    {'package.json': json.dumps({**manifest, 'dependencies': {name: '^1.2.3'}})},
+                    {'npm-shrinkwrap.json': '{}'}, {'package-lock.json': '{}'},
+                    {path: files[path].replace('"@example/sdk"', 'process.env.SDK')}]
+        for changed in controls:
+            with self.subTest(changed=list(changed)):
+                self.assertTrue(self.graph({**files, **changed}, path, 'load')[1])
+        snapshot = sources({}, files)
+        snapshot['new'].excluded = {'bridge/node_modules'}
+        graph = Graph(snapshot)
+        self.assertTrue(graph.closure(graph.module('new', path))[1])
 
     def test_platform_alias_keeps_both_nested_modules(self):
         files = {
@@ -65,6 +104,33 @@ class PlatformEvidenceTests(unittest.TestCase):
                  'a.mjs': 'const startup = import("./loaded.js");\nexport function use() { return 1; }',
                  'loaded.js': 'export function opaque() { return eval("dynamic"); }'}
         self.assertTrue(self.graph(files, 'main.mjs', 'run')[1])
+
+    def test_unresolved_calls_identify_the_side_and_column_without_hiding_other_dependencies(self):
+        source = ('export function run(name) {\n'
+                  '  require(name); import(name);\n'
+                  '  eval(name);\n'
+                  '}')
+        graph = Graph(sources({'a.mjs':source}, {'a.mjs':'\n'+source}))
+        for side, row in (('old', 2), ('new', 3)):
+            root = next(n for n in graph.module(side, 'a.mjs') if 'run' in graph.nodes[n].names)
+            _, issues = graph.closure([root])
+            self.assertIn(f'unresolved dynamic dependency: {side} a.mjs:{row}:3', issues)
+            self.assertIn(f'unresolved dynamic dependency: {side} a.mjs:{row}:18', issues)
+            self.assertIn(f'unresolved dynamic dependency: a.mjs:{row-1}', issues)
+
+    def test_importing_a_function_checks_its_default_but_defers_the_body(self):
+        files = {'a.mjs': 'export function run(value = require(path)) {\n  import(other);\n}\nexport const x = 1;',
+                 'main.mjs': 'import {x} from "./a.mjs";\nexport function read() { return x; }'}
+        _, issues = self.graph(files, 'main.mjs', 'read')
+        self.assertIn('unresolved dynamic dependency: new a.mjs:1:29', issues)
+        self.assertFalse(any('a.mjs:2:' in issue for issue in issues))
+
+    def test_missing_static_require_retains_each_call_site(self):
+        source = 'export function run() {\n  require("./absent.cjs"); require("./absent.cjs");\n}'
+        _, issues = self.graph({'dir/a.mjs': source}, 'dir/a.mjs', 'run')
+        self.assertEqual(set(issues), {'unresolved local import: dir/absent.cjs',
+                                      'unresolved require: new dir/a.mjs:2:28 -> dir/absent.cjs',
+                                      'unresolved require: new dir/a.mjs:2:3 -> dir/absent.cjs'})
 
     def test_included_bytes_preserve_delimiters_and_block_missing_input(self):
         files = {'src/lib.rs': 'const RULES: &[u8] = include_bytes!("../rules.json");',

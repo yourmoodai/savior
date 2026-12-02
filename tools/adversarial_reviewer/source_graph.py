@@ -9,7 +9,7 @@ import posixpath
 import re
 import subprocess
 
-from lockfile_evidence import npm_records
+from lockfile_evidence import npm_records, scoped_registry_pin
 from rust_evidence import RustImports, use_bindings, use_paths
 from rust_macros import MacroDependencies
 from javascript_evidence import declaration, deferred_body, import_bindings
@@ -41,6 +41,8 @@ def git_snapshots(base, head):
     result = {}
     for side, revision in revisions.items():
         files = {}
+        modes = {}
+        excluded = set()
         for row in git('ls-tree', '-rz', '--full-tree', revision).split(b'\0'):
             if not row:
                 continue
@@ -48,15 +50,19 @@ def git_snapshots(base, head):
             mode, kind, oid = metadata.decode().split()
             path = path.decode('utf-8')
             if mode not in ('100644', '100755') or kind != 'blob':
+                excluded.add(path)
                 continue
             files[path] = oid
-        result[side] = GitSnapshot(revision, files)
+            modes[path] = mode
+        result[side] = GitSnapshot(revision, files, modes, excluded)
     return result
 
 
 class GitSnapshot:
-    def __init__(self, revision, files):
+    def __init__(self, revision, files, modes, excluded=()):
         self.revision, self.files, self.cache = revision, files, {}
+        self.modes = modes
+        self.excluded = frozenset(excluded)
 
     def read(self, path):
         if path not in self.files:
@@ -77,6 +83,7 @@ class GitSnapshot:
 class MemorySnapshot:
     def __init__(self, files):
         self.files = files
+        self.excluded = frozenset()
         self.revision = digest(files)
 
     def read(self, path):
@@ -203,6 +210,10 @@ class Graph:
         self.rust_macros = {side: MacroDependencies(rust) for side, rust in self.rust_sources.items()}
         self.literal_files = {}
         self.imported_modules = {}
+        self.registry_imports = {}
+        self.lock_entries = {}
+        self.dynamic_sites = {}
+        self.require_sites = {}
         self.namespace_aliases = {}
         self.namespace_uses = {}
 
@@ -251,6 +262,8 @@ class Graph:
                 metadata = [n for n, (_, _, kind) in zip(nodes, lock_records) if kind == 'metadata']
                 for identity, (_, _, kind) in zip(nodes, lock_records):
                     self.data_edges[identity] = metadata if kind != 'metadata' else []
+                    if kind.startswith('package:'):
+                        self.lock_entries[side, path, kind.removeprefix('package:')] = identity
             return nodes
         root = parser(language).parse(data).root_node
         reflective_names = {'eval', 'exec', '__import__', 'getattr', 'importlib', 'builtins'}
@@ -347,8 +360,11 @@ class Graph:
             parameters = set().union(*(parameter_names(n) for n in members
                                        if n.type in ('parameters', 'formal_parameters')))
             dynamic = False
+            unresolved_calls = []
+            require_sites = {}
             limitations = []
             expansions, literal_files, imported_modules = [], set(), set()
+            registry_imports = set()
             for call in members:
                 if call.type == 'macro_invocation':
                     try:
@@ -381,17 +397,26 @@ class Graph:
                 if javascript and function is not None and function.text == b'import':
                     arguments = call.child_by_field_name('arguments').named_children
                     target = None
+                    specifier = None
                     if len(arguments) == 1 and arguments[0].type == 'string':
                         specifier = arguments[0].text[1:-1].decode()
                         if re.fullmatch(r'\.{1,2}/[\w./-]+\.(?:mjs|cjs|js)', specifier):
                             target = posixpath.normpath(posixpath.join(posixpath.dirname(path), specifier))
                     if target in self.sources[side].files:
                         imported_modules.add(target)
+                    elif version := scoped_registry_pin(self.sources[side], path, specifier):
+                        registry_imports.add((specifier, version))
                     else:
-                        dynamic = True
+                        unresolved_calls.append(call)
                 if javascript and function is not None and function.text == b'require':
                     arguments = call.child_by_field_name('arguments')
-                    dynamic |= arguments is None or len(arguments.named_children) != 1 or arguments.named_children[0].type != 'string'
+                    if arguments is None or len(arguments.named_children) != 1 or arguments.named_children[0].type != 'string':
+                        unresolved_calls.append(call)
+                    else:
+                        specifier = arguments.named_children[0].text[1:-1].decode()
+                        if specifier.startswith('.'):
+                            local = posixpath.normpath(posixpath.join(posixpath.dirname(path), specifier))
+                            require_sites.setdefault(local, []).append(self.call_location(side, path, call))
                 if function is not None and function.type in ('attribute', 'member_expression', 'field_expression'):
                     receiver = function.child_by_field_name('object') or function.child_by_field_name('value')
                     if receiver is None or receiver.type not in ('string', 'string_literal'):
@@ -427,8 +452,12 @@ class Graph:
             self.nodes[identity] = evidence
             self.enclosing_scope[identity] = scope
             evidence.macro_expansions = expansions
+            self.record_dynamic_calls(evidence, unresolved_calls)
+            if require_sites:
+                self.require_sites[identity] = require_sites
             self.literal_files[identity] = literal_files
             self.imported_modules[identity] = imported_modules
+            self.registry_imports[identity] = registry_imports
             if language == 'rust':
                 self.enclosing[identity] = [n for (s, p, prefix), n in self.containers.items()
                                            if s == side and p == path and scope.startswith(prefix)]
@@ -486,12 +515,17 @@ class Graph:
                                    refs={n.text.decode() for n in header if n.type in ('identifier', 'type_identifier')}-names,
                                    imports='', dynamic=False,
                                    limitations=[item for item in limitations if item['line'] <= deferred.start_point.row])
-                    init.dynamic = bool(init.refs & reflective_names) or any(
-                        n.type == 'call_expression' and n.child_by_field_name('function') is not None
-                        and n.child_by_field_name('function').text in (b'import', b'require')
-                        for n in header)
+                    init.dynamic = bool(init.refs & reflective_names)
+                    self.record_dynamic_calls(init, [n for n in header if n.type == 'call_expression'
+                        and n.child_by_field_name('function') is not None
+                        and n.child_by_field_name('function').text in (b'import', b'require')])
                 if deferred is None:
                     self.imported_modules[init.id] = imported_modules
+                    self.registry_imports[init.id] = registry_imports
+                    if identity in self.dynamic_sites:
+                        self.dynamic_sites[init.id] = self.dynamic_sites[identity]
+                    if require_sites:
+                        self.require_sites[init.id] = require_sites
                 if scope:
                     evidence.refs.add(scope.rstrip('.'))
                     init.refs.add(scope.rstrip('.'))
@@ -504,6 +538,22 @@ class Graph:
             for identity in nodes:
                 self.issues.setdefault(identity, []).append('syntax analysis incomplete: '+path)
         return nodes
+
+    def call_location(self, side, path, call):
+        line, column = call.start_point
+        location = f'{side} {path}:{line+1}:{column+1}'
+        source = self.sources[side]
+        if isinstance(source, GitSnapshot):
+            return f'{location} [{source.modes[path]} {source.files[path]}]'
+        return location
+
+    def record_dynamic_calls(self, evidence, calls):
+        if calls:
+            sites = [self.call_location(evidence.side, evidence.path, call) for call in calls]
+            if evidence.dynamic:
+                sites.append(f'{evidence.path}:{evidence.start}')
+            self.dynamic_sites[evidence.id] = sites
+            evidence.dynamic = True
 
     def imports(self, evidence):
         path, text = evidence.path, evidence.imports
@@ -559,6 +609,8 @@ class Graph:
             result.extend((p, tuple(sorted(symbols))) for p in candidates)
             if required and not candidates:
                 missing.append('unresolved local import: '+local)
+                for site in self.require_sites.get(evidence.id, {}).get(local, []):
+                    missing.append(f'unresolved require: {site} -> {local}')
             elif not candidates:
                 self.external_imports.add(absolute or local)
         return sorted(set(result)), missing
@@ -575,6 +627,15 @@ class Graph:
         selected_imports = []
         class_members = {}
         import_issues = []
+        for name, version in sorted(self.registry_imports.get(identity, ())):
+            self.module(evidence.side, 'package-lock.json')
+            entry = self.lock_entries.get((evidence.side, 'package-lock.json', 'node_modules/'+name))
+            if entry is None:
+                import_issues.append('incomplete npm lock evidence: '+name)
+            else:
+                required.update(self.module(evidence.side, 'package.json'))
+                required.add(entry)
+                self.external_imports.add(name+'@'+version)
         for path in self.imported_modules.get(identity, []):
             required.update(self.module(evidence.side, path))
         for path in self.literal_files.get(identity, []):
@@ -636,7 +697,8 @@ class Graph:
         issues = self.issues.setdefault(identity, [])
         issues.extend(missing)
         if evidence.dynamic:
-            issues.append('unresolved dynamic dependency: '+evidence.path+':'+str(evidence.start))
+            sites = self.dynamic_sites.get(identity, [f'{evidence.path}:{evidence.start}'])
+            issues.extend('unresolved dynamic dependency: '+site for site in sites)
         # Duplicate definitions are conservative alternatives, never silently selected.
         for name in evidence.refs:
             bindings = [self.nodes[n] for n in siblings if name in self.nodes[n].names]

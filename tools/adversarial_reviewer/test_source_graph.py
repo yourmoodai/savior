@@ -419,8 +419,26 @@ class SourceGraphTests(unittest.TestCase):
         with patch('subprocess.run', side_effect=git):
             snapshot = git_snapshots('base', 'head')
         self.assertEqual(snapshot['new'].files, {'a.py': 'abc'})
+        self.assertEqual(snapshot['new'].modes, {'a.py': '100644'})
         with self.assertRaisesRegex(SourceError, 'source evidence unavailable'):
             pack(difference({}, {'a.py': 'x = 1\n'}), estimate_input_units, messages, sources({}, {}), 'baseline')
+
+    def test_unresolved_calls_identify_the_git_entry_on_each_side(self):
+        from source_graph import GitSnapshot
+        path = 'bridge.mjs'
+        content = 'export function load(name) { require(name); require("./missing.cjs"); }'
+        graph_sources = {}
+        for side, mode in [('old', '100644'), ('new', '100755')]:
+            source = GitSnapshot(side, {path: 'a'*40}, {path: mode})
+            source.cache[path] = content
+            graph_sources[side] = source
+        graph = Graph(graph_sources)
+        for side, source in graph_sources.items():
+            _, issues = graph.closure(graph.module(side, path))
+            entry = f'[{source.modes[path]} {source.files[path]}]'
+            self.assertIn(f'unresolved dynamic dependency: {side} bridge.mjs:1:30 {entry}', issues)
+            self.assertIn(f'unresolved require: {side} bridge.mjs:1:45 {entry} -> missing.cjs', issues)
+            self.assertIn('unresolved local import: missing.cjs', issues)
 
     def test_source_is_data_and_revision_changes_invalidate_plan(self):
         with tempfile.TemporaryDirectory() as folder:
