@@ -123,7 +123,7 @@ async function regular(path) {
   try { const m = await lstat(path); if (!m.isFile() || m.isSymbolicLink() || m.nlink !== 1) fail('unsafe_cache_path'); return m; }
   catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
-async function matches(path, entry) {
+export async function matches(path, entry) {
   const initial = await regular(path);
   if (!initial || initial.size !== entry.bytes) return false;
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));

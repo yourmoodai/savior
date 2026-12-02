@@ -11,6 +11,8 @@ dist/
 __pycache__/
 target/
 native/*.node
+native/*.build.json
+native/*.build.json.*.tmp
 native/index.cjs
 native/index.d.ts
 .DS_Store

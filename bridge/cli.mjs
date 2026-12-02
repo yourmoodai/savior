@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { packaged, runtime_file } from './runtime.mjs';
+import { runtime_file } from './runtime.mjs';
 const require = createRequire(import.meta.url);
 const max_bytes = 65_536; // 64 KiB
 let observation_id;
@@ -59,9 +59,7 @@ async function main() {
     trace = request.version === 3;
     if (trace) observation_id = randomBytes(32).toString('hex');
   }
-  const { loadDetector } = packaged
-    ? require(await runtime_file('savior.node'))
-    : require('../native/index.cjs');
+  const { loadDetector } = require(await runtime_file('savior.node'));
   const detector = await loadDetector({ modelDir, threshold, policy, detector: process.env.SAVIOR_DETECTOR ?? 'bert' });
   if (command === 'doctor') { process.stdout.write(JSON.stringify({ version:1, status:'ready' }) + '\n'); return; }
   if (trace) { process.stdout.write(await detector.rewriteTraced(text,replacementOptions,assess,observation_id)+'\n'); return; }
