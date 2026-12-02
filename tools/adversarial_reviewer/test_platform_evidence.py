@@ -1,4 +1,6 @@
 """Closure tests for platform-specific and frozen file dependencies."""
+import base64
+import json
 import unittest
 
 from source_graph import Graph
@@ -11,6 +13,43 @@ class PlatformEvidenceTests(unittest.TestCase):
         root = next(n for n in graph.module('new', path) if name in graph.nodes[n].names)
         nodes, issues = graph.closure([root])
         return [graph.nodes[n] for n in nodes], issues
+
+    def test_deferred_registry_import_retains_the_manifest_and_exact_lock_record(self):
+        name = '@example/sdk'
+        path = 'bridge/review.mjs'
+        manifest = {'name': 'client', 'dependencies': {name: '1.2.3'}}
+        entry = {'version': '1.2.3', 'resolved': 'https://registry.npmjs.org/@example/sdk/-/sdk-1.2.3.tgz',
+                 'integrity': 'sha512-'+base64.b64encode(bytes(range(64))).decode()}
+        key = 'node_modules/'+name
+        lock = {'lockfileVersion': 3, 'packages': {'': manifest, key: entry, 'node_modules/other': {}}}
+        files = {path: 'export async function load() { return import("@example/sdk"); }',
+                 'package.json': json.dumps(manifest), 'package-lock.json': json.dumps(lock, indent=2)}
+        graph = Graph(sources({}, files))
+        root = next(n for n in graph.module('new', path) if 'load' in graph.nodes[n].names)
+        nodes, issues = graph.closure([root])
+        self.assertFalse(issues)
+        self.assertIn(name+'@1.2.3', graph.external_imports)
+        support = '\n'.join(graph.nodes[n].text for n in nodes)
+        for value in (files['package.json'], entry['integrity'], entry['resolved'], '"lockfileVersion": 3'):
+            self.assertIn(value, support)
+        self.assertNotIn('node_modules/other', support)
+        for field, value in [('version', '^1.2.3'), ('integrity', 'sha512-AQ=='), ('link', True),
+                             ('resolved', 'file:local-sdk'), ('name', '@example/other')]:
+            changed = {**lock, 'packages': {**lock['packages'], key: {**entry, field: value}}}
+            with self.subTest(field=field):
+                self.assertTrue(self.graph({**files, 'package-lock.json': json.dumps(changed)}, path, 'load')[1])
+        controls = [{'bridge/package.json': '{}'}, {'bridge/node_modules/@example/sdk/index.js': ''},
+                    {'package.json': json.dumps({**manifest, 'name': name})},
+                    {'package.json': json.dumps({**manifest, 'dependencies': {name: '^1.2.3'}})},
+                    {'npm-shrinkwrap.json': '{}'}, {'package-lock.json': '{}'},
+                    {path: files[path].replace('"@example/sdk"', 'process.env.SDK')}]
+        for changed in controls:
+            with self.subTest(changed=list(changed)):
+                self.assertTrue(self.graph({**files, **changed}, path, 'load')[1])
+        snapshot = sources({}, files)
+        snapshot['new'].excluded = {'bridge/node_modules'}
+        graph = Graph(snapshot)
+        self.assertTrue(graph.closure(graph.module('new', path))[1])
 
     def test_platform_alias_keeps_both_nested_modules(self):
         files = {

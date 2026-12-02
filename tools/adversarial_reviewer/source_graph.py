@@ -9,7 +9,7 @@ import posixpath
 import re
 import subprocess
 
-from lockfile_evidence import npm_records
+from lockfile_evidence import npm_records, scoped_registry_pin
 from rust_evidence import RustImports, use_bindings, use_paths
 from rust_macros import MacroDependencies
 from javascript_evidence import declaration, deferred_body, import_bindings
@@ -42,6 +42,7 @@ def git_snapshots(base, head):
     for side, revision in revisions.items():
         files = {}
         modes = {}
+        excluded = set()
         for row in git('ls-tree', '-rz', '--full-tree', revision).split(b'\0'):
             if not row:
                 continue
@@ -49,17 +50,19 @@ def git_snapshots(base, head):
             mode, kind, oid = metadata.decode().split()
             path = path.decode('utf-8')
             if mode not in ('100644', '100755') or kind != 'blob':
+                excluded.add(path)
                 continue
             files[path] = oid
             modes[path] = mode
-        result[side] = GitSnapshot(revision, files, modes)
+        result[side] = GitSnapshot(revision, files, modes, excluded)
     return result
 
 
 class GitSnapshot:
-    def __init__(self, revision, files, modes):
+    def __init__(self, revision, files, modes, excluded=()):
         self.revision, self.files, self.cache = revision, files, {}
         self.modes = modes
+        self.excluded = frozenset(excluded)
 
     def read(self, path):
         if path not in self.files:
@@ -206,6 +209,8 @@ class Graph:
         self.rust_macros = {side: MacroDependencies(rust) for side, rust in self.rust_sources.items()}
         self.literal_files = {}
         self.imported_modules = {}
+        self.registry_imports = {}
+        self.lock_entries = {}
         self.dynamic_sites = {}
         self.require_sites = {}
         self.namespace_aliases = {}
@@ -256,6 +261,8 @@ class Graph:
                 metadata = [n for n, (_, _, kind) in zip(nodes, lock_records) if kind == 'metadata']
                 for identity, (_, _, kind) in zip(nodes, lock_records):
                     self.data_edges[identity] = metadata if kind != 'metadata' else []
+                    if kind.startswith('package:'):
+                        self.lock_entries[side, path, kind.removeprefix('package:')] = identity
             return nodes
         root = parser(language).parse(data).root_node
         reflective_names = {'eval', 'exec', '__import__', 'getattr', 'importlib', 'builtins'}
@@ -356,6 +363,7 @@ class Graph:
             require_sites = {}
             limitations = []
             expansions, literal_files, imported_modules = [], set(), set()
+            registry_imports = set()
             for call in members:
                 if call.type == 'macro_invocation':
                     try:
@@ -388,12 +396,15 @@ class Graph:
                 if javascript and function is not None and function.text == b'import':
                     arguments = call.child_by_field_name('arguments').named_children
                     target = None
+                    specifier = None
                     if len(arguments) == 1 and arguments[0].type == 'string':
                         specifier = arguments[0].text[1:-1].decode()
                         if re.fullmatch(r'\.{1,2}/[\w./-]+\.(?:mjs|cjs|js)', specifier):
                             target = posixpath.normpath(posixpath.join(posixpath.dirname(path), specifier))
                     if target in self.sources[side].files:
                         imported_modules.add(target)
+                    elif version := scoped_registry_pin(self.sources[side], path, specifier):
+                        registry_imports.add((specifier, version))
                     else:
                         unresolved_calls.append(call)
                 if javascript and function is not None and function.text == b'require':
@@ -445,6 +456,7 @@ class Graph:
                 self.require_sites[identity] = require_sites
             self.literal_files[identity] = literal_files
             self.imported_modules[identity] = imported_modules
+            self.registry_imports[identity] = registry_imports
             if language == 'rust':
                 self.enclosing[identity] = [n for (s, p, prefix), n in self.containers.items()
                                            if s == side and p == path and scope.startswith(prefix)]
@@ -508,6 +520,7 @@ class Graph:
                         and n.child_by_field_name('function').text in (b'import', b'require')])
                 if deferred is None:
                     self.imported_modules[init.id] = imported_modules
+                    self.registry_imports[init.id] = registry_imports
                     if identity in self.dynamic_sites:
                         self.dynamic_sites[init.id] = self.dynamic_sites[identity]
                     if require_sites:
@@ -613,6 +626,15 @@ class Graph:
         selected_imports = []
         class_members = {}
         import_issues = []
+        for name, version in sorted(self.registry_imports.get(identity, ())):
+            self.module(evidence.side, 'package-lock.json')
+            entry = self.lock_entries.get((evidence.side, 'package-lock.json', 'node_modules/'+name))
+            if entry is None:
+                import_issues.append('incomplete npm lock evidence: '+name)
+            else:
+                required.update(self.module(evidence.side, 'package.json'))
+                required.add(entry)
+                self.external_imports.add(name+'@'+version)
         for path in self.imported_modules.get(identity, []):
             required.update(self.module(evidence.side, path))
         for path in self.literal_files.get(identity, []):
