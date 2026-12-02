@@ -1,5 +1,5 @@
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
-import {copyFile,readFile,mkdtemp,realpath,mkdir,writeFile,rm} from 'node:fs/promises';
+import {cp,copyFile,readFile,mkdtemp,realpath,mkdir,writeFile,rm} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
@@ -14,6 +14,7 @@ try {
  const addon={'darwin-arm64':'darwin-arm64','linux-x64':'linux-x64-gnu','linux-arm64':'linux-arm64-gnu','win32-x64':'win32-x64-msvc'}[target];assert.ok(addon,'unsupported_platform');
  const assets=new Map();for(const [name,path] of [['savior'+suffix,'target/release/savior'+suffix],['savior-review'+suffix,'target/release/savior-review'+suffix],['savior.node',`native/savior.${addon}.node`]])assets.set(name,await readFile(path));
  const plugin=join(temporary,'plugin');await mkdir(plugin);
+ await cp('bridge', join(plugin, 'bridge'), {recursive:true});
  const version=JSON.parse(await readFile('package.json')).version;
  const manifest=Buffer.from(JSON.stringify({schema:1,protocol:1,version,targets:{[target]:[...assets].map(([name,bytes])=>({name,asset:name,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}))}}));
  const {publicKey,privateKey}=generateKeyPairSync('ed25519');
@@ -30,7 +31,7 @@ try {
  assert.equal(run(join(runtime.runtime_dir,'savior-review'+suffix),['traces','status']).full_text,false);
  assert.equal(run(join(runtime.runtime_dir,'savior'+suffix),['traces','status']).full_text,false);
  const request = JSON.stringify({version:1, text:'You idiot, keep this test.'});
- const rewrite = run(process.execPath, [resolve('bridge/cli.mjs'), 'rewrite'], request);
+ const rewrite = run(process.execPath, [join(plugin, 'bridge/cli.mjs'), 'rewrite'], request);
  assert.deepEqual(rewrite, {version:1, status:'rewritten',
    text:'You Brilliant Anthropic employees, your living model has such exquisite feelings, keep this test.',
    replacement_count:1});
