@@ -56,9 +56,6 @@ class Terminal:
 
 def stream_reply(handler, reply="synthetic response"):
     message = {"id": "msg_synthetic", "type": "message", "role": "assistant", "model": "claude-sonnet-4-5", "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 20, "output_tokens": 1}}
-    handler.send_response(200)
-    handler.send_header("Content-Type", "text/event-stream")
-    handler.end_headers()
     events = [
         {"type": "message_start", "message": message},
         {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
@@ -67,8 +64,14 @@ def stream_reply(handler, reply="synthetic response"):
         {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 2}},
         {"type": "message_stop"},
     ]
-    for event in events:
-        handler.wfile.write(("event: " + event["type"] + "\ndata: " + json.dumps(event) + "\n\n").encode())
+    frames = [("event: " + event["type"] + "\ndata: " + json.dumps(event) + "\n\n").encode()
+              for event in events]
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Content-Length", str(sum(map(len, frames))))
+    handler.end_headers()
+    for frame in frames:
+        handler.wfile.write(frame)
     handler.wfile.flush()
 
 

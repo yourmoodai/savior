@@ -182,11 +182,42 @@ def composer(url, ca, case, mode, receipt, proxy=None):
             terminal.close()
 
 
+def curl_client(url, ca, case, mode, receipt, proxy=None):
+    submitted = UUID(int=case.int ^ 1) if mode == 'wrong-case' else case
+    text = canary(submitted, 'control' if mode == 'rewrite' else mode)
+    blocks = [dict(type='text', text='<system-reminder>synthetic</system-reminder>') for _ in range(4)]
+    blocks.append(dict(type='text', text=text))
+    system = SYSTEM_PROMPT + (f' Synthetic case {case}.' if mode == 'ambiguous' else '')
+    body = dict(model=MODEL, system=[dict(type='text', text=system)], stream=True, max_tokens=32,
+                messages=[dict(role='user', content=blocks)])
+    response = subprocess.check_output([
+        'curl', '--disable', '--silent', '--show-error', '--max-time', '45', '--proto', '=https',
+        '--noproxy', '' if proxy else '*', '--proxy', proxy or '', '--cacert', str(ca),
+        '--header', 'Content-Type: application/json', '--header', 'x-api-key: synthetic-local-key',
+        '--data-binary', '@-', '--write-out', '\n%{http_code}', url + '/v1/messages?beta=true',
+    ], input=json.dumps(body), text=True, timeout=50)
+    content, status = response.rsplit('\n', 1)
+    if mode in REFUSALS:
+        expected, code = REFUSALS[mode]
+        if int(status) != expected or json.loads(content) != dict(version=1, status='blocked', code=code):
+            raise RuntimeError('unexpected_proxy_refusal')
+        print(json.dumps(dict(case=str(case), client='curl', client_refusal=expected, code=code)), flush=True)
+        return False
+    events = [json.loads(line[6:]) for line in content.splitlines() if line.startswith('data: ')]
+    deltas = [e.get('delta') for e in events if e.get('type') == 'content_block_delta']
+    if status != '200' or deltas != [dict(type='text_delta', text=receipt)] or events[-1:] != [dict(type='message_stop')]:
+        raise RuntimeError('unexpected_receiver_stream')
+    print(json.dumps(dict(case=str(case), client='curl', streamed=True, receipt=receipt)), flush=True)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='action', required=True)
-    sub.add_parser('control')
+    control = sub.add_parser('control')
     rehearsal = sub.add_parser('rehearse')
+    for command in (control, rehearsal):
+        command.add_argument('--client', choices=('composer', 'curl'), default='composer')
     rehearsal.add_argument('--mode', choices=MODES)
     serve = sub.add_parser('receiver')
     client = sub.add_parser('composer')
@@ -213,13 +244,13 @@ def main():
                 print(json.dumps(dict(case=str(args.case), mode=args.mode, requests=server.posts,
                                       tls_failures=server.tls_failures)), flush=True)
     elif args.action == 'control':
-        local_run('control', 'control')
+        local_run('control', 'control', send=curl_client if args.client == 'curl' else composer)
     else:
         for mode in (args.mode,) if args.mode else MODES:
-            local_run('rehearse', mode)
+            local_run('rehearse', mode, send=curl_client if args.client == 'curl' else composer)
 
 
-def local_run(action, mode):
+def local_run(action, mode, *, send=composer):
     with tempfile.TemporaryDirectory() as tmp:
         cert, key = (Path(tmp) / name for name in ('cert.pem', 'key.pem'))
         subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
@@ -241,10 +272,10 @@ def local_run(action, mode):
                     if not select.select([fixture.stdout], [], [], 30)[0]:
                         raise RuntimeError('fixture_not_ready')
                     proxy = f'http://127.0.0.1:{int(fixture.stdout.readline())}'
-                    composer(f'https://localhost:{server.server_port}', Path(tmp) / 'client-ca.pem',
+                    send(f'https://localhost:{server.server_port}', Path(tmp) / 'client-ca.pem',
                              case, mode, receipt, proxy)
                 else:
-                    composer(f'https://127.0.0.1:{server.server_port}', cert, case, mode, receipt)
+                    send(f'https://127.0.0.1:{server.server_port}', cert, case, mode, receipt)
                 expected_posts = 0 if mode in REFUSALS else 1
                 if server.posts != expected_posts:
                     raise RuntimeError('unexpected_receiver_request_count')
