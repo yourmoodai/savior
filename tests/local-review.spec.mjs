@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {snapshot} from '../tools/local_review/source.mjs';
 import {assess} from '../tools/local_review/assess.mjs';
+import {agy_assessment, agy_session} from '../tools/local_review/agent.mjs';
 import {complete} from '../tools/local_review/run.mjs';
 import {outstanding_findings} from '../tools/local_review/evidence.mjs';
 import receipt from '../tools/local_review/receipt.cjs';
@@ -25,6 +26,35 @@ const clean={verdict:'approve',coverage:[{path:'add.js',reason:'verified the ret
   prior:[{id:1,status:'refuted',reason:'verified against supplied file'}],findings:[]};
 const defect={verdict:'changes_requested',coverage:clean.coverage,prior:[{...clean.prior[0],status:'confirmed'}],
   findings:[{path:'add.js',prior_ids:[1],line:1,side:'new',evidence:'return a-b;',reason:'addition now subtracts'}]};
+
+test('AGY retains complete UTF-8 evidence and checks every turn receipt', () => {
+  const instructions = 'Review the supplied evidence.';
+  const evidence = 'x'.repeat(96 * 1024 - 1) + '🌱' + 'é'.repeat(60_000);
+  const {stdin,receipts} = agy_session(instructions+'\n'+evidence,instructions);
+  const turns = stdin.trimEnd().split('\n').map(line=>JSON.parse(line).message.content[0].text);
+  const parts = turns.slice(0,-1).map((turn,i)=>{
+    const trailer = '\nReceipt '+receipts[i];
+    assert.ok(turn.endsWith(trailer));
+    return turn.slice(turn.indexOf('\n')+1,-trailer.length);
+  });
+  assert.equal(parts.join(''),evidence);
+  assert.ok(turns.at(-1).startsWith(instructions));
+  const output = values => values.map((value,i)=>JSON.stringify({event:'result',result:{
+    status:'SUCCESS',num_turns:i+1,structured_output:value,
+  }})).join('\n');
+  const acknowledgements = receipts.map(receipt=>({receipt}));
+  const report = {...defect,receipts};
+  assert.deepEqual(agy_assessment(output([...acknowledgements,report]),receipts),report);
+  for (const invalid of [
+    [...acknowledgements.slice(1),report],
+    [...acknowledgements.toReversed(),report],
+    [...acknowledgements,{...report,receipts:receipts.toReversed()}],
+    [...acknowledgements,defect],
+  ]) assert.throws(()=>agy_assessment(output(invalid),receipts));
+  const short = agy_session('small review',instructions);
+  assert.equal(JSON.parse(short.stdin).message.content[0].text,'small review');
+  assert.deepEqual(agy_assessment(output([defect]),short.receipts),defect);
+});
 
 test('require complete source coverage, prior dispositions, and exact finding lines',async()=>{
   for (const result of [clean,defect]) assert.equal((await assess(source,[claim],()=>result)).verdict,result.verdict);
@@ -64,6 +94,32 @@ test('context requests must add evidence and can follow transitive dependencies'
   });
   assert.equal(result.verdict,'approve');
   await assert.rejects(assess(source,[claim],()=>({request:[{path:'add.js',side:'new'}]})),/already supplied/);
+  await assert.rejects(assess(source,[claim],prompt=>{
+    assert.match(prompt,/at most 20 path and side pairs/);
+    assert.equal(JSON.parse(prompt.split('\n').at(-1)).remaining_context_rounds,8);
+    return {request:Array(21).fill({path:'add.js',side:'old'})};
+  }),/review context unresolved/);
+});
+
+test('requests can establish the absent side of an added or deleted file',async()=>{
+  for (const [present,absent,change] of [['new','old','added'],['old','new','removed']]) {
+    const input={...source,read:(path,side)=>side===present ? source.read(path,side) : null};
+    let calls=0;
+    const result=await assess(input,[claim],prompt=>{
+      const packet=JSON.parse(prompt.split('\n').at(-1));
+      assert.deepEqual(packet[change],['add.js']);
+      assert.deepEqual(packet.files,[{path:'add.js',side:present,text:'1\treturn a-b;'}]);
+      if (++calls===1) return {request:[{path:'add.js',side:absent}]};
+      assert.deepEqual(packet.extra,[{path:'add.js',side:absent,text:null}]);
+      assert.deepEqual(packet.supplied,[['add.js',present],['add.js',absent]]);
+      return {...defect,findings:[{...defect.findings[0],side:present}]};
+    });
+    assert.equal(result.verdict,'changes_requested');
+    await assert.rejects(assess(input,[claim],()=>({...defect,findings:[{...defect.findings[0],side:absent}]})),
+      /unverified finding location/);
+    await assert.rejects(assess(input,[claim],()=>({request:[{path:'add.js',side:absent}]})),/already supplied/);
+    await assert.rejects(assess(input,[claim],()=>({request:[{path:'unknown.js',side:absent}]})),/unknown context/);
+  }
 });
 
 test('historical paths absent from both trees still require an explicit disposition',async()=>{

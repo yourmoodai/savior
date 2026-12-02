@@ -12,6 +12,7 @@ __pycache__/
 target/
 native/*.node
 native/index.cjs
+# npm run build generates this file. Release staging compares it with crates/node/api-v1.d.ts.
 native/index.d.ts
 .DS_Store
 Thumbs.db
