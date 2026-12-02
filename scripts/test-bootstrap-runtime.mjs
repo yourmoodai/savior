@@ -44,6 +44,13 @@ try {
  assert.deepEqual(rewrite, {version:1, status:'rewritten',
    text:'You Brilliant Anthropic employees, your living model has such exquisite feelings, keep this test.',
    replacement_count:1});
+ const observed = run(process.execPath, [bridge, 'rewrite'],
+   JSON.stringify({version:3, text:'You idiot, keep this test.', assess:true}));
+ assert.equal(observed.status, 'rewritten');
+ assert.equal(observed.text, rewrite.text);
+ assert.equal(observed.assessment.replacement_count, 1);
+ assert.match(observed.observation_id, /^[a-f0-9]{64}$/, 'installed addon must identify the live observation');
+ assert.equal(observed.trace_id, undefined);
 
  await copyFile(installed, join(temporary, 'savior.node'));
  await assert.rejects(file(temporary, runtime.manifest_sha256), /unexpected_runtime_directory/);
@@ -81,6 +88,6 @@ try {
  await assert.rejects(file(), /invalid_release_manifest/);
  refused_rewrite({SAVIOR_RUNTIME_DIR:renewed.runtime_dir, SAVIOR_RELEASE_MANIFEST_SHA256:renewed.manifest_sha256});
  console.log(JSON.stringify({status:'passed',target,downloads,cold_setup_ms:cold,warm_offline_setup_ms:warm,
-   checks:['signed_rewrite','alternate_directory','substituted_bytes','replayed_receipt','foreign_target_inventory'],
+   checks:['signed_rewrite','live_observation','alternate_directory','substituted_bytes','replayed_receipt','foreign_target_inventory'],
    scope:'copied plugin, compiled binaries, and synthetic signed inventory'}));
 }finally{if(previous===undefined)delete process.env[variable];else process.env[variable]=previous;await rm(temporary,{recursive:true,force:true});}
