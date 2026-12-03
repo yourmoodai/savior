@@ -309,3 +309,10 @@ test('snapshot refuses binary evidence on either side of a change',()=>{
     rmSync(directory, {recursive:true, force:true});
   }
 });
+
+test('historical dispatch titles bind the base used for that run',()=>{
+  const priorBase='c'.repeat(40);
+  const historical={...run,head_sha:priorBase,display_title:`pr validation #42 ${pr.head.sha} ${priorBase}`};
+  assert.equal(receipt.cost_run(artifact,historical,pr),priorBase);
+  assert.throws(()=>receipt.cost_run(artifact,{...historical,head_sha:pr.base.sha},pr));
+});

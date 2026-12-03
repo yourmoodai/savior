@@ -2,12 +2,18 @@ name: site
 on:
   workflow_dispatch:
     inputs:
+      pr_number:
+        description: Pull request number for an explicit test revision
+        type: string
       test_sha:
         description: Commit to test; manual dispatch authorizes testing only
         required: false
         type: string
   workflow_call:
     inputs:
+      pr_number:
+        type: string
+        default: ''
       test_sha:
         required: true
         type: string
@@ -17,7 +23,16 @@ concurrency:
   group: site-${{ inputs.test_sha || github.ref }}
   cancel-in-progress: true
 jobs:
+  authorize:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/authorize-validation.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      test_sha: ${{ inputs.test_sha }}
   build:
+    needs: authorize
     if: inputs.test_sha != '' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

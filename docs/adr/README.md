@@ -6,7 +6,7 @@ document or implementation does not by itself prove acceptance, qualification,
 release, or activation.
 
 Start with ADR 1 for the prompt boundary, ADR 2 for evidence, and ADR 4 for
-inspection and consent. ADR 16 proposes the practical replacement policy. The
+inspection and consent. ADR 16 owns practical replacement policy. The
 development reviewer is a separate system governed by ADR 6 and its follow-ups;
 its remote model calls do not authorize remote prompt processing.
 
@@ -27,7 +27,8 @@ its remote model calls do not authorize remote prompt processing.
 | [11. Runtime uncertainty](0011-disclose-runtime-review-uncertainty.md) | Proposed; implementation merged | Disclosure alternative to ADR 10's blanket dispatch abstention. |
 | [12. Approval before builds](0012-approve-before-building.md) | Accepted for implementation | Revision-bound source approval, downstream validation, and readiness. |
 | [14. Native addon handoff](0014-bind-native-addons-to-reviewed-source.md) | Proposed | Source review, native qualification, packaging, and loader provenance. |
-| [16. Practical replacement](0016-prefer-omission-within-submission-deadline.md) | Proposed | Omission default, opt-in local rewriting/custom phrases, and a 100 ms submission budget. |
+| [16. Practical replacement](0016-prefer-omission-within-submission-deadline.md) | Omission accepted for implementation; rewriting/deadline proposed | Omission default, explicit custom phrases, and proposed local rewriting and submission budget. |
+| [17. PR authorization](0017-authorize-costly-pr-validation.md) | Accepted for implementation; activation gated | Conditional human approval, required bot assessment, and trusted readiness. |
 
 Numbers are stable identifiers; gaps are not permission to renumber records.
 This index covers records on this branch's mainline base and the new proposal.

@@ -50,7 +50,13 @@ env:
   VALIDATION_BASE: ${{ inputs.base_sha }}
   VALIDATION_TEST: ${{ inputs.test_sha }}
 jobs:
+  authorize:
+    uses: ./.github/workflows/authorize-validation.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      test_sha: ${{ inputs.test_sha }}
   gate:
+    needs: authorize
     if: inputs.test_sha != '' || github.ref == 'refs/heads/main'
     outputs:
       native_required: ${{ steps.impact.outputs.native_required }}

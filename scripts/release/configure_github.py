@@ -39,9 +39,9 @@ def production_rulesets(app_id):
          'rules':[{'type':'required_status_checks','parameters':{
              'strict_required_status_checks_policy':True,
              'required_status_checks':[{'context':name,'integration_id':app_id}
-                                       for name in ('verification','qualification','check')]}},
+                                       for name in ('pr readiness',)]}},
              {'type':'pull_request','parameters':{'required_approving_review_count':1,
-               'dismiss_stale_reviews_on_push':True,'require_code_owner_review':True,
+               'dismiss_stale_reviews_on_push':True,'require_code_owner_review':False,
                'require_last_push_approval':False,'required_review_thread_resolution':True}}]},
         {'name':'marketplace promotion writer','target':'branch','enforcement':'active',
          'conditions':{'ref_name':{'include':['refs/heads/marketplace'],'exclude':[]}},

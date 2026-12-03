@@ -4,6 +4,9 @@ Date: 2026-11-11
 
 ## Status
 
+[ADR 17](0017-authorize-costly-pr-validation.md) supersedes cost-waiver approval
+and author authorization. Its required bot assessment cannot be waived.
+
 [ADR 8](0008-render-qualified-review-results.md) proposes superseding the prose
 reconciliation and synthesis dependency. [ADR 9](0009-reserve-review-calls.md)
 proposes superseding whole-plan projection admission. Other decisions stay in force.

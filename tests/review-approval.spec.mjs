@@ -222,7 +222,7 @@ test('failed workflows preserve the reason and never publish an approval',async(
 
 test('workflow serializes waivers and spending, keeps trusted checkouts, and gates AWS after offline projection',()=>{
   const workflow=yaml.load(fs.readFileSync(new URL('../.github/workflows/adversarial-review.yml',import.meta.url),'utf8'));
-  assert.deepEqual(workflow.on.issue_comment.types,['created']);
+  assert.equal(workflow.on.issue_comment,undefined);
   assert.equal(workflow.concurrency.group,'bedrock-review-spending');
   assert.equal(workflow.concurrency['cancel-in-progress'],false);
   assert.equal(workflow.jobs.review.env.REVIEW_COST_POLICY,'true');

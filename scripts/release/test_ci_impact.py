@@ -11,6 +11,14 @@ import ci_impact
 
 
 class ImpactTests(unittest.TestCase):
+    def test_documentation_skips_native_without_hiding_unknown_inputs(self):
+        docs = ['README.md', 'docs/adr/0016-prefer-omission-within-submission-deadline.md',
+                'CONTRIBUTING.md', 'SECURITY.md', '.github/pull_request_template.md', '.github/ISSUE_TEMPLATE/bug.yml']
+        self.assertEqual(ci_impact.change_scope(docs), 'documentation-only')
+        for path in ['docs/assets/savior.svg', 'crates/core/src/lib.rs', '.github/CODEOWNERS',
+                     '.github/workflows/pr-controller.yml', 'models/catalog.json']:
+            self.assertEqual(ci_impact.change_scope(docs + [path]), 'full')
+
     def test_main_carries_changes_since_the_last_success_across_cancelled_pushes(self):
         earlier, cancelled, current = (letter * 40 for letter in 'abc')
         env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main',

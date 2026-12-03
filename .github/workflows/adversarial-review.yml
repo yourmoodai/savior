@@ -1,7 +1,5 @@
 name: adversarial code review
 on:
-  issue_comment:
-    types: [created]
   workflow_call:
     outputs:
       head:

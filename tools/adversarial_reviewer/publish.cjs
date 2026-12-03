@@ -19,7 +19,7 @@ module.exports = async function publish({github, context, core, head, pr, phase,
   let clean = false;
   const runUrl = `${context.serverUrl || 'https://github.com'}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
   let content;
-  if (phase === 'waiting') content = 'Checking review prerequisites and estimating cost before inference. Builds and tests start only after a complete approval.';
+  if (phase === 'waiting') content = 'Checking review prerequisites and estimating cost before inference. Authorized validation can run concurrently; merging requires a complete bot approval and passing checks.';
   else if (phase === 'failed') content = require('./status.cjs').render(reason || 'infrastructure_failed');
   else if (phase === 'blocked') content = require('./status.cjs').render(reason,quote,report?.budget);
   else if (phase === 'complete') {
@@ -48,7 +48,7 @@ module.exports = async function publish({github, context, core, head, pr, phase,
       if (pull.base.sha !== report.quote.binding.base || !await current()) return;
       const owners = await require('./codeowners.cjs').owners({github,context,pr:pull});
       if (owners.length && await current()) await github.rest.issues.createComment({...context.repo,issue_number:Number(pr),
-        body:`${notification}\n${owners.join(' ')}: automated review is blocked because the next-call reservation exceeds the remaining allowance. Run a local review from trusted main with \`npm run review:local -- ${pr}\`. A repository admin can waive review for this revision with \`/savior review skip ${head}\`. See the review status for the reservation and allowances.`});
+        body:`${notification}\n${owners.join(' ')}: automated review is blocked because the next-call reservation exceeds the remaining allowance. A maintainer can run a local review from trusted main with \`npm run review:local -- ${pr}\`. Automated approval remains required. See the review status for the reservation and allowances.`});
     }
     if (!report.findings?.length && !report.context_gaps?.length && !report.review_failures?.length) {
       core.notice('budget stop recorded; awaiting local review');

@@ -1,0 +1,34 @@
+name: pr preflight
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited, closed]
+  workflow_call:
+    inputs:
+      test_sha:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: pr-preflight-${{ inputs.test_sha || github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  preflight:
+    if: inputs.test_sha != '' || (github.event.action != 'closed' && !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ inputs.test_sha || github.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: git diff --check HEAD^ HEAD
+      - run: npm run test:contributor

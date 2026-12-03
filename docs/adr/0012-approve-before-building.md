@@ -4,6 +4,10 @@ Date: 2026-11-13
 
 ## Status
 
+[ADR 17](0017-authorize-costly-pr-validation.md) supersedes this record's
+bot-before-build ordering and authorizes inexpensive checks before human review.
+Deployment and enforcement gates remain separate from policy acceptance.
+
 Accepted for implementation. The coordinator workflows merged in
 [PR 23](https://github.com/yourmoodai/savior/pull/23). Verify the coordinator before
 requiring `pr readiness` in branch protection; merging code does not establish

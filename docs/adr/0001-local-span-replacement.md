@@ -10,9 +10,9 @@ only this record's original prohibition on persistence, permitting explicitly
 consented local inspection. [ADR 2](0002-release-and-quality-evidence.md) owns
 release evidence; [ADR 3](0003-future-egress-enforcement.md) owns proposed proxy research.
 
-[ADR 16](0016-prefer-omission-within-submission-deadline.md) proposes the omission
-default, opt-in replacement modes, and submission deadline. Those requirements
-are not implemented or qualified by this record.
+[ADR 16](0016-prefer-omission-within-submission-deadline.md) owns the omission
+default and explicit custom phrases, and proposes local-model rewriting and a
+submission deadline. This record does not establish their qualification.
 
 ## Context
 
