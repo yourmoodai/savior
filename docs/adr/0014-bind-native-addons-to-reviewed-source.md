@@ -49,15 +49,46 @@ through the CI control plane. A JSON file supplied by the PR cannot authorize
 its own output. A changed revision, recipe, target or workflow identity
 invalidates the handoff. Dependency caches may still accelerate compilation.
 
-**At installation**, the packager binds the qualified artifact to the signed
-runtime manifest. When platform signing changes bytes, its protected job
-records and verifies both the input and final digests. The manifest names the
-final bytes. The loader derives the addon from the verified manifest and
-target, including the macOS bundle layout. It checks length and digest in a
-private location protected from replacement through loading. An environment
-directory can locate a candidate only if the same checks succeed. Source
-development can use an explicitly requested local build with its own receipt.
-Its authority ends at that checkout. [Windows signing handoff](https://github.com/yourmoodai/savior/blob/31e2495c142d46cdf646398e8eaf879c201b5706/scripts/release/windows_handoff.py)
+**At distribution**, install the versioned archive from the project's GitHub
+Release. The protected signing job records the qualified input digest and the
+digest after platform signing. The signed inventory identifies the final
+archive and runtime bytes. On macOS the archive contains the notarized,
+stapled Savior app bundle and its upstream-signed Node runtime. After
+publication, fresh hosts download the release, verify it against the trusted
+release key, and exercise the installed runtime before marketplace promotion.
+[Release sequence](../releases.md#release-sequence) ·
+[Release signing](0005-sign-binaries-before-release.md)
+
+**At installation**, keep the addon and worker as ordinary files in the user's
+plugin directory or runtime cache. The loader derives their location from the
+verified manifest and target, and checks the expected file length and digest
+before use. A supplied runtime directory must identify that same installation.
+An explicitly requested development build uses its own checkout-local receipt.
+[Windows signing handoff](https://github.com/yourmoodai/savior/blob/31e2495c142d46cdf646398e8eaf879c201b5706/scripts/release/windows_handoff.py)
+
+### Retire the historical bridge loader
+
+The migration review may account for one historical dependency as unknown.
+At `bridge/cli.mjs`, Git blob `1acd3331d47861eb888705c80d3ea7bf2a640e48`
+selected either a caller-supplied addon or an untracked generated shim.
+The review packet must include the entire old bridge and identify both
+choices. The bytes either choice loaded are unknowable from Git.
+[Historical bridge](https://github.com/yourmoodai/savior/blob/574889547685c264d62935aa42fea0e9edec98d6/bridge/cli.mjs#L64)
+
+Apply this disposition only on the old side of a migration that removes
+both choices and installs the verified loader described above. The trusted
+base must pin the repository, path, regular-file mode and historical blob.
+It must recognize the specific removed dependency expression. A diagnostic
+for the enclosing function cannot identify which dependency caused it.
+Every other dependency on either side requires ordinary source review.
+
+Before enabling this rule, review its implementation separately and record
+the four target rehearsals below. Test that a changed historical blob, a
+renamed or copied loader, a surviving directory override, a missing
+replacement receipt and an unrelated unresolved import each block the
+migration at the applicable gate. Bind approval and native results to the
+successor's exact revision through the ordinary PR coordinator. Once the
+migration merges, retire the historical rule. [Revision approval](0012-approve-before-building.md)
 
 ## Invariants & Abstention
 
@@ -67,26 +98,29 @@ Its authority ends at that checkout. [Windows signing handoff](https://github.co
 - Native jobs receive no publication credentials. GitHub readiness requires
   every applicable target's exact-revision evidence. Release signing and
   publication retain their protected environment approvals.
-- The installed loader refuses a wrong target, stale or missing receipt,
-  changed bytes, unexpected file, link or replaceable path. Failure stops
-  processing before the bridge forwards input. Developer receipts cannot
+- The installed loader refuses a wrong target, stale or missing release
+  evidence, changed bytes, an unexpected file, a link or an alternate
+  directory. Failure stops processing before the bridge forwards input.
+  Developer receipts cannot
   satisfy installed release verification.
 - Rehearse the handoff with a harmless fixture on macOS ARM64, Windows x64
-  and both Linux architectures. Check the happy path plus substituted bytes,
-  wrong architecture, a replayed receipt, a directory override and a swapped
-  file between verification and loading. Record the observed result per
-  platform before enabling the new admission rule.
+  and both Linux architectures using the ordinary per-user installation.
+  Check a valid rewrite, substituted bytes, wrong architecture, a replayed
+  receipt and an alternate directory. Record each platform's result before
+  enabling the new admission rule. A private test key qualifies this candidate
+  path only. Public installation requires the production release signature,
+  the exact downloaded bytes and the applicable platform trust checks.
 
 ## Consequences
 
 Ordinary review can inspect one tracked interface before paying for a native
 build. Maintainers must keep the interface and Rust exports in sync and retain
-per-target evidence long enough to verify an installed release. The rehearsal
-must establish how each operating system protects the verified file through
-loading, and how a signing retry binds its output to the original input.
+per-target evidence long enough to verify an installed release. A signing
+retry must bind its final bytes to the qualified input. The per-user install
+trusts the account that owns the plugin and its verifier. A process with write
+access to that installation can change a file after verification. Defending
+against a compromised local account would require a separate trust boundary.
 
-PR #43's historical loader remains an opaque dependency. Adopting this proposal
-first requires maintainers to establish an authorized route to review the
-legacy side of the loader migration. Then #43 can rebase onto that migration
-and receive a fresh review. A later receipt cannot establish what an arbitrary
-historical runtime directory held.
+After the migration lands, PR #43 can incorporate the verified loader and
+receive a fresh review against its new base. The historical exception ends
+with removal of the pinned loader.
