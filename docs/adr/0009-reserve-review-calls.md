@@ -4,8 +4,11 @@ Date: 2026-11-12
 
 ## Status
 
-Proposed. Supersedes ADR 6's requirement that the whole remaining worst-case
-projection fit before inference. Activation requires review and merge.
+Proposed. Per-call reservation accounting is implemented on `main`; this record
+does not establish formal policy acceptance or live qualification. Proposes
+superseding ADR 6's requirement that the whole remaining worst-case projection
+fit before inference. The [spending guide](https://github.com/yourmoodai/savior/blob/main/tools/adversarial_reviewer/README.md#spending-ledger-and-configuration)
+owns operational configuration and recovery.
 
 ## Context
 

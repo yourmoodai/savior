@@ -4,8 +4,10 @@ Date: 2026-11-13
 
 ## Status
 
-Accepted for implementation. Activation requires merging the workflows and
-verifying the coordinator before requiring `pr readiness` in branch protection.
+Accepted for implementation. The coordinator workflows merged in
+[PR 23](https://github.com/yourmoodai/savior/pull/23). Verify the coordinator before
+requiring `pr readiness` in branch protection; merging code does not establish
+that an administrator enabled enforcement.
 Replaces independent PR build scheduling. ADR 6's model qualification and
 spending rules remain unchanged.
 
