@@ -7,6 +7,8 @@ import {tmpdir} from 'node:os';
 
 test('cache measurements use this job and namespace and preserve unavailable timings',async()=>{
   const saved={...process.env};
+  const directory=mkdtempSync(join(tmpdir(),'savior-stage-'));
+  process.env.RUNNER_TEMP=directory;
   Object.assign(process.env,{CACHE_JOB:'native (macos-14)',CACHE_GROUP:'native-macos-14-ARM64',CACHE_HIT:'true',GITHUB_RUN_ATTEMPT:'2',GITHUB_REF:'refs/pull/1/merge'});
   let rows;
   const summary={addHeading(){return this;},addTable(value){rows=value;return this;},addRaw(){return this;},async write(){}};
@@ -25,7 +27,8 @@ test('cache measurements use this job and namespace and preserve unavailable tim
     assert.equal(values['Build seconds'],'unavailable');
     assert.equal(values['Existing cache bytes for this ref and namespace'],'100');
   } finally {
-    for(const key of ['CACHE_JOB','CACHE_GROUP','CACHE_HIT','GITHUB_RUN_ATTEMPT','GITHUB_REF']) {
+    rmSync(directory,{recursive:true,force:true});
+    for(const key of ['RUNNER_TEMP','CACHE_JOB','CACHE_GROUP','CACHE_HIT','GITHUB_RUN_ATTEMPT','GITHUB_REF']) {
       if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];
     }
   }
