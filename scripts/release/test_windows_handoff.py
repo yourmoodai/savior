@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -43,6 +44,9 @@ class HandoffTests(unittest.TestCase):
                     expected = (directory/'output').read_text().strip().split('=')[1]
                     self.assertEqual(expected,digest(receipt))
                     result = verify(stage, receipt, expected, kind)
+                    if kind == 'release':
+                        self.assertEqual(result['unsigned_addon'], {'bytes': len(b'unsigned fixture'),
+                            'sha256': hashlib.sha256(b'unsigned fixture').hexdigest()})
                     if kind == 'fixture':
                         self.assertEqual(rehearse(directory,expected),result)
                     else:

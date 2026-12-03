@@ -20,6 +20,8 @@ export async function verify_release(directory, public_key, version, revision, w
   const runtime_files=new Map();
   for(const target of release_targets(runtime_bytes)) {
     runtime=verify_manifest(runtime_bytes,runtime_signature,public_key,version,target);
+    if (runtime.addon_build !== undefined && runtime.addon_build.revision !== revision)
+      throw Error('invalid_addon_build_input');
     for(const file of runtime.targets[target]) if(file.asset) {
       if(expected.has(file.asset)) throw Error('duplicate_release_asset');
       expected.add(file.asset);

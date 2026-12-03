@@ -44,7 +44,8 @@ def main():
         (private/'config.json').write_text(json.dumps(config))
         (private/'config.json').chmod(0o600)
         for name in ('GITHUB_REPOSITORY','GITHUB_REPOSITORY_ID','GITHUB_WORKFLOW_REF','GITHUB_RUN_ID',
-                     'GITHUB_RUN_ATTEMPT','GITHUB_SHA','WINDOWS_RECORD_SHA256','WINDOWS_ARTIFACT_ID'):
+                     'GITHUB_RUN_ATTEMPT','GITHUB_SHA','WINDOWS_RECORD_SHA256','WINDOWS_ARTIFACT_ID',
+                     'NATIVE_EVIDENCE_SHA256'):
             if not os.environ.get(name):
                 raise ValueError('missing_windows_handoff_binding')
             environment += ['--env', name]
