@@ -4,6 +4,9 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      main_build:
+        description: Build main after an automated merge
+        type: boolean
       windows_transport_only:
         description: Run only the Windows worker transport regression
         type: boolean
@@ -39,7 +42,7 @@ on:
         required: true
         type: string
 concurrency:
-  group: verify-${{ github.event_name }}-${{ inputs.pr_number || github.event.pull_request.number || github.ref }}
+  group: verify-${{ inputs.main_build && 'push' || github.event_name }}-${{ inputs.windows_transport_only && 'windows-transport' || inputs.pr_number || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -74,6 +77,8 @@ jobs:
       - name: determine build impact
         id: impact
         env:
+          GH_TOKEN: ${{ (github.event_name == 'push' || inputs.main_build) && github.token || '' }}
+          MAIN_BUILD: ${{ inputs.main_build }}
           BASE_SHA: ${{ steps.context.outputs.base }}
           HEAD_SHA: ${{ steps.context.outputs.head }}
         run: python3 scripts/release/ci_impact.py
@@ -177,7 +182,7 @@ jobs:
       - run: docker build -f scripts/release/Dockerfile -t savior-release-tools .
       - run: docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace:ro" --entrypoint python3 savior-release-tools -m unittest discover -s scripts/release
   verification:
-    if: always() && inputs.windows_transport_only != true
+    if: "!cancelled() && inputs.windows_transport_only != true"
     needs: [context, tooling, security, coreml, release-tools]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

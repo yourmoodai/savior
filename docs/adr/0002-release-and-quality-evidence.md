@@ -7,6 +7,10 @@ Date: 2026-10-20
 Accepted for release qualification and default promotion. This record does not
 promote a model, backend, or judge.
 
+[ADR 16](0016-prefer-omission-within-submission-deadline.md) proposes replacement
+and latency requirements for a future default. This record's existing promotion
+gates still apply; a proposal is not qualification evidence.
+
 ## Context
 
 Artifact integrity means the downloaded bytes match the signed inventory.
@@ -68,27 +72,34 @@ entry needs its own bundle and selection verification before distribution.
 
 ### Rolling client qualification
 
-Assess every stable Claude Code release published in the preceding 90 days,
-using inclusive UTC publication timestamps. Exclude drafts and prereleases.
-Freeze the GitHub release identity and each native npm artifact's URL and SHA-512
-integrity before executing the matrix on `darwin-arm64`, `linux-x64`, and
-`win32-x64`. Discovery does not change the reviewed compatibility catalog.
+Pull requests assess the stable Claude Code release marked latest by upstream.
+Testing one version keeps PR feedback independent of upstream release frequency.
+We accept that a regression on an older client can reach `main`. Post-merge
+qualification, daily discovery, and production releases assess every stable
+release published in the preceding 90 days using inclusive UTC publication
+timestamps. Exclude drafts and prereleases.
+Freeze the release and native artifact identities before testing every advertised
+platform. Discovery does not change the reviewed compatibility catalog. The
+[rolling-window guide](../releases.md#rolling-90-day-window) specifies the
+artifact integrity fields, four native targets, and assessment procedure.
 
 Run native version, manifest, and handler probes for each available client.
 Clients with a reviewed adapter additionally require its pinned type checks and
-all 18 installed cases. Record `passed`, `failed`, `unsupported_api`, or
+the complete installed-case matrix. Record `passed`, `failed`, `unsupported_api`, or
 `unavailable_artifact` for every client/platform pair. `unsupported_api` means
 Savior has no reviewed adapter; it does not assert that the upstream API is broken.
 Only complete passing evidence can support a catalog entry. Unmapped gaps remain
 visible in the compatibility table; missing assessments block qualification.
 
-Candidate builds backfill the whole window. Daily discovery reuses the unchanged
+Production publication requires full-window evidence. Each new merge to `main`
+supersedes unfinished builds of the previous revision. Closing a PR cancels its
+unfinished validation. Daily discovery reuses the unchanged
 candidate at the same source revision and assesses new releases. Reuse requires
 the same candidate, client artifact, adapter, and qualification inputs, and the
 aggregator revalidates the original event evidence. Changed candidate, adapter,
 model contract, types, or harness requires fresh evidence for every advertised
-combination. Run at most four native assessment jobs concurrently and retain
-failed attempts and partial events independently of passing results.
+combination. Retain failed attempts and partial events independently of passing
+results; the procedure's concurrency limit cannot weaken complete coverage.
 
 Published compatibility metadata names the candidate, adapter, exact clients,
 platforms, verification dates, and gaps. Ageing out preserves historical evidence

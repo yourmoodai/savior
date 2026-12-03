@@ -59,6 +59,22 @@ test('PR builds have explicit admission dependencies and read-only tokens',()=>{
   }
 });
 
+test('every main push supersedes its previous build, and closing a PR retires its runs', () => {
+  for (const file of ['verify', 'qualification', 'invalidate-validation', 'site-publish']) {
+    const workflow = yaml.load(readFileSync(`.github/workflows/${file}.yml`, 'utf8'));
+    assert.deepEqual(workflow.on.push, {branches:['main']});
+    assert.equal(workflow.concurrency['cancel-in-progress'], true);
+    assert.doesNotMatch(workflow.concurrency.group, /github\.sha/);
+  }
+  for (const [file, trigger, first] of [['pr-validation','pull_request_target','start'], ['dependabot-build','pull_request','candidate']]) {
+    const workflow = yaml.load(readFileSync(`.github/workflows/${file}.yml`, 'utf8'));
+    assert.ok(workflow.on[trigger].types.includes('closed'));
+    assert.equal(workflow.concurrency['cancel-in-progress'], true);
+    assert.match(workflow.concurrency.group, /pull_request.number/);
+    assert.match(workflow.jobs[first].if, /event.action != 'closed'/);
+  }
+});
+
 test('admission verifies merge parents and detects a concurrent head change',async()=>{
   for(const scenario of ['valid','wrong_parent','head_changed']) {
     let reads=0; const outputs={};

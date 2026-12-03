@@ -111,7 +111,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
   report:
-    if: always() && needs.inventory.result == 'success'
+    if: "!cancelled() && needs.inventory.result == 'success'"
     needs: [inventory, assess]
     runs-on: ubuntu-24.04
     timeout-minutes: 15

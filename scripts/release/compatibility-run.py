@@ -189,6 +189,7 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--versions', help='comma-separated exact versions; default: entire inventory')
     parser.add_argument('--previous', type=Path, help='prior immutable assessments; identities must match')
+    parser.add_argument('--install-latest', action='store_true', help='install the frozen latest client for local verification')
     args = parser.parse_args()
     os.chdir(ROOT)
     subprocess.run(['node', 'scripts/release/compatibility-inventory.mjs', 'matrix', str(args.inventory)],
@@ -199,6 +200,20 @@ def main():
         target = native_target(releases[0]['artifacts'])
     except ValueError as error:
         parser.error(str(error))
+    if args.install_latest:
+        if inventory.get('selection') != 'latest' or args.versions or args.previous:
+            parser.error('install requires a latest-client inventory')
+        release = releases[0]
+        artifact = release['artifacts'][target]
+        if artifact is None:
+            parser.error('latest native package absent')
+        args.output.mkdir(parents=True, exist_ok=True)
+        binary = native_client(artifact, args.output, target)
+        with tempfile.TemporaryDirectory() as home:
+            actual = subprocess.check_output([str(binary.resolve()), '--version'], env=isolated_environment(Path(home)), text=True, timeout=30)
+        if actual.strip() != release['version'] + ' (Claude Code)':
+            parser.error('client version mismatch')
+        return
     if args.versions:
         selected = args.versions.split(',')
         releases = [release for release in releases if release['version'] in selected]
