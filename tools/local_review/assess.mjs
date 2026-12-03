@@ -56,6 +56,9 @@ export function validate(result,scope,prior,source) {
 }
 
 export async function assess(source,claims,infer,progress=()=>{}) {
+  const migration = source.migration;
+  if (migration?.blocked) throw Error(migration.blocked);
+  if (migration && !source.paths.includes('bridge/cli.mjs')) throw Error('missing migration bridge');
   const groups = [];
   const paths = [...new Set([...source.paths,...claims.map(c=>c.path)])];
   const added = source.paths.filter(path=>source.read(path,'old')===null);
@@ -77,6 +80,14 @@ export async function assess(source,claims,infer,progress=()=>{}) {
       ? file(path,source.read(path,'new')===null ? 'old' : 'new')
       : {path,side:'absent',text:null});
     const evidence = {scope,prior,added,removed,files,extra:[],changed:source.paths,available:source.available,patch:source.patch};
+    if (migration && scope.includes('bridge/cli.mjs')) {
+      evidence.native_loader_migration = migration.contract;
+      for (const [side,path] of migration.sources) {
+        if (!['old','new'].includes(side) || !source.available.includes(path) || source.read(path,side)===null)
+          throw Error('missing native review source');
+        if (!supplied.has(JSON.stringify([path,side]))) evidence.extra.push(file(path,side));
+      }
+    }
     for (let round=0; ; round++) {
       const input = instructions+'\n'+JSON.stringify({remaining_context_rounds:context_rounds-round,supplied:[...supplied.values()],...evidence});
       if (Buffer.byteLength(input)>2_000_000) throw Error('review evidence exceeds 2 MB');

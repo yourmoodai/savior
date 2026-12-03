@@ -10,7 +10,8 @@ import re
 import subprocess
 
 from lockfile_evidence import npm_records, scoped_registry_pin
-from rust_evidence import RustImports, use_bindings, use_paths
+import native_loader
+from rust_evidence import RustImports, cc_sources, use_bindings, use_paths
 from rust_macros import MacroDependencies
 from javascript_evidence import declaration, deferred_body, import_bindings
 from python_evidence import namespace_accesses, namespace_alias, passive_decorators, passive_definition
@@ -196,6 +197,7 @@ class Evidence:
     limitations: list = field(default_factory=list)
     initialization_only: bool = False
     macro_expansions: list = field(default_factory=list)
+    native_loader: bool = False
 
 
 class Graph:
@@ -216,6 +218,8 @@ class Graph:
         self.require_sites = {}
         self.namespace_aliases = {}
         self.namespace_uses = {}
+        self.migration = (native_loader.qualified_migration(native_loader.describe_migration(sources))
+                          if all(isinstance(s, GitSnapshot) for s in sources.values()) else None)
 
     def module(self, side, path):
         key = (side, path)
@@ -266,6 +270,7 @@ class Graph:
                         self.lock_entries[side, path, kind.removeprefix('package:')] = identity
             return nodes
         root = parser(language).parse(data).root_node
+        rust_build_script = language == 'rust' and PurePosixPath(path).name == 'build.rs'
         reflective_names = {'eval', 'exec', '__import__', 'getattr', 'importlib', 'builtins'}
         for imported in walk(root):
             module = imported.child_by_field_name('module_name')
@@ -341,12 +346,14 @@ class Graph:
                             and n.child_by_field_name('object') is not None
                             and n.child_by_field_name('object').text == b'this'
                             and n.child_by_field_name('property') is not None)
+            native_calls = ({n for n in members if native_loader.migration_call(side, path, n)}
+                            if self.migration and path == native_loader.BRIDGE else set())
             import_nodes = [n.text.decode() for n in members if n.type in (
                 'import_statement', 'import_from_statement', 'use_declaration')
                 or (n.type == 'mod_item' and n.child_by_field_name('body') is None)
                 or (n.type == 'export_statement' and n.child_by_field_name('source'))
                 or (n.type == 'call_expression' and n.child_by_field_name('function') is not None
-                    and n.child_by_field_name('function').text == b'require')]
+                    and n.child_by_field_name('function').text == b'require' and n not in native_calls)]
             if language == 'rust':
                 namespace_probe = Evidence('', path, side, node.start_point.row+1, node.end_point.row+1,
                                            text, names, refs, False)
@@ -366,6 +373,11 @@ class Graph:
             expansions, literal_files, imported_modules = [], set(), set()
             registry_imports = set()
             for call in members:
+                if rust_build_script and call.type == 'call_expression':
+                    try:
+                        literal_files.update(cc_sources(self.sources[side], path, call))
+                    except ValueError:
+                        unresolved_calls.append(call)
                 if call.type == 'macro_invocation':
                     try:
                         expanded, captured, included, complete = self.rust_macros[side].expand(path, call, side)
@@ -408,7 +420,7 @@ class Graph:
                         registry_imports.add((specifier, version))
                     else:
                         unresolved_calls.append(call)
-                if javascript and function is not None and function.text == b'require':
+                if javascript and function is not None and function.text == b'require' and call not in native_calls:
                     arguments = call.child_by_field_name('arguments')
                     if arguments is None or len(arguments.named_children) != 1 or arguments.named_children[0].type != 'string':
                         unresolved_calls.append(call)
@@ -450,6 +462,7 @@ class Graph:
             evidence = Evidence(identity, path, side, node.start_point.row+1, body.start_point.row+1 if class_header else node.end_point.row+1,
                                 text, names, refs-names, dynamic, '\n'.join(import_nodes), limitations)
             self.nodes[identity] = evidence
+            evidence.native_loader = bool(native_calls)
             self.enclosing_scope[identity] = scope
             evidence.macro_expansions = expansions
             self.record_dynamic_calls(evidence, unresolved_calls)
@@ -514,11 +527,12 @@ class Graph:
                                    end=deferred.start_point.row+1,
                                    refs={n.text.decode() for n in header if n.type in ('identifier', 'type_identifier')}-names,
                                    imports='', dynamic=False,
+                                   native_loader=any(call.end_byte <= cutoff for call in native_calls),
                                    limitations=[item for item in limitations if item['line'] <= deferred.start_point.row])
                     init.dynamic = bool(init.refs & reflective_names)
                     self.record_dynamic_calls(init, [n for n in header if n.type == 'call_expression'
                         and n.child_by_field_name('function') is not None
-                        and n.child_by_field_name('function').text in (b'import', b'require')])
+                        and n.child_by_field_name('function').text in (b'import', b'require') and n not in native_calls])
                 if deferred is None:
                     self.imported_modules[init.id] = imported_modules
                     self.registry_imports[init.id] = registry_imports
@@ -624,6 +638,19 @@ class Graph:
             return self.edges[identity]
         siblings = self.module(evidence.side, evidence.path)
         required = set(self.enclosing.get(identity, []))
+        if evidence.native_loader:
+            for path in native_loader.RUST_ROOTS:
+                required.update(self.module(evidence.side, path))
+            for side, source in self.sources.items():
+                for path in (native_loader.BRIDGE, 'crates/node/api-v1.d.ts', 'crates/node/Cargo.toml'):
+                    text = source.read(path)
+                    key = digest([source.revision, path, 'native loader input', text])
+                    self.nodes[key] = Evidence(key, path, side, 1, len(text.splitlines()), text, set(), set(), False)
+                    self.data_edges[key] = []
+                    required.add(key)
+            for path in native_loader.REPLACEMENT:
+                if path != native_loader.BRIDGE:
+                    required.update(self.module('new', path))
         selected_imports = []
         class_members = {}
         import_issues = []
