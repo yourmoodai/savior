@@ -6,6 +6,67 @@ import tomllib
 from dataclasses import replace
 
 
+def cc_source_path(snapshot, path, argument):
+    if argument.type != 'string_literal':
+        raise ValueError('unresolved native source')
+    name = argument.text[1:-1].decode()
+    if not re.fullmatch(r'[\w.-]+(?:/[\w.-]+)*', name) or any(part in ('.', '..') for part in name.split('/')):
+        raise ValueError('unresolved native source')
+    source = posixpath.join(posixpath.dirname(path), name)
+    if source not in snapshot.files:
+        raise ValueError('missing native source')
+    return source
+
+
+def cc_sources(snapshot, path, call):
+    """Account for the whole cc builder expression before accepting its source files."""
+    constructor = call.child_by_field_name('function')
+    if constructor is None or constructor.type != 'scoped_identifier':
+        return ()
+    parts = []
+    while constructor is not None and constructor.type == 'scoped_identifier':
+        name = constructor.child_by_field_name('name')
+        if name is None:
+            return ()
+        parts.append(name.text)
+        constructor = constructor.child_by_field_name('path')
+    if constructor is not None:
+        parts.append(constructor.text)
+    if b'::'.join(reversed(parts)) not in (b'cc::Build::new', b'cc::Build::default'):
+        return ()
+    if call.child_by_field_name('arguments').named_children:
+        raise ValueError('unresolved native builder')
+    sources = set()
+    while (field := call.parent) is not None and field.type == 'field_expression':
+        invocation = field.parent
+        if (field.child_by_field_name('value') != call or invocation is None or invocation.type != 'call_expression'
+                or invocation.child_by_field_name('function') != field):
+            break
+        method = field.child_by_field_name('field').text
+        arguments = invocation.child_by_field_name('arguments').named_children
+        if len(arguments) != 1:
+            break
+        argument, = arguments
+        if method == b'file':
+            sources.add(cc_source_path(snapshot, path, argument))
+        elif method == b'files':
+            if argument.type == 'reference_expression':
+                argument = argument.child_by_field_name('value')
+            if argument.type != 'array_expression':
+                break
+            sources.update(cc_source_path(snapshot, path, item) for item in argument.named_children)
+        elif method == b'flag':
+            # Other flags can read additional inputs, including forced headers and response files.
+            if not re.fullmatch(rb'"(?:-fobjc-arc|-mmacosx-version-min=\d+(?:\.\d+)*)"', argument.text):
+                break
+        elif method in (b'compile', b'try_compile') and argument.type == 'string_literal' and sources:
+            return sources
+        else:
+            break
+        call = invocation
+    raise ValueError('unresolved native build inputs')
+
+
 def use_bindings(node):
     if node.type == 'use_as_clause':
         alias = node.child_by_field_name('alias')

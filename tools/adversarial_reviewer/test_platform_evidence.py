@@ -14,6 +14,42 @@ class PlatformEvidenceTests(unittest.TestCase):
         nodes, issues = graph.closure([root])
         return [graph.nodes[n] for n in nodes], issues
 
+    def test_cc_builder_includes_the_frozen_compiler_input(self):
+        path = 'crate/build.rs'
+        native = 'crate/src/bridge.m'
+        compile_call = 'fn main() { cc::Build::new().file(%s).compile("bridge"); }'
+        source = '#import <CoreML/CoreML.h>\nint bridge_version(void) { return 1; }\n'
+        nodes, issues = self.graph({path:compile_call % '"src/bridge.m"', native:source}, path, 'main')
+        self.assertFalse(issues)
+        self.assertEqual([node.text for node in nodes if node.path == native], [source])
+        for value in ('"missing.m"', '"../outside.m"', 'env!("BRIDGE_FILE")'):
+            with self.subTest(value=value):
+                _, issues = self.graph({path:compile_call % value, 'outside.m':source}, path, 'main')
+                self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
+
+    def test_cc_builder_preserves_every_chained_compiler_input(self):
+        path = 'crate/build.rs'
+        files = {'crate/a.c':'int a;', 'crate/b.c':'int b;', 'crate/c.c':'int c;'}
+        for expression in ('cc::Build::new().file("a.c").file("b.c").file("c.c")',
+                           'cc :: Build :: default().files(["a.c","b.c"]).flag("-fobjc-arc").file("c.c")',
+                           '::cc::Build::new().files(&["a.c","b.c","c.c"])'):
+            with self.subTest(expression=expression):
+                nodes, issues = self.graph({**files, path:'fn main() {'+expression+'.compile("demo");}'}, path, 'main')
+                self.assertFalse(issues)
+                self.assertEqual({n.path:n.text for n in nodes if n.path != path}, files)
+
+    def test_cc_builder_rejects_partial_or_unresolved_input_lists(self):
+        path = 'crate/build.rs'
+        for expression in ('cc::Build::new().file("a.c").file("missing.c").compile("a")',
+                           'cc::Build::new().file("a.c").file(source).compile("a")',
+                           'cc::Build::new().files(sources).compile("a")',
+                           'cc::Build::new().file("a.c").object("other.o").compile("a")',
+                           'cc::Build::new().file("a.c").flag("-include").compile("a")',
+                           'let mut build = cc::Build::new(); build.file("a.c"); build.compile("a")'):
+            with self.subTest(expression=expression):
+                _, issues = self.graph({path:'fn main() {'+expression+';}', 'crate/a.c':'int a;'}, path, 'main')
+                self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
+
     def test_deferred_registry_import_retains_the_manifest_and_exact_lock_record(self):
         name = '@example/sdk'
         path = 'bridge/review.mjs'

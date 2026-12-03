@@ -3,6 +3,7 @@ from collections import Counter
 from contextvars import ContextVar
 from dataclasses import asdict
 import json
+import native_loader
 
 from chunk_plan import Unit, anchors, parse, ASSESSMENT_LIMIT
 from source_graph import Graph, SourceError, analyzer_versions, digest
@@ -89,14 +90,23 @@ def pack(diff, count, messages, sources, strategy):
         roots = {n for u in units for n in graph.roots(u)} if roots is None else roots
         required, issues = graph.closure(roots)
         support = source_context(graph, required)
+        migration = graph.migration if any(graph.nodes[n].native_loader for n in required) else None
+        if migration:
+            support += '\nNative loader migration evidence:\n' + json.dumps(migration, sort_keys=True, separators=(',', ':'))
         limitations = [item for n in required for item in graph.nodes[n].limitations]
         expansions = [item for n in required for item in graph.nodes[n].macro_expansions]
         if expansions:
             support += '\nBounded external macro dependency expansions (locations: source index, line):\n' + macro_context(expansions)
         if limitations:
             support += '\nRuntime analysis limitations (source coverage is not runtime proof):\n'
-            support += 'Each calls row gives unresolved target kind, expression, and line numbers by source index.\n'
-            support += limitation_context(limitations)
+            if migration:
+                support += ('Rows identify the Git revision side, path and unresolved call kind. Each span gives '
+                            'one-based line and column, then length in Unicode code points. A two-field span '
+                            'contains the line and the literal expression.\n')
+                support += native_loader.limitation_locations(limitations, sources)
+            else:
+                support += 'Each calls row gives unresolved target kind, expression, and line numbers by source index.\n'
+                support += limitation_context(limitations)
             support += '\nAssess these uncertainties using the supplied source. Abstain if a judgment requires unavailable runtime targets.'
         prompt = messages(units, support)
         focused = [*prompt[:-1], {**prompt[-1], 'content': prompt[-1]['content']+'\nReviewer focus: '+max(FOCUS.values(), key=len)}]
@@ -109,7 +119,7 @@ def pack(diff, count, messages, sources, strategy):
         return {'units': units, 'support': support, 'input_tokens': count(focused),
                 'support_tokens': count([{'content': support}]) if support else 0,
                 'omitted_support': issues, 'required_evidence': required, 'analysis_limitations': limitations,
-                'macro_expansions': expansions,
+                'macro_expansions': expansions, 'native_loader_migration': migration,
                 'dependency_roots': sorted(roots),
                 'prompt_sha256': digest(prompt), 'messages': prompt,
                 'request_bytes_bound': wire_bound, 'verification_input_units': count(verification)}
@@ -198,6 +208,7 @@ def restore(frozen, diff, sources):
         raise PlanningError('source coordinates changed')
     if expected != actual or any(n != 1 for n in actual.values()) or list(expected.elements()) != frozen['primary_evidence']:
         raise PlanningError('primary evidence ownership changed')
+    migration = None
     for c in chunks:
         if c['omitted_support'] or not within_capacity(c, limits):
             raise PlanningError('frozen evidence plan is incomplete')
@@ -208,6 +219,14 @@ def restore(frozen, diff, sources):
             raise PlanningError('dependency closure is incomplete')
         if digest(c['messages']) != c['prompt_sha256']:
             raise PlanningError('frozen request changed')
+        if any(frozen['nodes'][n].get('native_loader') for n in required):
+            if migration is None:
+                migration = native_loader.qualified_migration(native_loader.describe_migration(sources))
+            if (not migration or c.get('native_loader_migration') != migration
+                    or json.dumps(migration, sort_keys=True, separators=(',', ':')) not in c['support']):
+                raise PlanningError('native loader migration evidence changed')
+        elif c.get('native_loader_migration') is not None:
+            raise PlanningError('unexpected native loader migration evidence')
         expected_limitations = [item for n in c['required_evidence']
                                 for item in frozen['nodes'][n]['limitations']]
         if c.get('analysis_limitations') != expected_limitations:
@@ -218,8 +237,11 @@ def restore(frozen, diff, sources):
             raise PlanningError('macro expansions changed')
         if expected_expansions and macro_context(expected_expansions) not in c['support']:
             raise PlanningError('macro expansions omitted from context')
-        if expected_limitations and limitation_context(expected_limitations) not in c['support']:
-            raise PlanningError('analysis limitations omitted from context')
+        if expected_limitations:
+            encoded = (native_loader.limitation_locations(expected_limitations, sources)
+                       if c.get('native_loader_migration') else limitation_context(expected_limitations))
+            if encoded not in c['support']:
+                raise PlanningError('analysis limitations omitted from context')
     return {'strategy': frozen['strategy'], 'original_units': len(parse(diff)), 'primary_token_ceiling': limits[0],
             'chunks': chunks, 'review_plan': frozen}
 
