@@ -28,6 +28,12 @@ you can choose your own phrase or remove the detected wording.
 If processing fails or an edit conflicts with protected text, Savior stops that
 submission so you can fix it.
 
+For practical use today, [configure omission](docs/usage.md#choose-a-replacement)
+to remove detected wording. [ADR 16](docs/adr/0016-prefer-omission-within-submission-deadline.md)
+proposes making omission the default, with opt-in local-model rewrites or a custom
+phrase and a 100 ms submission budget. This proposal has not changed the runtime
+default or qualified a rewrite model.
+
 ## Get started
 
 **There is no published release yet.** You can

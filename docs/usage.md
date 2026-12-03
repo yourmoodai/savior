@@ -50,21 +50,41 @@ optional saved records.
 
 ### Choose a replacement
 
-Set options in the terminal before launching Claude Code. For example, on
+For practical use with the current build, choose omission before launching Claude:
+
+```sh
+export SAVIOR_REPLACEMENT_STRATEGY=omit
+unset SAVIOR_REPLACEMENT
+```
+
+On PowerShell:
+
+```powershell
+$env:SAVIOR_REPLACEMENT_STRATEGY = "omit"
+Remove-Item Env:SAVIOR_REPLACEMENT -ErrorAction SilentlyContinue
+```
+
+The current unconfigured default remains the satirical fixed phrase.
+[ADR 16](adr/0016-prefer-omission-within-submission-deadline.md) proposes omission
+as the default and a separately qualified, opt-in local-model rewrite mode.
+That mode and the proposed 100 ms end-to-end deadline are not implemented here.
+
+For a custom phrase, select `fixed_phrase` before launching Claude Code. On
 macOS/Linux:
 
 ```sh
+export SAVIOR_REPLACEMENT_STRATEGY=fixed_phrase
 export SAVIOR_REPLACEMENT="please"
 ```
 
 On PowerShell:
 
 ```powershell
+$env:SAVIOR_REPLACEMENT_STRATEGY = "fixed_phrase"
 $env:SAVIOR_REPLACEMENT = "please"
 ```
 
-To remove detected wording instead, set `SAVIOR_REPLACEMENT_STRATEGY=omit`
-and unset `SAVIOR_REPLACEMENT`. Custom phrases must contain 1–80 characters,
+Omission cannot be combined with a custom phrase. Custom phrases must contain 1–80 characters,
 include non-whitespace text, and contain no control characters.
 
 ## User directories
