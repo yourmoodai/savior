@@ -65,6 +65,25 @@ test('new change requests invalidate a previously green revision without a spend
   assert.equal(f.dispatches.length,0);
 });
 
+test('a pending bot change request preserves the authorized replacement run until it finishes', async()=>{
+  const f=fixture();
+  const url='https://github.com/org/repo/actions/runs/12/attempts/2';
+  f.runs.push({id:12, run_attempt:2, head_sha:f.pr.base.sha, status:'in_progress',
+    display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`});
+  f.statuses.push({context:'pr readiness',state:'pending',target_url:url});
+  f.reviews.push({id:1,user:{id:2,login:'github-actions[bot]',type:'Bot'},state:'CHANGES_REQUESTED'});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).target_url,url);
+  assert.equal(f.statuses.at(-1).state,'pending');
+  assert.deepEqual(f.cancelled,[]);
+  assert.deepEqual(f.dispatches,[]);
+
+  f.pr.draft=true;
+  await reconcile(f);
+  assert.deepEqual(f.cancelled,[12]);
+  assert.equal(f.statuses.at(-1).target_url,'https://github.com/org/repo/pull/1');
+});
+
 test('the notification payload and its artifacts cannot authorize a PR', async()=>{
   const f=fixture();
   f.context.payload.workflow_run={pull_requests:[{...f.pr,user:{type:'User',login:'fake-admin'}}],conclusion:'success'};

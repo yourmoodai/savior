@@ -47,7 +47,8 @@ module.exports = async function reconcile({github, context, core}) {
     if (!policy.authorized || changes_requested || bot_missing || !latest || status?.target_url !== url) {
       const description = !policy.authorized ? policy.reason : changes_requested ? 'outstanding request for changes' :
         bot_missing ? 'current bot approval dismissed or missing' : 'revision needs current validation';
-      const target_url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
+      const target_url = policy.authorized && latest && latest.status !== 'completed' ? url :
+        `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
       if (status?.state !== 'pending' || status.description !== description || status.target_url !== target_url)
         await github.rest.repos.createCommitStatus({...context.repo, sha:pr.head.sha, context:'pr readiness',
           state:'pending', description, target_url});
