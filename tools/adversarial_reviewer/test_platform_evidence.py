@@ -30,6 +30,30 @@ class PlatformEvidenceTests(unittest.TestCase):
                 _, issues = self.graph({**CRATE_MANIFEST, path:compile_call % value, 'outside.m':source}, path, 'main')
                 self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
 
+    def test_cc_builder_retains_transitive_headers_from_each_including_directory(self):
+        path = 'crate/build.rs'
+        files = {**CRATE_MANIFEST, path: 'fn main() { cc::Build::new().file("src/bridge.c").compile("demo"); }',
+                 'crate/src/bridge.c': '#include "detail/bridge.h"\nint version(void) { return VERSION; }',
+                 'crate/src/detail/bridge.h': '#pragma once\n#include "version.h"\n',
+                 'crate/src/detail/version.h': '#define VERSION 17\n',
+                 'crate/src/version.h': '#define VERSION 99\n'}
+        nodes, issues = self.graph(files, path, 'main')
+        self.assertFalse(issues)
+        expected = {name: text for name, text in files.items() if name not in (path, 'crate/src/version.h')}
+        self.assertEqual({node.path: node.text for node in nodes if node.path != path}, expected)
+        del files['crate/src/detail/version.h']
+        self.assertTrue(self.graph(files, path, 'main')[1])
+
+    def test_cc_builder_blocks_unresolved_preprocessor_inputs(self):
+        path = 'crate/build.rs'
+        files = {**CRATE_MANIFEST, path: 'fn main() { cc::Build::new().file("src/bridge.c").compile("demo"); }'}
+        for source in ('#include HEADER\n', '#include <vendor.h>\n', '#include_next "bridge.h"\n',
+                       '#embed "data.bin"\n', '#if __has_include("optional.h")\n#endif\n',
+                       '@import OtherKit;\n', '#pragma clang module import OtherKit\n'):
+            with self.subTest(source=source):
+                _, issues = self.graph({**files, 'crate/src/bridge.c': source}, path, 'main')
+                self.assertTrue(issues)
+
     def test_cc_builder_preserves_every_chained_compiler_input(self):
         path = 'crate/build.rs'
         files = {**CRATE_MANIFEST, 'crate/a.c':'int a;', 'crate/b.c':'int b;', 'crate/c.c':'int c;'}

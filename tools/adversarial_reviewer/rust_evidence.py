@@ -19,6 +19,36 @@ def cc_source_path(snapshot, package_root, argument):
     return source
 
 
+def cc_input_closure(snapshot, sources):
+    """Follow literal quoted headers. Other compiler input mechanisms require separate evidence."""
+    pending, visited = set(sources), set()
+    while pending:
+        path = pending.pop()
+        visited.add(path)
+        if posixpath.splitext(path)[1] not in ('.c', '.m', '.h') or path not in snapshot.files:
+            raise ValueError('unresolved native compiler input')
+        source = snapshot.read(path)
+        # Token splicing, alternative directive tokens and compiler extensions need a preprocessor.
+        if (not source.isascii() or re.search(r'[^\t\r\n -~]|\\|\?\?|%:', source)
+                or re.search(r'\b(?:asm|_asm|_Pragma|__(?!bridge(?:_retained)?\b)\w*)\b', source)):
+            raise ValueError('unsupported native preprocessing')
+        for line in source.splitlines():
+            if '#' not in line and not re.search(r'\bimport\b', line):
+                continue
+            directive = line.strip()
+            if path.endswith('.m') and directive in ('#import <CoreML/CoreML.h>', '#import <Foundation/Foundation.h>'):
+                continue  # These two framework headers come from the Apple SDK used for native qualification.
+            if re.fullmatch(r'#\s*(?:pragma\s+once|endif|(?:ifdef|ifndef)\s+\w+|define\s+[A-Za-z_]\w*(?:\s+\d+)?)', directive):
+                continue
+            header = re.fullmatch(r'#\s*include\s*"([\w.-]+(?:/[\w.-]+)*)"', directive)
+            if not header or any(part in ('.', '..') for part in header[1].split('/')):
+                raise ValueError('unresolved native header')
+            dependency = posixpath.join(posixpath.dirname(path), header[1])
+            if dependency not in visited:
+                pending.add(dependency)
+    return visited
+
+
 def cc_sources(rust, path, call):
     """Account for the whole cc builder expression before accepting its source files."""
     constructor = call.child_by_field_name('function')
@@ -66,7 +96,7 @@ def cc_sources(rust, path, call):
             if not re.fullmatch(rb'"(?:-fobjc-arc|-mmacosx-version-min=\d+(?:\.\d+)*)"', argument.text):
                 break
         elif method in (b'compile', b'try_compile') and argument.type == 'string_literal' and sources:
-            return sources | {manifest}
+            return cc_input_closure(rust.snapshot, sources) | {manifest}
         else:
             break
         call = invocation
