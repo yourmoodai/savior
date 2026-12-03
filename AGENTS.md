@@ -45,6 +45,26 @@ soundness while improving precision, following Nielson, Nielson, and Hankin's
 *Principles of Program Analysis*. Tests and observed results establish completion;
 instructions and literature alone do not guarantee correctness.
 
+## Local PR review when a provider reaches quota
+
+When the hosted review records a budget stop for the current PR revision,
+run `profile-router npm run review:local -- <pr> agy` from a clean checkout
+of the PR's exact `main` base. The App runs on the workstation and sends
+the review evidence to the selected provider through the project login.
+
+On a confirmed AGY quota limit, check AGY's `/usage` and the project-routed
+Codex `/status`. Skip models in the exhausted pool. For the Codex fallback,
+clear any AGY model override and run
+`env -u SAVIOR_REVIEW_MODEL profile-router npm run review:local -- <pr> codex`
+from the same checkout. Codex reports workspace credits separately from its
+time-window limits. Use the actual PR review to verify access. Keep the
+configured accounts and spending limits. If both providers report exhausted
+allowances, pause inference and record their reported reset times when available.
+
+The App dispatches native validation after publishing an approval for the
+current base and head. Address findings on the PR before requesting another
+review.
+
 ## Evaluation language
 
 - Use **measured policy alignment** for provider-policy evaluations.
