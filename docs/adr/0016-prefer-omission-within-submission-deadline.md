@@ -4,11 +4,12 @@ Date: 2026-12-03
 
 ## Status
 
-Proposed. This record defines a replacement policy for review, not an implemented
-default or a qualified model. The current runtime still defaults to its satirical
-fixed phrase. Omission is already available through explicit configuration.
+Accepted for implementation of omission as the default and explicit custom
+phrases. The local-model rewrite mode and 100 ms deadline remain proposed,
+unimplemented, and unqualified. No release promotion follows from the default
+change. Historical fixed-phrase benchmark fixtures remain explicit experiments.
 
-If accepted, this decision would retire that built-in default and extend
+This decision retires that built-in default and extends
 [ADR 1](0001-local-span-replacement.md) with replacement selection and latency
 requirements. Only opt-in model rewriting would relax the deterministic
 replacement rule retained by [ADR 4](0004-consented-local-traces.md); its consent
@@ -125,6 +126,7 @@ licensing, semantic risk, and qualification work. The 100 ms requirement can
 increase refusals and may require changes to detection and worker lifetime before
 any mode qualifies. This documentation does not activate those changes.
 
-The implementation follow-up must review configuration compatibility, replace
-defaults consistently across entry points, qualify the deadline and cancellation
-behavior, and update current usage examples only when their behavior changes.
+Deadline and cancellation qualification remains a release prerequisite under
+this proposal. Omission alone does not repair detector latency or establish
+the submission budget. Do not advertise that budget until its complete path is
+implemented and measured on each supported platform.
