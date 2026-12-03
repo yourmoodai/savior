@@ -62,6 +62,7 @@ def inventory(repository, api=gh_api):
             record(name + ' in release environment', name in names, True)
     checks.extend({'name': name, 'status': 'unverified'} for name in [
         'trusted conditional review policy accepted on github',
+        'native source review and loader migration',
         'signed canaries on every supported target',
         'final signed public-download and installed-client evidence',
         'end-to-end submission deadline on supported hardware',

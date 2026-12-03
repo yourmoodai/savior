@@ -21,6 +21,11 @@ or predict a percentage improvement.
 
 Omission changes source behavior without qualifying the proposed 100 ms
 submission budget. Existing measured detector maxima already exceed it.
+The local omission implementation remains separate from deployable CI changes:
+its bridge changes currently fail offline source admission at the historical
+generated native loader. [ADR 14](adr/0014-bind-native-addons-to-reviewed-source.md)
+requires a reviewed loader handoff and native rehearsals; a policy document or
+mocked API result cannot supply that missing evidence.
 No official release or final signed public-download qualification was present
 in the audited release inventory. Missing GitHub credentials do not prove that
 publisher accounts or certificates do not exist elsewhere.
