@@ -10,6 +10,10 @@ only this record's original prohibition on persistence, permitting explicitly
 consented local inspection. [ADR 2](0002-release-and-quality-evidence.md) owns
 release evidence; [ADR 3](0003-future-egress-enforcement.md) owns proposed proxy research.
 
+[ADR 16](0016-prefer-omission-within-submission-deadline.md) proposes the omission
+default, opt-in replacement modes, and submission deadline. Those requirements
+are not implemented or qualified by this record.
+
 ## Context
 
 A draft is unsent text in the host's prompt box. Prompt input is user-authored
@@ -60,24 +64,15 @@ can change between client releases. Patch-version similarity does not establish
 compatibility: draft recovery already changes behavior without changing the
 replacement protocol.
 
-`hooks/compatibility-catalog.ts` maps exact client versions to an adapter ID,
-entry module, draft-recovery owner, and pinned type snapshot. The current entry
-is `composer_2_1_322`. `session.version()` selects its contract once per session;
-unknown versions, ambiguous matches, and a failed version probe refuse supported
-submissions before processing. The loaded entry accepts only its own adapter ID.
-Keep model inference and replacement in Rust when adding another API adapter.
+Map exact client versions to one adapter contract and pinned interface snapshot.
+Unknown versions, ambiguous matches, and failed probes refuse supported submissions
+before processing. Discovery never edits that reviewed mapping. Share an adapter
+only after qualifying the same API and draft lifecycle; keep text semantics in Rust.
 
-Discovery is separate from this reviewed mapping. The rolling release inventory
-in ADR 2 lists clients that need assessment; it never adds versions to the runtime
-allowlist. Group clients under one adapter only after qualifying the same API and
-draft lifecycle. Add an entry module and type snapshot when that contract differs,
-rather than branching Rust replacement behavior on a client version.
-
-Select different API modules at installation/package selection, before an
-incompatible module can be parsed or registered. Do not import every API variant
-and hope runtime feature checks hide incompatible code. The catalog and read-only
-selector are implemented; distribution of multiple adapter bundles is future
-work under ADR 2. Only the current adapter exists.
+Select API entry modules before an incompatible module can be parsed or registered.
+Different API contracts need independently qualified entries and distribution
+under ADR 2. The [compatibility guide](../releases.md#client-compatibility) owns
+the current catalog, module selection, version pins, and qualification procedure.
 
 If a changed client cannot load the mod or register its refusal handler, the mod
 cannot block anything. A version guard inside a loaded mod is defense at that
