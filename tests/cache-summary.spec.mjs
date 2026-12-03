@@ -1,6 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import summarize from '../scripts/release/cache-summary.cjs';
+import {mkdtempSync, writeFileSync, rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 
 test('cache measurements use this job and namespace and preserve unavailable timings',async()=>{
   const saved={...process.env};
@@ -24,6 +27,34 @@ test('cache measurements use this job and namespace and preserve unavailable tim
   } finally {
     for(const key of ['CACHE_JOB','CACHE_GROUP','CACHE_HIT','GITHUB_RUN_ATTEMPT','GITHUB_REF']) {
       if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];
+    }
+  }
+});
+
+test('composite stages use local measurements when github exposes only the outer action',async()=>{
+  const saved={...process.env};
+  const directory=mkdtempSync(join(tmpdir(),'savior-stage-'));
+  process.env.RUNNER_TEMP=directory;
+  process.env.GITHUB_RUN_ATTEMPT='1';
+  writeFileSync(join(directory,'savior-stage-times.jsonl'),[
+    {stage:'rust_restore',started:10}, {stage:'rust_restore',seconds:3},
+    {stage:'native_build',seconds:12,exit_code:0}, {stage:'rust_tests',seconds:5,exit_code:7},
+  ].map(JSON.stringify).join('\n')+'\n');
+  let rows;
+  const summary={addHeading(){return this;},addTable(value){rows=value;return this;},addRaw(){return this;},async write(){}};
+  const github={rest:{actions:{listJobsForWorkflowRunAttempt:'jobs',getActionsCacheList:'caches'}},
+    paginate:async method=>method==='jobs'?[{name:'build (macos-15) / build',steps:[{name:'Run ./.github/actions/release-build'}]}]:[]};
+  try {
+    await summarize({github,context:{repo:{owner:'a',repo:'b'},runId:1},core:{summary}});
+    const values=Object.fromEntries(rows);
+    assert.equal(values['Build seconds'],'12');
+    assert.equal(values['Restore seconds'],'3');
+    assert.equal(values['rust_tests seconds'],'5');
+    assert.equal(values['packaging seconds'],'unavailable');
+  } finally {
+    rmSync(directory,{recursive:true,force:true});
+    for (const key of ['RUNNER_TEMP','GITHUB_RUN_ATTEMPT']) {
+      if (saved[key]===undefined) delete process.env[key]; else process.env[key]=saved[key];
     }
   }
 });

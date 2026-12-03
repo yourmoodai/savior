@@ -20,7 +20,8 @@ PLATFORMS = {
 }
 RECIPE = ('.github/actions/release-build/action.yml', 'Cargo.toml', 'Cargo.lock',
           'package.json', 'package-lock.json', 'rust-toolchain.toml',
-          'crates/node/Cargo.toml', 'crates/node/build.rs', 'scripts/release/package.py')
+          'crates/node/Cargo.toml', 'crates/node/build.rs', 'scripts/release/package.py',
+          'scripts/release/measure.py')
 
 
 def git(*args):
