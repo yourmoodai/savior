@@ -172,6 +172,10 @@ class ContextTests(unittest.TestCase):
         context = resolve_context({"pull_request": pr, "number": 7}, "example/project", "merge", no_lookup)
         self.assertEqual(context["head"], "a" * 40)
         self.assertEqual(resolve_context({"before": "before"}, "example/project", "after", no_lookup)["head"], "after")
+        for event in ({}, {"inputs": {}}, {"inputs": None}):
+            with self.subTest(event=event):
+                self.assertEqual(resolve_context(event, "example/project", "main", no_lookup),
+                                 {"base": "", "head": "main", "title": "", "pr_number": ""})
 
 
 class PreparationTests(unittest.TestCase):

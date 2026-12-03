@@ -72,12 +72,16 @@ entry needs its own bundle and selection verification before distribution.
 
 ### Rolling client qualification
 
-Assess every stable Claude Code release published in the preceding 90 days,
-using inclusive UTC publication timestamps. Exclude drafts and prereleases.
-Freeze release and native artifact identities before assessing every advertised
+Pull requests assess the stable Claude Code release marked latest by upstream.
+Testing one version keeps PR feedback independent of upstream release frequency.
+We accept that a regression on an older client can reach `main`. Post-merge
+qualification, daily discovery, and production releases assess every stable
+release published in the preceding 90 days using inclusive UTC publication
+timestamps. Exclude drafts and prereleases.
+Freeze the release and native artifact identities before testing every advertised
 platform. Discovery does not change the reviewed compatibility catalog. The
-[rolling-window guide](../releases.md#rolling-90-day-window) owns artifact fields,
-platform inventory, concurrency limits, and executable assessment procedure.
+[rolling-window guide](../releases.md#rolling-90-day-window) specifies the
+artifact integrity fields, four native targets, and assessment procedure.
 
 Run native version, manifest, and handler probes for each available client.
 Clients with a reviewed adapter additionally require its pinned type checks and
@@ -87,7 +91,9 @@ Savior has no reviewed adapter; it does not assert that the upstream API is brok
 Only complete passing evidence can support a catalog entry. Unmapped gaps remain
 visible in the compatibility table; missing assessments block qualification.
 
-Candidate builds backfill the whole window. Daily discovery reuses the unchanged
+Production publication requires full-window evidence. Each new merge to `main`
+supersedes unfinished builds of the previous revision. Closing a PR cancels its
+unfinished validation. Daily discovery reuses the unchanged
 candidate at the same source revision and assesses new releases. Reuse requires
 the same candidate, client artifact, adapter, and qualification inputs, and the
 aggregator revalidates the original event evidence. Changed candidate, adapter,

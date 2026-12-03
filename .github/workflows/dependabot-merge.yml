@@ -13,8 +13,10 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      merged_sha: ${{ steps.merge.outputs.result }}
     permissions:
-      actions: write
+      actions: read
       contents: write
       pull-requests: write
     steps:
@@ -23,6 +25,32 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        id: merge
+        with:
+          result-encoding: string
+          script: |
+            return await require('./tools/ci/dependabot.cjs').merge_run({github, context});
+  # A GITHUB_TOKEN merge suppresses push events. Each handoff can be retried independently.
+  dispatch:
+    needs: merge
+    strategy:
+      fail-fast: false
+      matrix:
+        workflow: [invalidate-validation.yml, verify.yml, qualification.yml, site-publish.yml]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          WORKFLOW: ${{ matrix.workflow }}
+          MERGED_SHA: ${{ needs.merge.outputs.merged_sha }}
         with:
           script: |
-            await require('./tools/ci/dependabot.cjs').merge_run({github, context});
+            await require('./tools/ci/dependabot.cjs').dispatch_main({github, context}, process.env.WORKFLOW, process.env.MERGED_SHA);

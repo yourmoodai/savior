@@ -108,8 +108,9 @@ alone does not establish correctness or preserved intent.
   cannot forward the original input. Late completions cannot revive cancelled work.
 - If omission leaves no non-whitespace request, refuse so the user can edit it.
   Invalid custom-phrase configuration is an error, not an implicit mode switch.
-- Runtime inference stays offline. Prompts never enter logs, training, remote
-  model calls, or retained history without the existing separate consent.
+- The submission filter runs inference offline and keeps prompt text out of logs
+  and training. Only explicit trace consent permits retention in the private
+  trace store described by [ADR 4](0004-consented-local-traces.md).
 - Optional rewriting cannot delay validated omission beyond the deadline.
   Refusal remains visible; the host retains ownership of draft recovery.
 
