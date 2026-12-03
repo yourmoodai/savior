@@ -54,3 +54,11 @@ test('checkout credentials and toolchain selection cannot drift',()=>{
     assert.throws(()=>policy.validate(docs,dependabot,'1.99.1'));
   }
 });
+
+test('cache access is validated even when the pinned linter predates cache-mode',()=>{
+  const docs=documents();
+  docs['.github/workflows/ci.yml']['cache-mode']='read';
+  policy.validate(docs,dependabot,'1.99.1');
+  docs['.github/workflows/ci.yml'].jobs.check['cache-mode']='unrestricted';
+  assert.throws(()=>policy.validate(docs,dependabot,'1.99.1'),/invalid cache-mode/);
+});

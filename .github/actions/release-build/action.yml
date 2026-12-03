@@ -30,7 +30,8 @@ runs:
         enable-cache: false
         activate-environment: true
         venv-path: ${{ runner.temp }}/savior-python
-    - run: npm ci --prefer-offline --no-audit --no-fund
+    - name: install node dependencies
+      run: npm ci --prefer-offline --no-audit --no-fund
       shell: bash
     - if: runner.os == 'Windows'
       shell: pwsh
@@ -45,22 +46,28 @@ runs:
     - name: native build
       shell: bash
       run: npm run build
-    - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+    - name: native release lint
+      run: cargo clippy --locked --release --workspace --features savior-review/judge,savior-review/inspector --all-targets -- -D warnings
       shell: bash
-    - run: cargo fmt --all --check
+    - name: shared formatting checks
+      if: inputs.runner_label == 'ubuntu-24.04'
+      run: cargo fmt --all --check
       shell: bash
-    - run: npm run check
+    - name: shared type checks
+      if: inputs.runner_label == 'ubuntu-24.04'
+      run: npm run check
       shell: bash
     - uses: ./.github/actions/model-cache
-    - run: npm test
+    - name: native release tests
+      run: npm run build:test-runners && cargo test --locked --release --workspace --features savior-review/judge,savior-review/inspector && node --test tests/*.spec.mjs
       env:
         SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
       shell: bash
-    - run: >-
-        cargo clippy --locked --release -p savior-review --features judge,inspector --all-targets -- -D warnings
-        && cargo test --locked --release -p savior-review --features judge,inspector --test traces
+    - name: bootstrap runtime tests
+      run: node scripts/test-bootstrap-runtime.mjs
       shell: bash
-    - run: npm run eval:local
+    - name: detector evaluation
+      run: npm run eval:local
       shell: bash
     - name: restore pinned node runtime archive
       id: node_archive
@@ -70,11 +77,11 @@ runs:
           .cache/node-v*.tar.gz
           .cache/node-v*.zip
         key: release-node-v1-${{ inputs.target }}-${{ hashFiles('scripts/release/package.py') }}
-    - if: runner.os != 'Windows'
+    - if: inputs.runner_label == 'ubuntu-24.04'
       run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
       shell: bash
     - name: standalone local inspector browser checks
-      if: runner.os != 'Windows'
+      if: inputs.runner_label == 'ubuntu-24.04'
       env:
         SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
       run: npm run inspect:e2e

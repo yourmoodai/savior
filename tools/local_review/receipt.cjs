@@ -15,7 +15,8 @@ function is_review_bot(user) {
 function run_base(artifact,run,pr) {
   if (artifact.workflow_run?.repository_id!==repo_id || run.id!==artifact.workflow_run.id ||
       !trusted_run(run,repository,'main') || !['workflow_dispatch','pull_request_target'].includes(run.event) ||
-      run.path!=='.github/workflows/pr-validation.yml' || run.display_title!=='pr validation #'+pr.number ||
+      run.path!=='.github/workflows/pr-validation.yml' ||
+      !['pr validation #'+pr.number, `pr validation #${pr.number} ${pr.head.sha} ${pr.base.sha}`].includes(run.display_title) ||
       run.status!=='completed') return null;
   if (run.event==='workflow_dispatch') return run.head_branch==='main' ? run.head_sha : null;
   const target=run.pull_requests?.find(p=>p.number===pr.number && p.base.ref==='main' &&

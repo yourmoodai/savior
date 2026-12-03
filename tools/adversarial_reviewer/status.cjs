@@ -1,7 +1,7 @@
 const reasons = {
   planning_failed:'Review blocked: no complete evidence plan fits. Inspect planning-failure.json and context gaps in the manifest. Qualification and spending cannot repair missing context.',
   draft:'Review not performed: this PR is a draft. Mark it ready for review to start the eligibility checks.',
-  author_unauthorized:'Review not performed: the PR author is neither a repository admin nor a named CODEOWNER with write access.',
+  author_unauthorized:'Review not performed: a human maintainer must approve this revision before costly validation and automated review.',
   disabled:'Review not performed: the Bedrock reviewer is disabled.',
   spending_unresolved:'Review blocked: earlier spending is missing or unattributed. Reconcile the ledger before new inference. A waiver cannot repair spending evidence.',
   cost_limit:'Hosted review reached its spending limit. Awaiting local review.',
@@ -40,9 +40,7 @@ function render(reason, quote, budget, report) {
       'Daily reset: midnight UTC. The PR allowance does not reset.',
       '', `Run a local review from trusted main: \`npm run review:local -- ${quote.binding.pr}\`.`,
       'The default agent is agy. Append claude or codex to select another installed reviewer.',
-      '', 'A repository admin can waive automated review for this revision using:',
-      '```', `/savior review skip ${quote.binding.head}`, '```',
-      'The waiver submits an approval without asserting a code-review pass. Other reviews and required checks still apply.');
+      '', 'Automated review remains required. A cost waiver cannot establish merge readiness.');
   }
   if (Number.isInteger(report?.total_chunks)) lines.push(`Coverage: ${report.completed_chunks || 0}/${report.total_chunks} chunks. Partial results remain in the report artifact.`);
   return lines.join('\n');

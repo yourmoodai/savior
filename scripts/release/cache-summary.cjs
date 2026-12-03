@@ -10,6 +10,10 @@ module.exports = async ({github, context, core}) => {
     ['Exact cache hit',process.env.CACHE_HIT || 'false'],
     ['Restore seconds',seconds(job?.steps.find(step=>step.name==='restore rust dependencies'))],
     ['Build seconds',seconds(job?.steps.find(step=>step.name==='native build'))],
+    ...['install node dependencies','native release lint','shared formatting checks','shared type checks',
+      'native release tests','bootstrap runtime tests','detector evaluation',
+      'standalone local inspector browser checks','stage native target']
+      .map(name=>[name+' seconds',seconds(job?.steps.find(step=>step.name===name))]),
     ['Existing cache bytes for this ref and namespace',String(bytes)],
   ]).addRaw('\nCache size is measured before this job saves its cache. Compare cold and warm runs on the same runner and toolchain.\n').write();
 };

@@ -113,8 +113,8 @@ def prepare(root, candidate, repository, api=gh):
         body = (f"## Behavior\n\nPrepares Savior `{candidate}` across npm, Rust, and Claude plugin metadata.\n\n"
                 "Merging does not publish or create a tag. After required checks and review, "
                 f"a maintainer must push `v{candidate}` on the merged main commit.\n\n"
-                "## Verification\n\nVerification, commit checks, and three-platform release qualification "
-                "are dispatched for this PR. Runtime Rust modules and adapters are unchanged.\n\n"
+                "## Verification\n\nThe PR controller waits for a human maintainer approval before "
+                "dispatching bot review and four-platform qualification.\n\n"
                 "## Manual steps\n\nCheck release prerequisites and credentials before tagging. "
                 "Publish only the reviewed, merged revision; do not move an existing tag.\n")
         pr = api("api", "--method", "POST", f"repos/{repository}/pulls", payload={
@@ -129,8 +129,8 @@ def prepare(root, candidate, repository, api=gh):
                   "-f", f"ref={pr['head']['sha']}")
     if json.loads(base64.b64decode(package["content"]))["version"] != candidate:
         raise ValueError("existing release pull request version mismatch")
-    # Pin the requested head so a branch update cannot silently change the checks.
-    api("api", "--method", "POST", f"repos/{repository}/actions/workflows/pr-validation.yml/dispatches",
+    # The controller reads the current revision and applies the same author policy.
+    api("api", "--method", "POST", f"repos/{repository}/actions/workflows/pr-controller.yml/dispatches",
         payload={"ref": "main", "inputs": {"pr_number": str(pr["number"])}})
     print(pr["html_url"])
     return pr

@@ -16,9 +16,13 @@ REVIEW_DIRS = ('tools/local_review/', 'tools/adversarial_reviewer/', 'tools/revi
 REVIEW_TESTS = {'tests/local-review.spec.mjs', 'tests/review-approval.spec.mjs',
                 'tests/review-author-gate.spec.mjs', 'tests/review-pilot.spec.mjs',
                 'tests/review-status.spec.mjs'}
+DOC_FILES = {'README.md', 'CONTRIBUTING.md', 'SECURITY.md', '.github/pull_request_template.md'}
 
 
 def change_scope(paths):
+    if paths and all(path in DOC_FILES or path.startswith('docs/') and path.endswith('.md')
+                     or path.startswith('.github/ISSUE_TEMPLATE/') for path in paths):
+        return 'documentation-only'
     if paths and all(path.startswith('site/') or path in SITE_FILES for path in paths):
         return 'website-only'
     if paths and all(path.startswith(REVIEW_DIRS) or path in REVIEW_TESTS for path in paths):

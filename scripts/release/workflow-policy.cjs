@@ -31,6 +31,10 @@ function validate(documents, dependabot, toolchain) {
     }
   }
   for (const [file, document] of Object.entries(documents)) {
+    for (const section of [document, ...Object.values(document.jobs || {})]) {
+      if ('cache-mode' in section && !['read','none','write','write-only'].includes(section['cache-mode']))
+        throw Error('invalid cache-mode: '+file);
+    }
     if (document.runs) {
       if (!coverage.has('/'+path.posix.dirname(file))) throw Error('composite update coverage missing: '+file);
       if (document.runs.using !== 'composite' || !document.name || !document.description ||

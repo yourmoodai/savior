@@ -1,12 +1,17 @@
 name: pr validation
-run-name: 'pr validation #${{ github.event.pull_request.number || inputs.pr_number }}${{ inputs.local_check_id && format('' local {0}'', inputs.local_check_id) || '''' }}'
+run-name: 'pr validation #${{ inputs.pr_number }} ${{ inputs.head_sha }} ${{ inputs.base_sha }}${{ inputs.local_check_id && format('' local {0}'', inputs.local_check_id) || '''' }}'
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited, closed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       pr_number:
+        required: true
+        type: string
+      head_sha:
+        description: Expected pull request head
+        required: true
+        type: string
+      base_sha:
+        description: Expected main revision
         required: true
         type: string
       local_check_id:
@@ -24,12 +29,13 @@ on:
         options: [cheapest, baseline]
 permissions:
   contents: read
+cache-mode: read
 concurrency:
-  group: pr-validation-${{ github.event.pull_request.number || inputs.pr_number }}
+  group: pr-validation-${{ inputs.pr_number }}
   cancel-in-progress: true
 jobs:
   start:
-    if: github.event.action != 'closed' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -38,17 +44,18 @@ jobs:
       statuses: write
     outputs:
       local_check: ${{ steps.control.outputs.local_check }}
-      dependabot: ${{ steps.control.outputs.dependabot }}
+      authorized: ${{ steps.control.outputs.authorized }}
       pr: ${{ steps.control.outputs.pr }}
       head: ${{ steps.control.outputs.head }}
       base: ${{ steps.control.outputs.base }}
+      cheap_sha: ${{ steps.control.outputs.cheap_sha }}
       test_sha: ${{ steps.control.outputs.test_sha }}
       site_required: ${{ steps.control.outputs.site_required }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.sha }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         id: control
         env:
@@ -60,9 +67,17 @@ jobs:
             await require('./tools/ci/pr_validation.cjs').execute({github,context,core,phase:'start',
               binding: 'start' === 'start' ? undefined : {...binding,run:context.runId,attempt:process.env.GITHUB_RUN_ATTEMPT},
               results: JSON.parse(process.env.RESULTS)});
-  review:
-    if: needs.start.outputs.pr && !needs.start.outputs.local_check
+  preflight:
+    if: needs.start.outputs.authorized == 'true'
     needs: start
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pr-preflight.yml
+    with:
+      test_sha: ${{ needs.start.outputs.cheap_sha }}
+  review:
+    if: needs.start.outputs.authorized == 'true' && !needs.start.outputs.local_check
+    needs: [start, admission]
     permissions:
       contents: read
       actions: read
@@ -70,11 +85,8 @@ jobs:
       id-token: write
     uses: ./.github/workflows/adversarial-review.yml
   admission:
-    needs: [start, review]
-    if: >-
-      always() && needs.start.result == 'success' && needs.start.outputs.dependabot != 'true' &&
-      ((needs.start.outputs.local_check && needs.review.result == 'skipped') ||
-       (needs.review.result == 'success' && needs.review.outputs.approved == 'true'))
+    needs: [start, preflight, commits]
+    if: needs.start.outputs.authorized == 'true' && needs.preflight.result == 'success' && needs.commits.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -93,7 +105,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.sha }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         id: control
         env:
@@ -106,15 +118,15 @@ jobs:
               binding: 'admit' === 'start' ? undefined : {...binding,run:context.runId,attempt:process.env.GITHUB_RUN_ATTEMPT},
               results: JSON.parse(process.env.RESULTS)});
   commits:
-    if: "!cancelled() && needs.start.result == 'success' && needs.admission.result == 'success'"
-    needs: [start, admission]
+    if: needs.start.outputs.authorized == 'true' && needs.preflight.result == 'success'
+    needs: [start, preflight]
     permissions:
       contents: read
       actions: read
       pull-requests: read
     uses: ./.github/workflows/commit-messages.yml
     with:
-      test_sha: ${{ needs.admission.outputs.test_sha }}
+      test_sha: ${{ needs.start.outputs.cheap_sha }}
       pr_number: ${{ needs.start.outputs.pr }}
       head_sha: ${{ needs.start.outputs.head }}
       base_sha: ${{ needs.start.outputs.base }}
@@ -156,12 +168,10 @@ jobs:
     uses: ./.github/workflows/site.yml
     with:
       test_sha: ${{ needs.admission.outputs.test_sha }}
+      pr_number: ${{ needs.start.outputs.pr }}
   readiness:
-    # The head status stays pending until a separate local approval admits validation.
     if: >-
-      always() && needs.start.result == 'success' && needs.start.outputs.pr &&
-      !(needs.review.result == 'success' && needs.review.outputs.awaiting_local_review == 'true' &&
-        needs.review.outputs.approved == 'false' && !needs.start.outputs.local_check && needs.admission.result == 'skipped')
+      always() && needs.start.result == 'success' && needs.start.outputs.authorized == 'true'
     needs: [start, review, admission, commits, verify, qualification, site]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -181,7 +191,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.sha }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         id: control
         env:

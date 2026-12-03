@@ -23,7 +23,7 @@ def resolve_context(event, repository, sha, lookup):
     pr = lookup(number)
     if (pr["state"] != "open" or pr["base"]["ref"] != "main"
             or pr["base"]["repo"]["full_name"] != repository
-            or pr["head"]["repo"]["full_name"] != repository
+            or not pr["head"].get("repo")
             or pr["head"]["sha"] != sha):
         raise ValueError("dispatched pull request does not match checkout")
     return {"base": pr["base"]["sha"], "head": pr["head"]["sha"],
@@ -37,7 +37,7 @@ def validation_context(pr, repository, number, head, base, test, checkout, paren
         raise ValueError('invalid validation revision')
     if (pr['state'] != 'open' or pr['head']['sha'] != head or pr['base']['sha'] != base
             or pr['base']['ref'] != 'main'
-            or any(pr[side]['repo']['full_name'] != repository for side in ('head', 'base'))):
+            or pr['base']['repo']['full_name'] != repository or not pr['head'].get('repo')):
         raise ValueError('validation revision changed')
     if checkout != test or (test != head and parents != [base, head]):
         raise ValueError('checkout does not match validation revision')
