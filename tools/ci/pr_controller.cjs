@@ -45,10 +45,12 @@ module.exports = async function reconcile({github, context, core}) {
     const bot_missing = status?.state === 'success' && (bot?.state !== 'APPROVED' ||
       bot.commit_id !== pr.head.sha || !bot.body?.startsWith(marker));
     if (!policy.authorized || changes_requested || bot_missing || !latest || status?.target_url !== url) {
-      await github.rest.repos.createCommitStatus({...context.repo, sha:pr.head.sha, context:'pr readiness', state:'pending',
-        description:!policy.authorized ? policy.reason : changes_requested ? 'outstanding request for changes' :
-          bot_missing ? 'current bot approval dismissed or missing' : 'revision needs current validation',
-        target_url:`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`});
+      const description = !policy.authorized ? policy.reason : changes_requested ? 'outstanding request for changes' :
+        bot_missing ? 'current bot approval dismissed or missing' : 'revision needs current validation';
+      const target_url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
+      if (status?.state !== 'pending' || status.description !== description || status.target_url !== target_url)
+        await github.rest.repos.createCommitStatus({...context.repo, sha:pr.head.sha, context:'pr readiness',
+          state:'pending', description, target_url});
     }
     if (!policy.authorized || dispatched) continue;
     // A new human approval can authorize one retry; polling cannot spend in a loop.

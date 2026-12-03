@@ -73,6 +73,16 @@ test('the notification payload and its artifacts cannot authorize a PR', async()
   assert.equal(f.dispatches.length,0);
 });
 
+test('polling a draft preserves the existing pending status', async()=>{
+  const f=fixture();
+  f.pr.draft=true;
+  await reconcile(f);
+  await reconcile(f);
+  assert.equal(f.statuses.length,1);
+  assert.equal(f.statuses[0].state,'pending');
+  assert.deepEqual(f.dispatches,[]);
+});
+
 test('dismissing bot approval revokes an already green readiness status',async()=>{
   const f=fixture();
   f.runs.push({id:12,run_attempt:1,head_sha:f.pr.base.sha,display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`,status:'completed'});
