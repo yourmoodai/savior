@@ -5,7 +5,7 @@ import {mkdtemp,readFile,writeFile,rm,symlink,realpath,mkdir,copyFile} from 'nod
 import {spawnSync,spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {verify_manifest,verify_bundle,download_file,private_directory,prepare_runtime} from '../bridge/bootstrap.mjs';
+import {verify_manifest,verify_bundle,download_file,installed_runtime_file,private_directory,prepare_runtime} from '../bridge/bootstrap.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 test('signed addon evidence binds the release revision, target and unsigned input', () => {
   const {publicKey, privateKey} = generateKeyPairSync('ed25519');
@@ -56,6 +56,7 @@ test('included macOS bundle is verified offline and rejects changed or extra fil
    await writeFile(join(root,'release.json'),JSON.stringify({version:'0.1.0'}));
    await writeFile(join(root,'runtime-manifest.json'),bytes);await writeFile(join(root,'runtime-manifest.sig'),sign(null,bytes,privateKey));await writeFile(join(root,'release-public.pem'),key);
    const ready=await prepare_runtime(root,()=>{throw Error('network_forbidden');});assert.equal(ready.runtime_dir,join(root,base,'Helpers'));
+   assert.equal(await installed_runtime_file(root,'savior.node',ready.runtime_dir,ready.manifest_sha256),join(ready.runtime_dir,'savior.node'));
   }
  }finally{await rm(root,{recursive:true,force:true});}
 });
@@ -138,9 +139,18 @@ test('signed first activation, concurrent setup, crash recovery and offline reus
   await writeFile(join(plugin,'release.json'),JSON.stringify({version:'0.1.0'}));await writeFile(join(plugin,'runtime-manifest.json'),bytes);await writeFile(join(plugin,'runtime-manifest.sig'),sign(null,bytes,privateKey));await writeFile(join(plugin,'release-public.pem'),publicKey.export({type:'spki',format:'pem'}));
   let downloads=0;const fetcher=async url=>{assert.ok(url.startsWith('https://github.com/yourmoodai/savior/releases/download/v0.1.0/'));downloads++;return new Response('test');};
   const [first,second]=await Promise.all([prepare_runtime(plugin,fetcher),prepare_runtime(plugin,fetcher)]);assert.equal(first.runtime_dir,second.runtime_dir);assert.equal(downloads,3);
+  const addon = join(first.runtime_dir,'savior.node');
+  assert.equal(await installed_runtime_file(plugin,'savior.node',first.runtime_dir,first.manifest_sha256),addon);
+  assert.equal(await installed_runtime_file(plugin,'savior.node'),addon);
+  await copyFile(addon,join(temporary,'savior.node'));
+  await assert.rejects(installed_runtime_file(plugin,'savior.node',temporary,first.manifest_sha256),/unexpected_runtime_directory/);
+  await assert.rejects(installed_runtime_file(plugin,'savior.node',first.runtime_dir,hash('previous manifest')),/runtime_manifest_changed/);
+  await assert.rejects(installed_runtime_file(plugin,'other.node',first.runtime_dir,first.manifest_sha256),/invalid_release_manifest/);
   const offline=()=>{throw Error('offline');};assert.deepEqual(await prepare_runtime(plugin,offline),first);
   const exited=spawnSync(process.execPath,['-e','process.exit(0)']);await writeFile(join(first.runtime_dir,'setup.lock'),String(exited.pid));assert.deepEqual(await prepare_runtime(plugin,offline),first);
   await writeFile(join(first.runtime_dir,'savior.node'),'evil');await assert.rejects(prepare_runtime(plugin,offline),/offline/);
+  await assert.rejects(installed_runtime_file(plugin,'savior.node',first.runtime_dir,first.manifest_sha256),/artifact_digest_mismatch/);
   await writeFile(join(plugin,'runtime-manifest.sig'),Buffer.alloc(64));await assert.rejects(prepare_runtime(plugin,fetcher),/signature/);assert.equal(downloads,3);
+  await assert.rejects(installed_runtime_file(plugin,'savior.node',first.runtime_dir,first.manifest_sha256),/invalid_release_signature/);
  }finally{if(previous===undefined)delete process.env[variable];else process.env[variable]=previous;await rm(temporary,{recursive:true,force:true});}
 });
