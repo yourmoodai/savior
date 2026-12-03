@@ -4,21 +4,22 @@ import posixpath
 import re
 import tomllib
 from dataclasses import replace
+from functools import cached_property
 
 
-def cc_source_path(snapshot, path, argument):
+def cc_source_path(snapshot, package_root, argument):
     if argument.type != 'string_literal':
         raise ValueError('unresolved native source')
     name = argument.text[1:-1].decode()
     if not re.fullmatch(r'[\w.-]+(?:/[\w.-]+)*', name) or any(part in ('.', '..') for part in name.split('/')):
         raise ValueError('unresolved native source')
-    source = posixpath.join(posixpath.dirname(path), name)
+    source = posixpath.join(package_root, name)
     if source not in snapshot.files:
         raise ValueError('missing native source')
     return source
 
 
-def cc_sources(snapshot, path, call):
+def cc_sources(rust, path, call):
     """Account for the whole cc builder expression before accepting its source files."""
     constructor = call.child_by_field_name('function')
     if constructor is None or constructor.type != 'scoped_identifier':
@@ -36,6 +37,11 @@ def cc_sources(snapshot, path, call):
         return ()
     if call.child_by_field_name('arguments').named_children:
         raise ValueError('unresolved native builder')
+    manifests = rust.build_script_manifests.get(path, ())
+    if len(manifests) != 1:
+        raise ValueError('unresolved native build package')
+    manifest, = manifests
+    package_root = posixpath.dirname(manifest)
     sources = set()
     while (field := call.parent) is not None and field.type == 'field_expression':
         invocation = field.parent
@@ -48,19 +54,19 @@ def cc_sources(snapshot, path, call):
             break
         argument, = arguments
         if method == b'file':
-            sources.add(cc_source_path(snapshot, path, argument))
+            sources.add(cc_source_path(rust.snapshot, package_root, argument))
         elif method == b'files':
             if argument.type == 'reference_expression':
                 argument = argument.child_by_field_name('value')
             if argument.type != 'array_expression':
                 break
-            sources.update(cc_source_path(snapshot, path, item) for item in argument.named_children)
+            sources.update(cc_source_path(rust.snapshot, package_root, item) for item in argument.named_children)
         elif method == b'flag':
             # Other flags can read additional inputs, including forced headers and response files.
             if not re.fullmatch(rb'"(?:-fobjc-arc|-mmacosx-version-min=\d+(?:\.\d+)*)"', argument.text):
                 break
         elif method in (b'compile', b'try_compile') and argument.type == 'string_literal' and sources:
-            return sources
+            return sources | {manifest}
         else:
             break
         call = invocation
@@ -112,6 +118,29 @@ class RustImports:
         self.trees, self.root_cache = {}, {}
         self.routes = {}
         self.alias_cache = {}
+
+    @cached_property
+    def build_script_manifests(self):
+        owners = {}
+        for manifest in self.snapshot.files:
+            if posixpath.basename(manifest) != 'Cargo.toml':
+                continue
+            try:
+                package = tomllib.loads(self.snapshot.read(manifest)).get('package')
+            except tomllib.TOMLDecodeError:
+                continue
+            if not isinstance(package, dict):
+                continue
+            script = package.get('build', True)
+            if script is False:
+                continue
+            if script is True:
+                script = 'build.rs'
+            if not isinstance(script, str):
+                continue
+            path = posixpath.normpath(posixpath.join(posixpath.dirname(manifest), script))
+            owners.setdefault(path, []).append(manifest)
+        return owners
 
     def tree(self, path):
         if path not in self.trees:

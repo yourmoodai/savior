@@ -7,6 +7,9 @@ from source_graph import Graph
 from test_source_graph import sources
 
 
+CRATE_MANIFEST = {'crate/Cargo.toml': '[package]\nname="demo"\nversion="0.1.0"\n'}
+
+
 class PlatformEvidenceTests(unittest.TestCase):
     def graph(self, files, path, name):
         graph = Graph(sources({}, files))
@@ -19,17 +22,17 @@ class PlatformEvidenceTests(unittest.TestCase):
         native = 'crate/src/bridge.m'
         compile_call = 'fn main() { cc::Build::new().file(%s).compile("bridge"); }'
         source = '#import <CoreML/CoreML.h>\nint bridge_version(void) { return 1; }\n'
-        nodes, issues = self.graph({path:compile_call % '"src/bridge.m"', native:source}, path, 'main')
+        nodes, issues = self.graph({**CRATE_MANIFEST, path:compile_call % '"src/bridge.m"', native:source}, path, 'main')
         self.assertFalse(issues)
         self.assertEqual([node.text for node in nodes if node.path == native], [source])
         for value in ('"missing.m"', '"../outside.m"', 'env!("BRIDGE_FILE")'):
             with self.subTest(value=value):
-                _, issues = self.graph({path:compile_call % value, 'outside.m':source}, path, 'main')
+                _, issues = self.graph({**CRATE_MANIFEST, path:compile_call % value, 'outside.m':source}, path, 'main')
                 self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
 
     def test_cc_builder_preserves_every_chained_compiler_input(self):
         path = 'crate/build.rs'
-        files = {'crate/a.c':'int a;', 'crate/b.c':'int b;', 'crate/c.c':'int c;'}
+        files = {**CRATE_MANIFEST, 'crate/a.c':'int a;', 'crate/b.c':'int b;', 'crate/c.c':'int c;'}
         for expression in ('cc::Build::new().file("a.c").file("b.c").file("c.c")',
                            'cc :: Build :: default().files(["a.c","b.c"]).flag("-fobjc-arc").file("c.c")',
                            '::cc::Build::new().files(&["a.c","b.c","c.c"])'):
@@ -37,6 +40,35 @@ class PlatformEvidenceTests(unittest.TestCase):
                 nodes, issues = self.graph({**files, path:'fn main() {'+expression+'.compile("demo");}'}, path, 'main')
                 self.assertFalse(issues)
                 self.assertEqual({n.path:n.text for n in nodes if n.path != path}, files)
+
+    def test_cc_inputs_use_the_package_root_for_custom_build_scripts(self):
+        for script in ('scripts/build.rs', 'scripts/compile.rs'):
+            with self.subTest(script=script):
+                path = 'crate/' + script
+                manifest = 'crate/Cargo.toml'
+                native = 'crate/src/bridge.c'
+                decoy = 'crate/scripts/src/bridge.c'
+                files = {manifest: f'[package]\nname="demo"\nversion="0.1.0"\nbuild="{script}"\n',
+                         path: 'fn main() { cc::Build::new().file("src/bridge.c").compile("bridge"); }',
+                         native: 'int compiled;', decoy: 'int unused;'}
+                nodes, issues = self.graph(files, path, 'main')
+                self.assertFalse(issues)
+                paths = {node.path for node in nodes}
+                self.assertIn(native, paths)
+                self.assertIn(manifest, paths)
+                self.assertNotIn(decoy, paths)
+                del files[native]
+                _, issues = self.graph(files, path, 'main')
+                self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
+
+    def test_cc_builder_requires_one_owning_package(self):
+        path = 'crate/build.rs'
+        files = {path: 'fn main() { cc::Build::default().file("x.c").compile("x"); }', 'crate/x.c': 'int x;'}
+        for manifests in ({}, {'crate/Cargo.toml': CRATE_MANIFEST['crate/Cargo.toml'] + 'build=false\n'},
+                          {**CRATE_MANIFEST, 'peer/Cargo.toml': '[package]\nname="peer"\nbuild="../crate/build.rs"\n'}):
+            with self.subTest(manifests=manifests):
+                _, issues = self.graph({**files, **manifests}, path, 'main')
+                self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
 
     def test_cc_builder_rejects_partial_or_unresolved_input_lists(self):
         path = 'crate/build.rs'
@@ -47,7 +79,7 @@ class PlatformEvidenceTests(unittest.TestCase):
                            'cc::Build::new().file("a.c").flag("-include").compile("a")',
                            'let mut build = cc::Build::new(); build.file("a.c"); build.compile("a")'):
             with self.subTest(expression=expression):
-                _, issues = self.graph({path:'fn main() {'+expression+';}', 'crate/a.c':'int a;'}, path, 'main')
+                _, issues = self.graph({**CRATE_MANIFEST, path:'fn main() {'+expression+';}', 'crate/a.c':'int a;'}, path, 'main')
                 self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
 
     def test_deferred_registry_import_retains_the_manifest_and_exact_lock_record(self):

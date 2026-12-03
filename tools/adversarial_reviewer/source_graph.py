@@ -270,7 +270,6 @@ class Graph:
                         self.lock_entries[side, path, kind.removeprefix('package:')] = identity
             return nodes
         root = parser(language).parse(data).root_node
-        rust_build_script = language == 'rust' and PurePosixPath(path).name == 'build.rs'
         reflective_names = {'eval', 'exec', '__import__', 'getattr', 'importlib', 'builtins'}
         for imported in walk(root):
             module = imported.child_by_field_name('module_name')
@@ -373,9 +372,9 @@ class Graph:
             expansions, literal_files, imported_modules = [], set(), set()
             registry_imports = set()
             for call in members:
-                if rust_build_script and call.type == 'call_expression':
+                if language == 'rust' and call.type == 'call_expression':
                     try:
-                        literal_files.update(cc_sources(self.sources[side], path, call))
+                        literal_files.update(cc_sources(self.rust_sources[side], path, call))
                     except ValueError:
                         unresolved_calls.append(call)
                 if call.type == 'macro_invocation':
