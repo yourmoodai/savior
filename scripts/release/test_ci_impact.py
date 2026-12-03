@@ -11,6 +11,19 @@ import ci_impact
 
 
 class ImpactTests(unittest.TestCase):
+    def test_main_carries_changes_since_the_last_success_across_cancelled_pushes(self):
+        earlier, cancelled, current = (letter * 40 for letter in 'abc')
+        env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main',
+               'GITHUB_WORKFLOW': 'release qualification', 'BASE_SHA': cancelled, 'HEAD_SHA': current,
+               'VALIDATION_TEST': ''}
+        with patch.dict(os.environ, env), patch.object(subprocess, 'check_output', side_effect=[
+                earlier + '\n', b'crates/core/src/lib.rs\0site/zola.toml\0']) as run:
+            self.assertEqual(ci_impact.change_scope(ci_impact.build_paths()), 'full')
+            self.assertIn('success', run.call_args_list[0].args[0])
+            self.assertEqual(run.call_args_list[1].args[0][-3:], [earlier, current, '--'])
+        with patch.dict(os.environ, env), patch.object(subprocess, 'check_output', return_value=''):
+            self.assertIsNone(ci_impact.build_paths())
+
     def test_security_is_required_even_for_website_only_verification(self):
         needs = {
             'context': {'result': 'success', 'outputs': {'native_required': 'false'}},

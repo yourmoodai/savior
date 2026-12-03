@@ -7,7 +7,15 @@ import subprocess
 import sys
 
 
+def pull_request_run(event_name, event):
+    return event_name in ('pull_request', 'pull_request_target') or (
+        event_name == 'workflow_dispatch' and bool((event.get('inputs') or {}).get('pr_number')))
+
+
 def main():
+    event_name = os.environ['GITHUB_EVENT_NAME']
+    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+    latest = pull_request_run(event_name, event)
     if sys.argv[1:] == ['plan']:
         candidate_run = os.environ['GITHUB_RUN_ID']
         assessment_run = ''
@@ -25,13 +33,16 @@ def main():
             # A manual qualification may test a pull request under the default workflow.
             if matching[0]['event'] == 'push':
                 assessment_run = candidate_run
-        subprocess.run(['node', 'scripts/release/compatibility-inventory.mjs', 'discover',
+        subprocess.run(['node', 'scripts/release/compatibility-inventory.mjs', 'latest' if latest else 'discover',
                         '.cache/compatibility/inventory.json'], check=True)
         matrix = subprocess.check_output(['node', 'scripts/release/compatibility-inventory.mjs', 'matrix',
                                           '.cache/compatibility/inventory.json'], text=True).strip()
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write(f'matrix={matrix}\ncandidate_run={candidate_run}\nassessment_run={assessment_run}\n')
     elif sys.argv[1:] == ['report']:
+        inventory = json.loads(Path('.cache/compatibility/inventory.json').read_text())
+        if (inventory.get('selection') == 'latest') != latest:
+            raise SystemExit('compatibility inventory does not match workflow scope')
         candidates = list(Path('.cache/release').glob('savior-*.zip'))
         if len(candidates) != 1:
             raise SystemExit('exactly one candidate archive required')
