@@ -2,16 +2,39 @@ name: publish site
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'scripts/site.py', 'scripts/test-site.mjs', 'package*.json', 'docs/assets/savior.svg', 'docs/assets/social-preview.png', '.github/workflows/site.yml']
   workflow_dispatch:
+    inputs:
+      main_build:
+        description: Build main after an automated merge
+        type: boolean
 permissions:
   contents: read
 concurrency:
   group: publish-site
   cancel-in-progress: true
 jobs:
-  build:
+  changes:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN_BUILD: ${{ inputs.main_build }}
+        run: python3 scripts/release/ci_impact.py site-publish
+  build:
+    needs: changes
+    if: needs.changes.outputs.publish == 'true'
     uses: ./.github/workflows/site.yml
     with:
       test_sha: ${{ github.sha }}

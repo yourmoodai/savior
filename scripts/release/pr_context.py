@@ -9,7 +9,7 @@ import uuid
 
 
 def resolve_context(event, repository, sha, lookup):
-    inputs = event.get("inputs", {})
+    inputs = event.get("inputs") or {}
     number = inputs.get("pr_number", "")
     if not number:
         pr = event.get("pull_request", {})
