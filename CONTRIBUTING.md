@@ -1,8 +1,9 @@
 # Contributing to savior
 
 Bug reports, design proposals, documentation corrections, tests, and code are
-welcome. Start with an issue so contributors and maintainers agree on the
-problem before implementing a change.
+welcome. Submit small documentation corrections and narrow bug fixes directly.
+Start features and architectural changes with an issue so contributors and
+maintainers agree on the problem and acceptance criteria before implementation.
 
 ## Issue acceptance
 
@@ -14,9 +15,10 @@ Community implementation starts when the maintainer applies `status: accepted`
 or explicitly says the issue is ready for implementation. Acknowledgment,
 questions, and ongoing design discussion are not acceptance. Issues labeled
 `good first issue` or `help wanted` are accepted unless a maintainer says
-otherwise. This also applies to small documentation changes.
+otherwise. Accepted contribution issues should name observable acceptance
+criteria, affected boundaries, and what is outside the change.
 
-Changes authored by [@awill1988](https://github.com/awill1988) are exempt from
+Changes authored by a human with Maintain or Admin permission are exempt from
 issue acceptance because the maintainer supplies the prioritization directly.
 The same technical and verification standards apply. An early community PR
 may be closed and redirected to an issue; it can be reopened after acceptance.
@@ -51,18 +53,31 @@ Architecture Decision Records (ADRs) explain why a boundary exists and when the
 system must refuse to act. The [decision index](docs/adr/README.md) lists every
 record's owner, status, and relationships. Start with ADR 1 for prompt processing,
 ADR 4 for inspection, and ADRs 2 and 5 for distribution. ADR 6 concerns the separate
-development reviewer. ADR 16 proposes the practical replacement policy; it has
-not changed the runtime default.
+development reviewer. ADR 16 owns practical replacement behavior; ADR 17 owns
+contribution review and authorization of costly checks.
 
 ADRs describe enduring boundaries, not implementation logs. Keep their language
 visual and audience-first; put commands, thresholds, and mechanical procedure
 in the relevant benchmark, release, or tool guide.
 
-`.github/CODEOWNERS` explicitly assigns `docs/adr/**` to the maintainer. A
-repository administrator must enable GitHub's **Require review from Code
-Owners** branch-protection rule for protected branches; the file requests a
-review but cannot enforce it by itself. ADR changes should not be merged through
-an ordinary-contributor bypass.
+`.github/CODEOWNERS` assigns ownership, including `docs/adr/**`. The trusted
+readiness gate requires applicable maintainer ownership approval for outside
+contributors. Maintainer-authored PRs require bot approval without another human
+review. A global codeowner requirement would block that path.
+
+## Lightweight checks
+
+Documentation and CI-policy contributors can start with Node.js and Python,
+without native compilation, model weights, cloud credentials, or local reviewer
+setup:
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run test:contributor
+```
+
+Runtime changes still require the full development checks below. The lightweight
+suite verifies repository controls; it does not qualify runtime behavior.
 
 ## Development
 
@@ -86,7 +101,7 @@ Model changes additionally require `npm run eval:local` and reference parity.
 [benchmarking](docs/benchmarking.md) owns the detailed quality and performance
 procedure. Shared CI hardware does not qualify latency. An installed-host test
 is separate from adapter unit tests; state explicitly when it cannot run.
-The client catalog currently matches Claude Code 2.1.322 only. Changing a version
+The client catalog enumerates exact supported Claude versions. Changing a version
 or API entry requires renewed qualification; follow
 [client compatibility](docs/releases.md#client-compatibility). The check uses the
 configured client in the current directory and does not change its profile.
@@ -148,6 +163,22 @@ affected modules and adapters, verification, limitations, and manual steps.
 Use a conventional lowercase PR title. Keep review updates in new commits;
 do not rewrite shared history. Green CI is required but does not replace
 maintainer review or the model-promotion gates.
+
+Inexpensive PR checks run first. For outside authors, a current-head maintainer
+approval unlocks costly CI and required bot review. Both approvals and passing
+checks are required to merge. Human Maintain/Admin authors authorize that phase
+automatically and need bot approval plus passing checks. Write permission alone
+does not qualify. New commits require fresh approval and qualification.
+
+GitHub may separately require approval to run a first-time fork workflow. That
+platform control does not count as code review. A maintainer can retry a blocked
+revision through `pr controller` with its PR number; contributors do not need a
+command, cloud account, or installed local review agent. Missing bot evidence
+stays blocked even when the workflow itself finishes successfully.
+
+Report security vulnerabilities through
+[private vulnerability reporting](https://github.com/yourmoodai/savior/security/advisories/new).
+Use synthetic reproductions in public issues and omit private prompts and traces.
 
 ## Licensing
 

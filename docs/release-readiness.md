@@ -1,0 +1,102 @@
+# First release readiness
+
+Savior's first release targets the Claude composer plugin with omission as its
+default. Qualification covers macOS ARM64, Windows x64, and Linux x64/ARM64.
+Network interception and model-assisted rewriting remain deferred. This guide
+separates repository controls from evidence about the installed product.
+
+## Current evidence
+
+The December 3, 2026 audit inspected remote `main` at
+`7c2d6173e5a04d632e76f56fee92ac72a396d8a5`. Its 100-run sample covered
+04:11–18:43 UTC, approximately 14.5 hours; it is not a long-term reliability
+baseline. All 25 automatic PR-validation runs in that sample failed at startup.
+Main had one required approval and no required status checks.
+
+A completed documentation PR took 43m10s through qualification. Its Windows
+build took 37m02s and Linux ARM64 took 20m34s. Rust, detector, and Node archive
+caches restored successfully. These observations justify impact selection and
+stage measurements; they do not establish that cache misses caused the delay
+or predict a percentage improvement.
+
+Omission changes source behavior without qualifying the proposed 100 ms
+submission budget. Existing measured detector maxima already exceed it.
+No official release or final signed public-download qualification was present
+in the audited release inventory. Missing GitHub credentials do not prove that
+publisher accounts or certificates do not exist elsewhere.
+
+## Repository controls
+
+[ADR 17](adr/0017-authorize-costly-pr-validation.md) owns the conditional review
+policy. Deploy its workflows to `main`, then exercise maintainer-authored and
+outside-contributor PRs on GitHub. Include an actual fork, approval dismissal,
+changed heads/bases, permission changes, bot unavailability, and explicit retry.
+Mocks establish implementation behavior, not that GitHub's event, token, review,
+or required-status configuration works.
+
+Only after those cases pass, preview `configure_github.py --enforce-after-merge`
+and inspect its emitted changes before applying. Require `pr readiness` from
+the expected integration, native minimum one approval, stale-review dismissal,
+and read-only token defaults. Preserve immutable tags and separately protected
+publication and marketplace promotion. Never substitute a global two-review
+requirement for conditional authorization.
+
+## Product acceptance
+
+Qualify an exact candidate revision and retain the artifact IDs, final hashes,
+signer evidence, client catalog, test run/attempt, and observed outcomes together.
+Signing changes bytes; final signed artifacts require fresh checks. A development
+candidate cannot inherit production trust or a different revision's qualification.
+
+Required evidence includes fresh installation on every advertised target,
+automatic first activation, offline operation after setup, tamper rejection,
+missing-model refusal, protected-span abstention, cancellation and exact retry,
+upgrade, rollback, uninstall, and separate trace-consent behavior. Observe the
+actual supported host and receiver; handler mocks do not establish delivery or
+draft retention. Follow [release preparation](releases.md) for signing canaries,
+public-download checks, immutable publication, and separate promotion.
+
+The proposed submission deadline remains unresolved. Do not advertise a 100 ms
+budget or promote a candidate against it until complete-path measurements on
+supported hardware meet the adopted acceptance criteria. Changing the default
+does not resolve queueing, process startup, or detector latency.
+
+## Measurements and inventory
+
+Native job summaries report cache restoration, dependency installation,
+compilation, linting, tests, evaluation, browser checks, and packaging separately.
+Compare matched runner/toolchain inputs before and after changes. Track first
+feedback, approval wait, queueing, critical path, cancelled work, flakes, artifact
+retention, and model usage separately. Standard hosted runners are free for
+public repositories; runner seconds are not an observed invoice saving.
+
+Inspect configuration without requesting secret values or changing GitHub:
+
+```sh
+python3 scripts/release/readiness.py
+python3 -m unittest discover -s scripts/release -p test_readiness.py
+python3 -m pdb scripts/release/readiness.py
+python3 -X tracemalloc scripts/release/readiness.py
+```
+
+The report deliberately exits nonzero: configuration presence alone cannot
+declare release readiness. Missing or unreadable inventory remains visible.
+Signed and installed acceptance evidence requires the release workflows and
+native hosts, not an override flag on this inventory command.
+
+## Design references
+
+Michael T. Nygard, *Release It!*, second edition, chapters 5, 10, and 13,
+motivates bounded work, failure isolation, treating build services as production,
+and separating deployment preparation from activation. William E. Lewis,
+*Software Testing and Continuous Quality Improvement*, third edition, chapters
+14, 21, and 28, motivates explicit exit criteria and distinct verification,
+system validation, and acceptance evidence. The application to this pipeline
+is a design inference, not a claim that either book prescribes GitHub workflows.
+
+[uv's CI](https://github.com/astral-sh/uv/blob/9cb8001d817c5f2116f656739774cac1b0eb715f/.github/workflows/ci.yml)
+provides an example of selective work; [ripgrep's release workflow](https://github.com/BurntSushi/ripgrep/blob/3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f/.github/workflows/release.yml)
+separates release packaging from PR checks. Adopt those boundaries without
+copying their complete matrices or weakening Savior's immutable-release policy.
+GitHub documents [event trust boundaries](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+and [enforced cache access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
