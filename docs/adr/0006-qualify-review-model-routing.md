@@ -7,6 +7,8 @@ Date: 2026-11-11
 [ADR 8](0008-render-qualified-review-results.md) proposes superseding the prose
 reconciliation and synthesis dependency. [ADR 9](0009-reserve-review-calls.md)
 proposes superseding whole-plan projection admission. Other decisions stay in force.
+Their implementations are merged; their policy and qualification status is
+recorded separately in those follow-ups. The original rationale below is retained.
 
 Accepted for the development reviewer. Live activation remains gated by account
 access, repository cost limits, and qualification. This does not change offline
@@ -133,41 +135,31 @@ activation prerequisites, qualification evidence, and disabling procedure.
 
 ### Research boundary
 
-A standalone synthetic comparison may investigate whether deterministic
-reporting can preserve every verified finding, coverage gap and abstention while
-removing paid prose calls. It compares the current design, deterministic reporting
-over its three assessments, and a fresh general reviewer with finding verification.
-The three-role candidate shares assessment evidence with the current arm so that
-the reporting comparison does not confound new model responses with rendering.
+The historical $4 design trial compared the original reviewer with deterministic
+reporting over shared assessments and a fresh single-role reviewer. Its allowance
+is closed; unused funds and restarts do not authorize another trial. The
+[research report](../research/reviewer-designs.md) preserves the frozen protocol,
+persistent experiment identity, reservation rules, measurements, counterexamples,
+and proposed follow-ups. Historical reports remain unchanged.
 
-The explicitly authorized research allowance is $4 across all calls, retries and
-restarts, with one persistent experiment identity. This local exemption does not
-alter the $2 PR or $5 daily CI limits. Freeze prompts, executable fixture labels,
-runtime evidence, configuration and prices before inference. Missing or conflicting
+Research never changes the $2 PR or $5 daily CI limits. Missing or conflicting
 history, identity or routing mismatch, and an unaffordable next reservation stop
-the trial. Interrupted calls and missing usage retain their full reservations.
-
-Any lost finding, gap or abstention disqualifies deterministic reporting. A single
-reviewer's additional missed defect prevents recommending it; a small passing
-sample cannot establish equivalence. Research produces evidence and proposals,
-never automatic promotion, qualification-cache entries, a waiver or an approval.
-The [research report](../research/reviewer-designs.md) owns measured outcomes,
-offline reservation comparisons and the proposed quote and cache contracts.
+inference; interrupted calls and unknown usage retain reservations. Lost findings,
+gaps, or abstentions disqualify deterministic reporting. An additional missed
+defect prevents recommending a single reviewer; a small sample cannot establish
+equivalence. Research cannot promote models, populate qualification caches,
+waive assessment, or authorize approval.
 
 ### Proposed CPU routing research
 
-The [CPU routing experiment](../research/cpu-review-routing.md) compares offline
-packing candidates and advisory escalation rules, a logistic classifier, and a
-small local language model. It replays existing evidence and explicitly labeled
-simulations without new provider calls. It does not reopen the completed $4 trial.
+The [CPU routing experiment](../research/cpu-review-routing.md) owns its packing,
+classifier, and local-model protocols. It uses frozen evidence and labeled
+simulations without new provider calls and cannot reopen the closed trial.
+Pinned model/runtime identities and treating PR content as data remain required.
 
-The CI reviewer retains ownership of model selection and spending. Research
-routers cannot suppress mandatory escalation, waive coverage, change qualification
-or authorize approval. Missing context, invalid output, unavailable artifacts and
-runtime failures produce abstention or mandatory escalation. Model artifacts and
-runtime revisions are pinned; PR content remains data.
-
-The experiment may reveal cheaper packing and useful routing signals, but its
-simulated labels cannot establish savings or production review equivalence.
-Promotion requires a separately approved paired-model evaluation and an explicit
-production decision; it never follows automatically from a benchmark score.
+The CI reviewer retains model selection and spending authority. Research cannot
+suppress escalation, waive coverage, change qualification, or authorize approval.
+Missing context, invalid output, unavailable artifacts, and runtime failures
+require abstention or escalation. Simulated results cannot establish savings or
+production equivalence; promotion needs an approved paired-model evaluation and
+a separate production decision.

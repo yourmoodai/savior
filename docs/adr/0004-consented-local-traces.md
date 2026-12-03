@@ -10,6 +10,11 @@ Supersedes only [ADR 1's](0001-local-span-replacement.md) blanket prohibition on
 persistence. Offline inference, deterministic replacement, and no-original-fallback
 rules remain.
 
+[ADR 16](0016-prefer-omission-within-submission-deadline.md) proposes relaxing
+deterministic replacement only for an explicitly selected, qualified local rewrite
+model. It does not change this record's consent or inspection boundaries and is
+not active policy.
+
 ## Context
 
 A trace is a local record of a replacement attempt. It can retain the original

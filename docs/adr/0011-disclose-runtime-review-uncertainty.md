@@ -4,7 +4,9 @@ Date: 2026-11-13
 
 ## Status
 
-Proposed. Supersedes ADR 10 only where ordinary runtime dispatch alone prevents
+Proposed; implementation merged in [PR 22](https://github.com/yourmoodai/savior/pull/22).
+That merge does not establish formal policy acceptance or model qualification.
+Proposes superseding ADR 10 only where ordinary runtime dispatch alone prevents
 source review. Immutable evidence, capacity limits and spending gates remain.
 
 ## Context
