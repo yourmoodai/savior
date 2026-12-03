@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 
 
@@ -33,6 +34,8 @@ def record(mode, stage, command, output):
         return 0
     code = 127
     try:
+        if sys.platform == 'win32' and command[0] == 'npm':
+            command = ['npm.cmd', *command[1:]]
         code = subprocess.run(command, check=False).returncode
         if code < 0:
             code = 128 - code

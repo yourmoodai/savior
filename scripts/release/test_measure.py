@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from measure import record
 
@@ -17,6 +18,13 @@ class StageTimingTests(unittest.TestCase):
             self.assertEqual(row['exit_code'], 7)
             self.assertGreaterEqual(row['seconds'], 0)
             self.assertNotIn('canary', output.read_text())
+
+    def test_windows_npm_uses_the_command_shim(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch('sys.platform', 'win32'), patch('measure.subprocess.run') as run:
+                run.return_value.returncode = 0
+                record('run', 'npm_ci', ['npm', 'ci'], Path(directory) / 'times.jsonl')
+                run.assert_called_once_with(['npm.cmd', 'ci'], check=False)
 
     def test_action_boundaries_measure_without_executing_a_command(self):
         with tempfile.TemporaryDirectory() as directory:

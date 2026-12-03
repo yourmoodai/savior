@@ -18,6 +18,10 @@ test('direct dispatch cannot spend against an unrelated revision or write-only a
     await authorize({github,context});
     delete process.env.VALIDATION_PR;
     await assert.rejects(authorize({github,context}),/requires a pull request/);
+    process.env.VALIDATION_TEST='main-sha';
+    await authorize({github,context:{...context,sha:'main-sha',eventName:'push'}});
+    await assert.rejects(authorize({github,context:{...context,sha:'other',eventName:'push'}}),/requires a pull request/);
+    await assert.rejects(authorize({github,context:{...context,sha:'main-sha'}}),/requires a maintainer/);
     delete process.env.VALIDATION_TEST;
     await assert.rejects(authorize({github,context}),/requires a maintainer/);
     await authorize({github,context:{...context,eventName:'push'}});

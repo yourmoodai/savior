@@ -10,7 +10,8 @@ module.exports = async function authorize({github, context}) {
       throw Error('test revision does not match the authorized pull request');
     return;
   }
-  if (process.env.VALIDATION_TEST) throw Error('an explicit test revision requires a pull request');
+  if (process.env.VALIDATION_TEST && process.env.VALIDATION_TEST !== context.sha)
+    throw Error('an explicit test revision requires a pull request');
   if (context.eventName === 'push') return;
   const {data:user} = await github.rest.users.getByUsername({username:context.actor});
   if (!await maintainer({github,context},user)) throw Error('manual main validation requires a maintainer');
