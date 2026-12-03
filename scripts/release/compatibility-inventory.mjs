@@ -10,8 +10,8 @@ export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const day = 86400000;
 const source = 'https://api.github.com/repos/anthropics/claude-code/releases';
 
-export function window_releases(releases, as_of) {
-  const end = Date.parse(as_of), start = end - 90 * day;
+export function window_releases(releases, as_of, start = Date.parse(as_of) - 90 * day) {
+  const end = Date.parse(as_of);
   if (!Number.isFinite(end)) throw Error('invalid_inventory_date');
   const seen = new Set();
   return releases.filter(release => !release.draft && !release.prerelease &&
@@ -33,15 +33,17 @@ function inventory_targets(inventory) {
 }
 
 export function validate_inventory(inventory) {
-  if (![1,2].includes(inventory.schema) || inventory.source !== source || inventory.window_days !== 90 ||
-      !Number.isFinite(Date.parse(inventory.as_of)) ||
-      Date.parse(inventory.window_start) !== Date.parse(inventory.as_of) - 90 * day ||
+  const latest = inventory.selection === 'latest';
+  const start = latest ? -Infinity : Date.parse(inventory.window_start);
+  if (![1,2].includes(inventory.schema) || inventory.source !== source || !Number.isFinite(Date.parse(inventory.as_of)) ||
+      (latest ? inventory.schema !== 2 || inventory.window_days !== null || inventory.window_start !== null || inventory.releases?.length !== 1
+        : inventory.selection !== undefined || inventory.window_days !== 90 || start !== Date.parse(inventory.as_of) - 90 * day) ||
       !Array.isArray(inventory.releases) || !inventory.releases.length) throw Error('invalid_inventory');
   const seen = new Set();
   for (const release of inventory.releases) {
     if (!stable_version.test(release.version) || seen.has(release.version) || !Number.isSafeInteger(release.release_id) ||
         release.release_url !== `https://github.com/anthropics/claude-code/releases/tag/v${release.version}` ||
-        !(Date.parse(release.published_at) >= Date.parse(inventory.window_start) && Date.parse(release.published_at) <= Date.parse(inventory.as_of)) ||
+        !(Date.parse(release.published_at) >= start && Date.parse(release.published_at) <= Date.parse(inventory.as_of)) ||
         Object.keys(release.artifacts ?? {}).sort().join() !== Object.keys(inventory_targets(inventory)).sort().join()) throw Error('invalid_release_identity');
     seen.add(release.version);
     for (const [target, artifact] of Object.entries(release.artifacts)) {
@@ -62,14 +64,29 @@ async function json(url, headers = {}) {
   return response.json();
 }
 
+function github_headers() {
+  return {'User-Agent':'savior-compatibility', 'Accept':'application/vnd.github+json',
+    ...(process.env.GH_TOKEN ? {Authorization:`Bearer ${process.env.GH_TOKEN}`} : {})};
+}
+
+function artifact(pkg) {
+  return pkg ? {name:pkg.name, version:pkg.version, url:pkg.dist?.tarball, integrity:pkg.dist?.integrity} : null;
+}
+
+export async function discover_latest(as_of = new Date().toISOString()) {
+  const latest = await json(`${source}/latest`, github_headers());
+  const [release] = window_releases([latest], as_of, -Infinity);
+  if (!release) throw Error('latest_stable_release_missing');
+  release.artifacts = Object.fromEntries(await Promise.all(Object.keys(targets).map(async target =>
+    [target, artifact(await json(`https://registry.npmjs.org/@anthropic-ai%2fclaude-code-${target}/${release.version}`))])));
+  return validate_inventory({schema:2, source, as_of, selection:'latest', window_days:null, window_start:null, releases:[release]});
+}
+
 export async function discover(as_of = new Date().toISOString()) {
   const releases = [];
   // Read every page: GitHub's ordering is not a publication-date guarantee.
   for (let page = 1; ; page++) {
-    const batch = await json(`${source}?per_page=100&page=${page}`, {
-      'User-Agent':'savior-compatibility', 'Accept':'application/vnd.github+json',
-      ...(process.env.GH_TOKEN ? {Authorization:`Bearer ${process.env.GH_TOKEN}`} : {}),
-    });
+    const batch = await json(`${source}?per_page=100&page=${page}`, github_headers());
     if (!Array.isArray(batch)) throw Error('invalid_release_response');
     releases.push(...batch);
     if (batch.length < 100) break;
@@ -79,7 +96,7 @@ export async function discover(as_of = new Date().toISOString()) {
     [target, await json(`https://registry.npmjs.org/@anthropic-ai%2fclaude-code-${target}`, {'Accept':'application/vnd.npm.install-v1+json'})])));
   for (const release of selected) release.artifacts = Object.fromEntries(Object.keys(targets).map(target => {
     const pkg = packages[target]?.versions?.[release.version];
-    return [target, pkg ? {name:pkg.name, version:pkg.version, url:pkg.dist?.tarball, integrity:pkg.dist?.integrity} : null];
+    return [target, artifact(pkg)];
   }));
   return validate_inventory({schema:2, source, as_of, window_days:90,
     window_start:new Date(Date.parse(as_of) - 90 * day).toISOString(), releases:selected});
@@ -117,12 +134,12 @@ export function job_matrix(inventory, adapters = catalog.adapters) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [command, file, as_of] = process.argv.slice(2);
-  if (command === 'discover' && file) {
-    const inventory = await discover(as_of);
+  if (['discover','latest'].includes(command) && file) {
+    const inventory = await (command === 'latest' ? discover_latest(as_of) : discover(as_of));
     await mkdir(dirname(resolve(file)), {recursive:true});
     await writeFile(file, JSON.stringify(inventory,null,2)+'\n', {flag:'wx'});
     console.log(JSON.stringify({releases:inventory.releases.length, combinations:inventory.releases.length * Object.keys(targets).length, as_of:inventory.as_of}));
   } else if (command === 'matrix' && file) {
     console.log(JSON.stringify(job_matrix(JSON.parse(await readFile(file)))));
-  } else throw Error('usage: compatibility-inventory.mjs discover|matrix file [as_of]');
+  } else throw Error('usage: compatibility-inventory.mjs discover|latest|matrix file [as_of]');
 }

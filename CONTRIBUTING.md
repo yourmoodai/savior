@@ -48,24 +48,17 @@ and releases in the accepted issue.
 ## Architecture records
 
 Architecture Decision Records (ADRs) explain why a boundary exists and when the
-system must refuse to act. Start with ADR 1 for prompt processing, ADR 4 for
-inspection, and ADRs 2 and 5 for distribution. ADR 6 concerns development review,
-which is separate from the offline application. ADR 3 owns the development
-network gateway boundary; the [network guide](docs/network.md#implementation-status)
-owns its current implementation status and native qualification gaps.
+system must refuse to act. The [decision index](docs/adr/README.md) lists every
+record's owner, status, and relationships. Start with ADR 1 for prompt processing,
+ADR 4 for inspection, and ADRs 2 and 5 for distribution. ADR 6 concerns the separate
+development reviewer. ADR 16 proposes the practical replacement policy; it has
+not changed the runtime default.
+ADR 3 records the explicit proxy rehearsal. The [network guide](docs/network.md#implementation-status)
+tracks native routing and qualification.
 
 ADRs describe enduring boundaries, not implementation logs. Keep their language
 visual and audience-first; put commands, thresholds, and mechanical procedure
 in the relevant benchmark, release, or tool guide.
-
-| Record | Status | Owns |
-| --- | --- | --- |
-| [ADR 1](docs/adr/0001-local-span-replacement.md) | Accepted | Local transformation and adapter boundaries |
-| [ADR 2](docs/adr/0002-release-and-quality-evidence.md) | Accepted | Release integrity and evidence gates |
-| [ADR 3](docs/adr/0003-future-egress-enforcement.md) | Accepted for implementation; development gateway only | Network adapters and limits on egress claims |
-| [ADR 4](docs/adr/0004-consented-local-traces.md) | Accepted | Inspection, ephemeral viewing, and consented retention |
-| [ADR 5](docs/adr/0005-sign-binaries-before-release.md) | Accepted for implementation | Platform signing, offline macOS launch, and approved promotion |
-| [ADR 6](docs/adr/0006-qualify-review-model-routing.md) | Accepted; live activation gated | Development-review routing, qualification, and spending limits |
 
 `.github/CODEOWNERS` explicitly assigns `docs/adr/**` to the maintainer. A
 repository administrator must enable GitHub's **Require review from Code

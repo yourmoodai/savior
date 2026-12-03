@@ -2,7 +2,7 @@ name: pr validation
 run-name: 'pr validation #${{ github.event.pull_request.number || inputs.pr_number }}${{ inputs.local_check_id && format('' local {0}'', inputs.local_check_id) || '''' }}'
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited, closed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   start:
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    if: github.event.action != 'closed' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

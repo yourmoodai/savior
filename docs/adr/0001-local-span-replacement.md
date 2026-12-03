@@ -10,6 +10,10 @@ record's blanket persistence prohibition, permitting consented local inspection.
 [ADR 2](0002-release-and-quality-evidence.md) owns release evidence;
 [ADR 3](0003-future-egress-enforcement.md) owns the network gateway boundary.
 
+[ADR 16](0016-prefer-omission-within-submission-deadline.md) proposes the omission
+default, opt-in replacement modes, and submission deadline. Those requirements
+are not implemented or qualified by this record.
+
 ## Context
 
 A draft is unsent text in a host's prompt box. An adapter submits that text to
@@ -53,7 +57,8 @@ egress control likewise need separate evidence under ADR 3.
 
 ### Client API compatibility
 
-Qualify exact client versions and their draft lifecycle. Similar version numbers
+Bind each exact client version to one adapter contract and a pinned interface snapshot.
+Qualify its draft lifecycle. Similar version numbers
 and release discovery do not grant support. Unknown versions, ambiguous matches,
 and failed version probes refuse supported submissions before processing.
 Select compatible entry modules before parsing or registering them; share an

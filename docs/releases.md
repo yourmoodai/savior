@@ -311,6 +311,12 @@ their tests cannot qualify Savior or establish coverage of every outbound route.
 
 ### Rolling 90-day window
 
+PR validation freezes the upstream latest stable release and probes that one
+version on each native target. Both plugin probes must pass on every target.
+The report records a missing reviewed adapter as `unsupported_api`. Reproduce
+the PR inventory with `node scripts/release/compatibility-inventory.mjs latest FILE`.
+Post-merge, scheduled, and production qualification use the rolling window.
+
 The window contains every stable upstream release whose GitHub publication time
 falls between the UTC assessment time minus 90 days and that assessment time,
 inclusive. Drafts and prereleases are excluded. The frozen initial inventory,

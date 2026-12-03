@@ -1,0 +1,63 @@
+# Architecture decisions
+
+Architecture Decision Records (ADRs) explain the choices and constraints that
+implementers must preserve. A proposed record is a review artifact. Merging its
+document or implementation does not by itself prove acceptance, qualification,
+release, or activation.
+
+Start with ADR 1 for the prompt boundary, ADR 2 for evidence, and ADR 4 for
+inspection and consent. ADR 16 proposes the practical replacement policy. The
+development reviewer is a separate system governed by ADR 6 and its follow-ups;
+its remote model calls do not authorize remote prompt processing.
+
+## Record ownership
+
+| Record | Recorded status | Owns |
+| --- | --- | --- |
+| [1. Prompt boundary](0001-local-span-replacement.md) | Accepted | Rust transformation, protected text, adapters, refusal, and draft recovery. |
+| [2. Release evidence](0002-release-and-quality-evidence.md) | Accepted for qualification | Artifact identity, native-client evidence, default promotion, and claim limits. |
+| [3. Proxy adapter](0003-future-egress-enforcement.md) | Accepted for development | Explicit proxy rehearsal and evidence required for native routing and egress claims. |
+| [4. Consented traces](0004-consented-local-traces.md) | Accepted for implementation | Retention consent, trace authority, inspection, and deletion. |
+| [5. Platform signing](0005-sign-binaries-before-release.md) | Accepted for implementation | Publisher trust, final-byte identity, native acceptance, and promotion. |
+| [6. Review routing](0006-qualify-review-model-routing.md) | Accepted; activation gated | Development-review roles, model qualification, spending boundaries, and waivers. |
+| [7. Development prereleases](0007-development-prereleases.md) | Accepted | Isolated exception to ADR 5's platform-signing prerequisite. |
+| [8. Deterministic reports](0008-render-qualified-review-results.md) | Proposed; implementation merged | Reporting alternative to ADR 6's prose reconciliation dependency. |
+| [9. Per-call reservations](0009-reserve-review-calls.md) | Proposed; implementation merged | Spending-admission alternative to ADR 6's whole-plan projection. |
+| [10. Frozen review evidence](0010-freeze-review-evidence-before-inference.md) | Proposed; implementation merged | Immutable source evidence, coverage, capacity, and planning admission. |
+| [11. Runtime uncertainty](0011-disclose-runtime-review-uncertainty.md) | Proposed; implementation merged | Disclosure alternative to ADR 10's blanket dispatch abstention. |
+| [12. Approval before builds](0012-approve-before-building.md) | Accepted for implementation | Revision-bound source approval, downstream validation, and readiness. |
+| [13. Trace history](0013-require-consent-for-all-trace-history.md) | Accepted | Consent for retaining outcomes, including records without prompt text. |
+| [14. Native addon handoff](0014-bind-native-addons-to-reviewed-source.md) | Proposed | Source review, native qualification, packaging, and loader provenance. |
+| [15. Moodring pilot](0015-distribute-the-moodring-pilot.md) | Deferred | Pilot distribution, installed native rehearsal, and independent tester evidence. |
+| [16. Practical replacement](0016-prefer-omission-within-submission-deadline.md) | Proposed | Omission default, opt-in local rewriting/custom phrases, and a 100 ms submission budget. |
+
+Numbers are stable identifiers; gaps are not permission to renumber records.
+
+## Relationships and lifecycle
+
+- ADR 4 supersedes only ADR 1's original blanket persistence prohibition.
+  ADR 13 requires consent for retaining text-free outcome history as well.
+  ADR 7 changes only the development-prerelease signing prerequisite in ADR 5.
+- ADRs 8 and 9 propose separate changes to ADR 6. ADR 11 proposes a narrow change
+  to ADR 10. Keep these decisions independently reviewable; they have different
+  evidence and acceptance conditions.
+- ADR 16 proposes replacement and latency requirements alongside ADR 1. It would
+  relax ADR 4's retained deterministic-replacement rule only for opt-in model
+  edits, preserving consent and protection. It does not promote a catalog model.
+- Implementation-merge references in a Proposed record establish where code
+  landed. They do not upgrade that record's status or prove live qualification.
+  Historical reasoning remains available even when a later record changes policy.
+
+## Procedures and evidence
+
+Keep enduring boundaries in ADRs. Commands, version matrices, schemas, and
+measured results belong to the guides that maintain them:
+
+- [Release preparation](../releases.md) owns native matrices, signing operations,
+  compatibility assessment, and recovery; [development prereleases](../development-releases.md)
+  owns that distribution procedure.
+- [Inspection](../inspection.md) owns viewing and retention commands.
+- [Benchmarking](../benchmarking.md) owns measurement procedures;
+  [evaluation](../evaluation.md) owns observed results and their limitations.
+- The [reviewer guide](https://github.com/yourmoodai/savior/blob/main/tools/adversarial_reviewer/README.md) owns reviewer
+  operation; [research reports](../research/README.md) retain experiment evidence.
