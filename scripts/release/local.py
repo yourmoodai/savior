@@ -184,6 +184,15 @@ class Release:
         else:
             self.verified_windows_signers(self.parts/'win32-x64')
             binding['windows_record_sha256'] = os.environ['WINDOWS_RECORD_SHA256']
+        if 'NATIVE_EVIDENCE_SHA256' in os.environ:
+            from native_evidence import release_records
+            build = packaging.addon_build_inputs(self.parts, self.version, binding['revision'])
+            if self.windows_record is not None:
+                from windows_handoff import verify
+                handoff = verify(self.parts/'win32-x64', self.windows_record, binding['windows_record_sha256'], 'release')
+                build['inputs']['win32-x64'] = handoff['unsigned_addon']
+            release_records(ROOT/'.cache/native-evidence', build, os.environ)
+            binding['native_evidence_sha256'] = json.loads(os.environ['NATIVE_EVIDENCE_SHA256'])
         require(isinstance(self.config.get('notary_timeout_seconds', 1800), int)
                 and 1 <= self.config.get('notary_timeout_seconds', 1800) <= 86400, 'invalid_notary_timeout')
         if self.state:
@@ -416,7 +425,7 @@ class Release:
             signer_args.extend(['--windows-verification-record', self.windows_record])
         run([os.sys.executable, ROOT/'scripts/release/package.py', 'assemble', self.work_parts,
              self.candidate/'plugin', '--node', self.tools['node'], '--npm', self.tools['npm'],
-             '--require-signed', *signer_args], env=env, timeout=600)
+             '--require-signed', '--source-parts', self.parts, *signer_args], env=env, timeout=600)
 
     def validate(self):
         safe_path(self.candidate)

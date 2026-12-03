@@ -45,10 +45,16 @@ def verify(stage, record_path, expected_digest, kind):
     if hashlib.sha256(data).hexdigest() != expected_digest:
         raise ValueError('windows_verification_record_changed')
     record = json.loads(data)
-    if record['schema'] != 1 or record['kind'] != kind or record['context'] != context():
+    if record['schema'] not in (1, 2) or record['kind'] != kind or record['context'] != context():
         raise ValueError('windows_verification_context_changed')
     if record['files'] != inventory(stage, kind):
         raise ValueError('windows_stage_changed')
+    if kind == 'release' and record['schema'] == 2:
+        addon = record.get('unsigned_addon')
+        if (not isinstance(addon, dict) or set(addon) != {'sha256', 'bytes'}
+                or not isinstance(addon['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', addon['sha256'])
+                or type(addon['bytes']) is not int or addon['bytes'] <= 0):
+            raise ValueError('missing_unsigned_windows_addon')
     signatures = record['signatures']
     expected = {'fixture.exe'} if kind == 'fixture' else {*BINARIES, NODE}
     if signatures.keys() != expected or any(
