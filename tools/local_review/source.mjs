@@ -1,4 +1,5 @@
 import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 
 export function git(args) {
   const data = execFileSync('git',['--no-replace-objects','--literal-pathspecs',...args],{maxBuffer:8_000_000});
@@ -40,5 +41,11 @@ export function snapshot(pr) {
     read(path,'new');
   }
   if (/^-\t-\t/m.test(git([...diff,'--numstat',...range]))) throw Error('binary patch unavailable');
-  return {paths,read,patch:git([...diff,...range]),available:[...new Set([...trees.new.keys(),...trees.old.keys()])]};
+  let migration = null;
+  if (paths.includes('bridge/cli.mjs')) {
+    const script = fileURLToPath(new URL('../adversarial_reviewer/local_native_packet.py', import.meta.url));
+    migration = JSON.parse(execFileSync('python3',['-Es',script,pr.base.sha,pr.head.sha],
+      {env:{...process.env,GIT_NO_REPLACE_OBJECTS:'1'},timeout:60_000,maxBuffer:1_000_000})); // 1 MB of binding metadata
+  }
+  return {paths,read,patch:git([...diff,...range]),available:[...new Set([...trees.new.keys(),...trees.old.keys()])],migration};
 }

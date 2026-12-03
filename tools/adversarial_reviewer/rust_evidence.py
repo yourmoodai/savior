@@ -4,6 +4,103 @@ import posixpath
 import re
 import tomllib
 from dataclasses import replace
+from functools import cached_property
+
+
+def cc_source_path(snapshot, package_root, argument):
+    if argument.type != 'string_literal':
+        raise ValueError('unresolved native source')
+    name = argument.text[1:-1].decode()
+    if not re.fullmatch(r'[\w.-]+(?:/[\w.-]+)*', name) or any(part in ('.', '..') for part in name.split('/')):
+        raise ValueError('unresolved native source')
+    source = posixpath.join(package_root, name)
+    if source not in snapshot.files:
+        raise ValueError('missing native source')
+    return source
+
+
+def cc_input_closure(snapshot, sources):
+    """Follow literal quoted headers. Other compiler input mechanisms require separate evidence."""
+    pending, visited = set(sources), set()
+    while pending:
+        path = pending.pop()
+        visited.add(path)
+        if posixpath.splitext(path)[1] not in ('.c', '.m', '.h') or path not in snapshot.files:
+            raise ValueError('unresolved native compiler input')
+        source = snapshot.read(path)
+        # Token splicing, alternative directive tokens and compiler extensions need a preprocessor.
+        if (not source.isascii() or re.search(r'[^\t\r\n -~]|\\|\?\?|%:', source)
+                or re.search(r'\b(?:asm|_asm|_Pragma|__(?!bridge(?:_retained)?\b)\w*)\b', source)):
+            raise ValueError('unsupported native preprocessing')
+        for line in source.splitlines():
+            if '#' not in line and not re.search(r'\bimport\b', line):
+                continue
+            directive = line.strip()
+            if path.endswith('.m') and directive in ('#import <CoreML/CoreML.h>', '#import <Foundation/Foundation.h>'):
+                continue  # These two framework headers come from the Apple SDK used for native qualification.
+            if re.fullmatch(r'#\s*(?:pragma\s+once|endif|(?:ifdef|ifndef)\s+\w+|define\s+[A-Za-z_]\w*(?:\s+\d+)?)', directive):
+                continue
+            header = re.fullmatch(r'#\s*include\s*"([\w.-]+(?:/[\w.-]+)*)"', directive)
+            if not header or any(part in ('.', '..') for part in header[1].split('/')):
+                raise ValueError('unresolved native header')
+            dependency = posixpath.join(posixpath.dirname(path), header[1])
+            if dependency not in visited:
+                pending.add(dependency)
+    return visited
+
+
+def cc_sources(rust, path, call):
+    """Account for the whole cc builder expression before accepting its source files."""
+    constructor = call.child_by_field_name('function')
+    if constructor is None or constructor.type != 'scoped_identifier':
+        return ()
+    parts = []
+    while constructor is not None and constructor.type == 'scoped_identifier':
+        name = constructor.child_by_field_name('name')
+        if name is None:
+            return ()
+        parts.append(name.text)
+        constructor = constructor.child_by_field_name('path')
+    if constructor is not None:
+        parts.append(constructor.text)
+    if b'::'.join(reversed(parts)) not in (b'cc::Build::new', b'cc::Build::default'):
+        return ()
+    if call.child_by_field_name('arguments').named_children:
+        raise ValueError('unresolved native builder')
+    manifests = rust.build_script_manifests.get(path, ())
+    if len(manifests) != 1:
+        raise ValueError('unresolved native build package')
+    manifest, = manifests
+    package_root = posixpath.dirname(manifest)
+    sources = set()
+    while (field := call.parent) is not None and field.type == 'field_expression':
+        invocation = field.parent
+        if (field.child_by_field_name('value') != call or invocation is None or invocation.type != 'call_expression'
+                or invocation.child_by_field_name('function') != field):
+            break
+        method = field.child_by_field_name('field').text
+        arguments = invocation.child_by_field_name('arguments').named_children
+        if len(arguments) != 1:
+            break
+        argument, = arguments
+        if method == b'file':
+            sources.add(cc_source_path(rust.snapshot, package_root, argument))
+        elif method == b'files':
+            if argument.type == 'reference_expression':
+                argument = argument.child_by_field_name('value')
+            if argument.type != 'array_expression':
+                break
+            sources.update(cc_source_path(rust.snapshot, package_root, item) for item in argument.named_children)
+        elif method == b'flag':
+            # Other flags can read additional inputs, including forced headers and response files.
+            if not re.fullmatch(rb'"(?:-fobjc-arc|-mmacosx-version-min=\d+(?:\.\d+)*)"', argument.text):
+                break
+        elif method in (b'compile', b'try_compile') and argument.type == 'string_literal' and sources:
+            return cc_input_closure(rust.snapshot, sources) | {manifest}
+        else:
+            break
+        call = invocation
+    raise ValueError('unresolved native build inputs')
 
 
 def use_bindings(node):
@@ -51,6 +148,29 @@ class RustImports:
         self.trees, self.root_cache = {}, {}
         self.routes = {}
         self.alias_cache = {}
+
+    @cached_property
+    def build_script_manifests(self):
+        owners = {}
+        for manifest in self.snapshot.files:
+            if posixpath.basename(manifest) != 'Cargo.toml':
+                continue
+            try:
+                package = tomllib.loads(self.snapshot.read(manifest)).get('package')
+            except tomllib.TOMLDecodeError:
+                continue
+            if not isinstance(package, dict):
+                continue
+            script = package.get('build', True)
+            if script is False:
+                continue
+            if script is True:
+                script = 'build.rs'
+            if not isinstance(script, str):
+                continue
+            path = posixpath.normpath(posixpath.join(posixpath.dirname(manifest), script))
+            owners.setdefault(path, []).append(manifest)
+        return owners
 
     def tree(self, path):
         if path not in self.trees:
