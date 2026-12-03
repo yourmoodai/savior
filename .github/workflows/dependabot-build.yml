@@ -5,7 +5,7 @@ run-name: >-
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -14,10 +14,13 @@ on:
 permissions:
   contents: read
   pull-requests: read
+concurrency:
+  group: dependabot-build-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
 jobs:
   candidate:
     if: >-
-      (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' &&
+      (github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft) ||
       (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/dependabot/'))
     timeout-minutes: 5
@@ -74,8 +77,13 @@ jobs:
           node-version: '26.13.1'
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix tools/host --no-audit --no-fund
-      - run: echo "$GITHUB_WORKSPACE/tools/host/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: install the latest stable client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release/compatibility-inventory.mjs latest "$RUNNER_TEMP/client-inventory.json"
+          python3 scripts/release/compatibility-run.py "$RUNNER_TEMP/client-inventory.json" "$RUNNER_TEMP/savior-client" --install-latest
+          echo "$RUNNER_TEMP/savior-client" >> "$GITHUB_PATH"
       - uses: ./.github/actions/model-cache
       - run: npm run build
       - run: npm run verify

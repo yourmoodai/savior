@@ -4,17 +4,19 @@ Date: 2026-11-12
 
 ## Status
 
-Proposed for the development reviewer. Implemented in the reporting follow-up;
-activation requires review and merge. Supersedes only ADR 6's Elephant prose
-reconciliation and prose-synthesis approval dependency. ADR 7 is reserved by the
-separate development-prerelease proposal.
+Proposed for the development reviewer. The implementation merged in
+[PR 17](https://github.com/yourmoodai/savior/pull/17); that is not evidence of live
+qualification or formal policy acceptance. Proposes superseding only ADR 6's
+Elephant prose reconciliation and prose-synthesis approval dependency. ADR 7
+independently owns development prereleases.
 
 ## Context
 
 Three independent reviewers and a fresh finding verifier produce structured
 assessment results. Model-generated reconciliation cannot discard a verified
 finding, so it adds prose rather than additional decision authority. Nevertheless,
-failed prose synthesis currently prevents a complete clean review from approving.
+failed prose synthesis could prevent a complete clean review from approving in
+the earlier pipeline.
 
 The bounded design experiment found that deterministic reporting removed about
 19% of measured baseline cost while preserving the same assessments. That result

@@ -41,6 +41,26 @@ def changed_paths(base, head, event):
     return [path for path in output.decode('utf-8').split('\0') if path]
 
 
+def build_paths():
+    event = os.environ['GITHUB_EVENT_NAME']
+    base = os.environ.get('BASE_SHA', '')
+    if os.environ.get('GITHUB_REF') == 'refs/heads/main' and (event == 'push' or (
+            event == 'workflow_dispatch' and os.environ.get('MAIN_BUILD') == 'true' and not os.environ.get('VALIDATION_TEST'))):
+        event = 'push'
+        # The preceding push may have been cancelled before it built these inputs.
+        try:
+            workflow = os.environ['GITHUB_WORKFLOW']
+            # Every successful Pages run on main carries the published site forward.
+            # A manual qualification on main can instead be testing an open PR.
+            events = [] if workflow == 'publish site' else ['--event', 'push']
+            base = subprocess.check_output(['gh', 'run', 'list', '--workflow', workflow,
+                '--branch', 'main', *events, '--status', 'success', '--limit', '1',
+                '--json', 'headSha', '--jq', '.[0].headSha // empty'], text=True, timeout=30).strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return changed_paths(base, os.environ.get('HEAD_SHA') or os.environ.get('GITHUB_SHA', ''), event)
+
+
 def check_gate(needs, context_job, always_required, conditional):
     expected = {context_job, *always_required, *conditional}
     if set(needs) != expected or needs[context_job]['result'] != 'success':
@@ -58,6 +78,14 @@ def check_gate(needs, context_job, always_required, conditional):
 
 
 def main():
+    if sys.argv[1:] == ['site-publish']:
+        paths = build_paths()
+        files = SITE_FILES | {'docs/assets/savior.svg', '.github/workflows/site-publish.yml',
+                              'package.json', 'package-lock.json'}
+        publish = paths is None or any(path.startswith('site/') or path in files for path in paths)
+        with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
+            output.write(f'publish={str(publish).lower()}\n')
+        return
     if len(sys.argv) == 2:
         needs = json.loads(os.environ['RESULTS'])
         if sys.argv[1] == 'verification':
@@ -67,8 +95,7 @@ def main():
         else:
             raise ValueError('unknown ci gate')
         return
-    paths = changed_paths(os.environ.get('BASE_SHA', ''), os.environ.get('HEAD_SHA', ''),
-                          os.environ['GITHUB_EVENT_NAME'])
+    paths = build_paths()
     scope = change_scope(paths)
     with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
         output.write(f'native_required={str(scope == "full").lower()}\n')

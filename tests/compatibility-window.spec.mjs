@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {window_releases, validate_inventory, job_matrix, targets} from '../scripts/release/compatibility-inventory.mjs';
+import {discover_latest, window_releases, validate_inventory, job_matrix, targets} from '../scripts/release/compatibility-inventory.mjs';
 import {aggregate, markdown} from '../scripts/release/compatibility-report.mjs';
 import {hostStream, requiredStages, hostCases} from '../scripts/bench/host.mjs';
 
@@ -37,6 +37,45 @@ test('inventory rejects mutable artifacts, duplicate clients, invalid bounds and
   }
   valid.releases[0].artifacts['linux-x64'] = null;
   assert.doesNotThrow(()=>validate_inventory(valid));
+});
+
+test('latest discovery resolves exactly one stable release and its four exact native packages', async t => {
+  const upstream = release('2.1.999', '2025-12-01T00:00:00Z');
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url);
+    if (url === inventory().source + '/latest') return Response.json(upstream);
+    const target = Object.keys(targets).find(target => url === `https://registry.npmjs.org/@anthropic-ai%2fclaude-code-${target}/2.1.999`);
+    assert.ok(target);
+    const {name, version, url:tarball, integrity} = artifact('2.1.999', target);
+    return Response.json({name, version, dist:{tarball, integrity}});
+  });
+  const value = await discover_latest(as_of);
+  assert.equal(requests.length, 5);
+  assert.deepEqual(job_matrix(value).include.map(job => [job.target, job.versions]),
+    Object.keys(targets).map(target => [target, '2.1.999']));
+  assert.equal(value.window_days, null);
+  const rows = assessments(value);
+  const report = () => aggregate(value, digest, rows, candidate, inputs, fixture_adapters);
+  assert.equal(report().status, 'passed');
+  assert.equal(report().supported.length, 0);
+  assert.match(markdown(report()), /Latest stable/);
+  const target = rows[0].target;
+  const native = rows[0].artifact;
+  rows[0].artifact = value.releases[0].artifacts[target] = null;
+  assert.deepEqual(report().errors, [{version:upstream.tag_name.slice(1), target, reason:'latest_native_package_absent'}]);
+  rows[0].artifact = value.releases[0].artifacts[target] = native;
+  rows[0].checks.handlers.status = 'failed';
+  assert.equal(report().status, 'failed');
+  rows[0].status = 'unavailable_artifact';
+  assert.equal(report().status, 'failed');
+  value.releases.push(value.releases[0]);
+  assert.throws(() => validate_inventory(value));
+  for (const field of ['draft','prerelease']) {
+    upstream[field] = true;
+    await assert.rejects(discover_latest(as_of), /latest_stable_release_missing/);
+    upstream[field] = false;
+  }
 });
 
 function cases(version, target) {

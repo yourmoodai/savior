@@ -4,6 +4,9 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      main_build:
+        description: Build main after an automated merge
+        type: boolean
       test_sha:
         description: Commit to test; manual dispatch authorizes testing only
         required: false
@@ -71,6 +74,8 @@ jobs:
       - name: determine build impact
         id: impact
         env:
+          GH_TOKEN: ${{ (github.event_name == 'push' || inputs.main_build) && github.token || '' }}
+          MAIN_BUILD: ${{ inputs.main_build }}
           BASE_SHA: ${{ steps.context.outputs.base }}
           HEAD_SHA: ${{ steps.context.outputs.head }}
         run: python3 scripts/release/ci_impact.py
@@ -97,7 +102,7 @@ jobs:
         ${{ fromJSON('{"macos-15":"darwin-arm64","ubuntu-24.04":"linux-x64",
         "ubuntu-24.04-arm":"linux-arm64","windows-2022":"win32-x64"}')[matrix.os] }}
       runner_label: ${{ matrix.os }}
-      run_training: ${{ github.event_name == 'workflow_dispatch' && inputs.test_sha == '' }}
+      run_training: ${{ github.event_name == 'workflow_dispatch' && inputs.test_sha == '' && !inputs.main_build }}
   package:
     timeout-minutes: 15
     needs: build
@@ -147,7 +152,7 @@ jobs:
     with:
       test_sha: ${{ inputs.test_sha || github.sha }}
   qualification:
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [gate, build, package, installed, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
