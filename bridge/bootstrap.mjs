@@ -14,7 +14,7 @@ const bundle = 'runtime/darwin-arm64/SaviorRuntime.app';
 const macos_runtime = bundle+'/Contents/Helpers';
 
 function valid_digest(entry) {
-  return entry && /^[a-f0-9]{64}$/.test(entry.sha256) &&
+  return entry && typeof entry.sha256 === 'string' && /^[a-f0-9]{64}$/.test(entry.sha256) &&
     Number.isSafeInteger(entry.bytes) && entry.bytes > 0 && entry.bytes <= 536_870_912; // 512 MiB
 }
 
@@ -25,6 +25,34 @@ export function release_targets(bytes) {
     fail('invalid_release_targets');
   }
   return recorded;
+}
+
+function verify_addon_build(manifest, target) {
+  const build = manifest.addon_build;
+  if (build === undefined) return;
+  const input = build?.inputs?.[target];
+  const names = Object.keys(manifest.targets);
+  const same_targets = entries => entries && Object.keys(entries).length === names.length &&
+    names.every(name => Object.hasOwn(entries, name));
+  if (typeof build?.revision !== 'string' || !/^[a-f0-9]{40}$/.test(build.revision) ||
+      !same_targets(build.inputs) || !valid_digest(input)) {
+    fail('invalid_addon_build_input');
+  }
+  const final = manifest.targets[target].find(file => file.name === 'savior.node');
+  if (target.startsWith('linux-') && (final.bytes !== input.bytes || final.sha256 !== input.sha256)) {
+    fail('unsigned_linux_addon_changed');
+  }
+  if (build.qualification === undefined) return;
+  const record = build.qualification?.[target];
+  if (!same_targets(build.qualification) || record?.schema !== 1 || record.target !== target ||
+      record.revision !== build.revision || record.head !== build.revision || record.base !== null ||
+      record.workflow_sha !== build.revision || record.repository !== 'yourmoodai/savior' ||
+      record.workflow_ref !== record.repository+'/.github/workflows/release.yml@refs/tags/v'+manifest.version ||
+      !/^[a-f0-9]{40}$/.test(record.tree) || !valid_digest(record.archive) ||
+      ![record.repository_id, record.run_id, record.attempt, record.artifact_id].every(n => Number.isSafeInteger(n) && n > 0) ||
+      record.addon?.sha256 !== input.sha256 || record.addon?.bytes !== input.bytes) {
+    fail('invalid_native_qualification');
+  }
 }
 
 export function verify_manifest(bytes, signature, public_key, version, target) {
@@ -65,6 +93,7 @@ export function verify_manifest(bytes, signature, public_key, version, target) {
       if (!included || included.bytes!==entry.bytes || included.sha256!==entry.sha256) fail('invalid_release_manifest');
     }
   }
+  verify_addon_build(manifest, target);
   return manifest;
 }
 
