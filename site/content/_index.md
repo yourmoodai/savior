@@ -20,6 +20,14 @@ url = "https://www.wired.com/story/anthropic-responds-to-backlash-on-claudes-sec
 [[extra.sources]]
 publisher = "Anthropic"
 mark = "A"
+date = "2026-06-09"
+title = "Who generates the reply?"
+summary = "Anthropic says a suspected distillation request to Fable 5 is routed to Opus 4.8 and the user is informed."
+url = "https://www.anthropic.com/news/claude-fable-5-mythos-5"
+
+[[extra.sources]]
+publisher = "Anthropic"
+mark = "A"
 date = "2026-10-12"
 title = "What distillation defenses change"
 summary = "Anthropic describes limiting access to reasoning traces that could be used to train another model."
@@ -61,13 +69,16 @@ company that writes the rule also decides how it applies to your words. If
 you send the whole draft, you’re trusting its judgment today and the judgment
 of whoever sets that boundary tomorrow.
 
-We expect the pressure to sound agreeable to grow. There is a precedent for a
-provider quietly changing what a user gets back. In June, Anthropic acknowledged
-that Fable 5’s safeguards for frontier AI development had been invisible and
-said it would make them visible. The December study examined AI research tasks.
-Whether a frustrated tone affects answer quality remains an open question.
-You should be able to keep that tone on your own machine without having to
-prove anyone misused it first.
+That discretion reaches the answer itself. When Fable 5 flagged suspected
+distillation, Anthropic said it routed the request to Opus 4.8 and notified the
+user. For a separate restriction on frontier AI research, Anthropic acknowledged
+that the safeguard had been invisible and said it would make it visible.
+
+People decide which requests count as harmful and which model gets to write
+the reply, token by token. A provider could extend those decisions to how
+frustrated you sound. The December study tested research tasks and leaves the
+effect of ordinary frustration on answer quality open. You should be able to
+keep your tone private without having to prove anyone misused it first.
 
 The first release must also meet **p99 &lt; 50 ms** for the complete local filter,
 including cold runtime and model initialization, through an evaluation ceiling
