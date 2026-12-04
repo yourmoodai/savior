@@ -11,6 +11,30 @@ import ci_impact
 
 
 class ImpactTests(unittest.TestCase):
+    def test_pr_combines_build_neutral_changes_but_keeps_shipped_inputs(self):
+        neutral = ['docs/adr/0014-bind-native-addons-to-reviewed-source.md', 'tests/pr-validation.spec.mjs',
+                   'tools/adversarial_reviewer/native_loader.py', '.github/workflows/site.yml',
+                   '.github/dependabot.yml', '.github/actions/ensure-apt-sources/action.yml']
+        self.assertEqual(ci_impact.pr_scope(neutral, '', ''), 'build-neutral')
+        for path in ('Cargo.lock', 'bridge/cli.mjs', 'crates/core/src/lib.rs', 'scripts/release/package.py',
+                     '.github/workflows/native-stage.yml', 'docs/assets/savior.svg', 'unknown-input'):
+            with self.subTest(path=path):
+                self.assertEqual(ci_impact.pr_scope(neutral+[path], '', ''), 'full')
+
+    def test_only_browser_setup_in_the_release_action_skips_native_on_a_pr(self):
+        runner = b"    - if: inputs.runner_label == 'ubuntu-24.04'\n"
+        install = runner + b'      run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium\n'
+        setup = runner + b'      uses: ./.github/actions/ensure-apt-sources\n'
+        old = b'    - run: npm run build\n' + install
+        updated = old.replace(install,setup+install)
+        entry = b'100644 blob test\taction.yml'
+        for after,scope in [(updated,'build-neutral'), (updated.replace(b'npm run build',b'npm run other'),'full'),
+                            (setup+old,'full')]:
+            with self.subTest(scope=scope), patch.object(subprocess,'check_output',
+                    side_effect=['base',entry,old,entry,after]):
+                self.assertEqual(ci_impact.pr_scope([ci_impact.BUILD_ACTION], 'base', 'head'), scope)
+        self.assertEqual(ci_impact.change_scope([ci_impact.BUILD_ACTION]), 'full')
+
     def test_documentation_skips_native_without_hiding_unknown_inputs(self):
         docs = ['README.md', 'docs/adr/0016-local-emotional-privacy.md',
                 'CONTRIBUTING.md', 'SECURITY.md', '.github/pull_request_template.md', '.github/ISSUE_TEMPLATE/bug.yml']

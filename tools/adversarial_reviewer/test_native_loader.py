@@ -18,7 +18,7 @@ def snapshot(files):
     for path, text in files.items():
         data = text.encode()
         blobs[path] = hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
-    revision = hashlib.sha256(str(sorted(blobs.items())).encode()).hexdigest()
+    revision = hashlib.sha1(str(sorted(blobs.items())).encode()).hexdigest()
     result = GitSnapshot(revision, blobs, dict.fromkeys(files, '100644'))
     result.cache.update(files)
     return result
@@ -49,9 +49,17 @@ class NativeMigrationTests(unittest.TestCase):
     def sources(self):
         return {'old': snapshot(self.old), 'new': snapshot(self.new)}
 
-    def rehearsals(self, contract):
-        return {contract['input_sha256']: {target:hashlib.sha256(target.encode()).hexdigest()
-                                          for target in native_loader.TARGETS}}
+    def test_source_review_needs_only_the_candidate_trees(self):
+        self.new['README.md'] = 'Documentation changed after the rehearsal.'
+        sources = self.sources()
+        graph = Graph(sources)
+        self.assertIsNotNone(graph.migration)
+        with patch.object(local_native_packet, 'git_snapshots', return_value=sources) as lookup:
+            handoff = local_native_packet.packet_for(sources['old'].revision, sources['new'].revision)
+            lookup.assert_called_once_with(sources['old'].revision, sources['new'].revision)
+        self.assertEqual(handoff['contract'], graph.migration)
+        self.assertNotIn('prior_rehearsal_sha256', graph.migration)
+        self.assertIn('required', graph.migration['successor_native_qualification'])
 
     def test_abstains_for_changed_historical_bytes_mode_path_repository_or_replacement(self):
         bridge = native_loader.BRIDGE
@@ -75,54 +83,92 @@ class NativeMigrationTests(unittest.TestCase):
         with patch.object(native_loader, 'repository_matches', return_value=False):
             self.assertIsNone(native_loader.describe_migration(self.sources()))
 
-    def test_rehearsed_inputs_cover_both_sides_and_leave_other_loads_unresolved(self):
+    def test_both_loaders_are_reviewed_and_other_loads_stay_unresolved(self):
         self.new['bridge/other.mjs'] = "export function other() { return require('../missing.cjs'); }\n"
         sources = self.sources()
-        contract = native_loader.describe_migration(sources)
         graph = Graph(sources)
-        self.assertIsNone(graph.migration)
-        self.assertTrue(graph.closure(graph.module('old', native_loader.BRIDGE))[1])
-        incomplete = self.rehearsals(contract)
-        del incomplete[contract['input_sha256']]['win32-x64']
-        with patch.dict(native_loader.REHEARSED_INPUTS, incomplete):
-            self.assertIsNone(Graph(sources).migration)
-            self.assertIn('blocked', native_loader.local_handoff(sources))
-        with patch.dict(native_loader.REHEARSED_INPUTS, self.rehearsals(contract)):
-            graph = Graph(sources)
-            self.assertIsNotNone(graph.migration)
-            for side in sources:
-                with self.subTest(side=side):
-                    selected, issues = graph.closure(graph.module(side, native_loader.BRIDGE))
-                    self.assertFalse(issues, issues)
-                    context = source_context(graph, selected)
-                    for text in (self.old[native_loader.BRIDGE], self.new[native_loader.BRIDGE], 'pub fn native_entry'):
-                        self.assertIn(text, context)
-            _, issues = graph.closure(graph.module('new', 'bridge/other.mjs'))
-            self.assertTrue(any('missing.cjs' in issue for issue in issues))
-            self.new['crates/core/build.rs'] += '\n// revised build input\n'
-            self.assertIsNone(Graph(self.sources()).migration)
+        for side in sources:
+            with self.subTest(side=side):
+                selected, issues = graph.closure(graph.module(side, native_loader.BRIDGE))
+                self.assertFalse(issues, issues)
+                context = source_context(graph, selected)
+                for text in (self.old[native_loader.BRIDGE], self.new[native_loader.BRIDGE], 'pub fn native_entry'):
+                    self.assertIn(text, context)
+        _, issues = graph.closure(graph.module('new', 'bridge/other.mjs'))
+        self.assertTrue(any('missing.cjs' in issue for issue in issues))
 
     def test_frozen_review_discloses_unknown_old_bytes_and_pending_native_qualification(self):
         sources = self.sources()
         contract = native_loader.describe_migration(sources)
         bridge = native_loader.BRIDGE
         diff = difference({bridge:self.old[bridge]}, {bridge:self.new[bridge]})
-        with patch.dict(native_loader.REHEARSED_INPUTS, self.rehearsals(contract)):
-            plan = pack(diff, estimate_input_units, messages, sources, 'adaptive')['review_plan']
+        plan = pack(diff, estimate_input_units, messages, sources, 'adaptive')['review_plan']
+        restore(plan, diff, sources)
+        chunk = next(c for c in plan['chunks'] if c['native_loader_migration'])
+        handoff = native_loader.local_handoff(sources)
+        self.assertEqual(handoff['contract'], chunk['native_loader_migration'])
+        for side in sources:
+            for path in (bridge, *native_loader.RUST_ROOTS):
+                self.assertIn([side,path], handoff['sources'])
+        for text in (contract['historical_runtime_bytes'], contract['successor_native_qualification'],
+                     self.old[bridge], self.new[bridge]):
+            self.assertIn(text, chunk['support'])
+        chunk['native_loader_migration'] = None
+        plan['digest'] = digest({k:v for k,v in plan.items() if k != 'digest'})
+        with self.assertRaisesRegex(PlanningError, 'native loader migration evidence changed'):
             restore(plan, diff, sources)
-            chunk = next(c for c in plan['chunks'] if c['native_loader_migration'])
-            handoff = native_loader.local_handoff(sources)
-            self.assertEqual(handoff['contract'], chunk['native_loader_migration'])
-            for side in sources:
-                for path in (bridge, *native_loader.RUST_ROOTS):
-                    self.assertIn([side,path], handoff['sources'])
-            for text in (contract['historical_runtime_bytes'], contract['successor_native_qualification'],
-                         self.old[bridge], self.new[bridge]):
-                self.assertIn(text, chunk['support'])
-            chunk['native_loader_migration'] = None
-            plan['digest'] = digest({k:v for k,v in plan.items() if k != 'digest'})
-            with self.assertRaisesRegex(PlanningError, 'native loader migration evidence changed'):
-                restore(plan, diff, sources)
+
+    def test_changed_runtime_inputs_are_visible_in_the_candidate_evidence(self):
+        original = native_loader.describe_migration(self.sources())
+        for path in ('crates/cli/src/installed.rs', 'inspector/app.js', 'bridge/review.mjs',
+                     'scripts/release/node-linux-arm64.sha256', 'models/catalog.json',
+                     'policies/anthropic-model-abuse.json', 'docs/assets/savior.svg',
+                     'hooks/register.tsx', 'src/protocol.ts', '.claude-plugin/plugin.json'):
+            with self.subTest(path=path):
+                files = {**self.new, path: 'changed packaged input'}
+                changed = native_loader.describe_migration({**self.sources(), 'new': snapshot(files)})
+                self.assertNotEqual(original['input_sha256'], changed['input_sha256'])
+                self.assertIn(path, changed['inputs']['new'])
+
+    def test_a_tracked_historical_shim_cannot_be_classified_as_unknown(self):
+        for path in ('native', 'native/index.cjs', 'Native/index.cjs', 'NATIVE',
+                     'native/index.cjs/index.js', 'native/index.cjs.js'):
+            with self.subTest(path=path):
+                files = {**self.old, path: 'module.exports = {}'}
+                self.assertIsNone(native_loader.describe_migration({**self.sources(), 'old': snapshot(files)}))
+                sources = self.sources()
+                sources['old'].excluded = frozenset({path})
+                self.assertIsNone(native_loader.describe_migration(sources))
+
+    def test_a_file_cannot_occupy_a_recipe_directory(self):
+        for path in ('native', 'Native', 'native.', '.github', 'platforms'):
+            with self.subTest(path=path):
+                files = {**self.new, path: 'file occupying a required directory'}
+                self.assertIsNone(native_loader.describe_migration({**self.sources(), 'new': snapshot(files)}))
+
+    def test_ambiguous_checkout_names_block_the_migration_on_either_side(self):
+        for side, files in (('old', self.old), ('new', self.new)):
+            for path in ('PACKAGE.JSON', 'package.json.', 'CrAtEs/other.txt', 'pAckage.json/entry.js'):
+                with self.subTest(side=side, path=path):
+                    alias = snapshot({**files, path: 'case alias'})
+                    self.assertIsNone(native_loader.describe_migration({**self.sources(), side: alias}))
+                    source = self.sources()
+                    source[side].excluded = frozenset({path})
+                    self.assertIsNone(native_loader.describe_migration(source))
+
+    def test_local_handoff_refuses_the_superseded_bridge(self):
+        sources = self.sources()
+        sources['new'].files[native_loader.BRIDGE] = 'f4fdf759f638b8da60dd3a3d456a0b7a32c82923'
+        self.assertIsNone(native_loader.describe_migration(sources))
+        self.assertIn('blocked', native_loader.local_handoff(sources))
+
+    def test_excluded_packaged_paths_block_the_handoff(self):
+        for path in ('hooks', 'src', '.claude-plugin', 'bridge', 'inspector', 'models', 'crates/cli',
+                     'hooks/register.tsx', 'scripts/release/measure.py', '.github', '.github/actions', 'native'):
+            with self.subTest(path=path):
+                sources = self.sources()
+                sources['new'].excluded = frozenset({path})
+                self.assertIsNone(native_loader.describe_migration(sources))
 
     def test_locations_recover_unicode_multiline_calls_and_keep_unmatched_expressions(self):
         text = 'π call(first); call(first)\nβ second(\n  arg)\n'
@@ -135,8 +181,9 @@ class NativeMigrationTests(unittest.TestCase):
         self.assertEqual(calls['callback'], [[1, 'generated()']])
         self.assertEqual(calls['receiver'], [[1, 3, 11], [1, 16, 11], [2, 3, 14]])
 
-    def test_local_entry_point_returns_a_blocked_packet_before_qualification(self):
+    def test_local_entry_point_refuses_incomplete_source_and_stale_revisions(self):
         sources = self.sources()
+        sources['new'].files.pop('crates/node/api-v1.d.ts')
         base, head = sources['old'].revision, sources['new'].revision
         with patch.object(local_native_packet, 'git_snapshots', return_value=sources):
             self.assertIn('blocked',local_native_packet.packet_for(base,head))

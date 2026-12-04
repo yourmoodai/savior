@@ -1,6 +1,30 @@
 {
   "schema": 1,
   "models": {
+    "amazon_ergo": {
+      "model_id": "us.amazon.ergo-1.0",
+      "provider": "Amazon",
+      "adapter": "converse",
+      "region": "us-east-1",
+      "context_tokens": 1048576,
+      "output_tokens": 131072,
+      "resources": [
+        "arn:aws:bedrock:us-east-1:463509296941:inference-profile/us.amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-2::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-west-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-west-2::foundation-model/amazon.ergo-1.0"
+      ],
+      "cache_read_pricing": "standard_input_upper_bound",
+      "capability_source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
+      "pricing": {
+        "version": "ergo-1-us-geo-2026-12-04",
+        "checked": "2026-12-04",
+        "input_nanodollars": 1100,
+        "output_nanodollars": 3300,
+        "source": "https://aws.amazon.com/products/ergo/pricing/"
+      }
+    },
     "gemma_3_4b": {
       "model_id": "google.gemma-3-4b-it",
       "provider": "Google",

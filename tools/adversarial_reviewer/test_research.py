@@ -16,6 +16,10 @@ from research_ledger import CAP, ResearchLedger, ResearchStopped
 from research_reporting import collect, deterministic, lossless, report
 
 
+def setUpModule():
+    unittest.enterModuleContext(patch.dict(os.environ, {'BEDROCK_REVIEW_CANDIDATE': 'deepseek_v3_2'}))
+
+
 def response(value=None, *, usage=True, stop='end_turn'):
     result = {'stopReason': stop, 'output': {'message': {'content': [{'text': json.dumps(value or {
         'rationale': 'The change preserves the stated invariant.', 'findings': [], 'abstention': ''})}]}}}

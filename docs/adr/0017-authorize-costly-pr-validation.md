@@ -32,8 +32,10 @@ Write access, a contributor association, or service-bot identity is insufficient
 
 Read-only PR workflows provide inexpensive feedback and review notifications.
 The controller independently reads GitHub state; notifications and artifacts
-grant no authority. After authorization, native checks and model review can run
-concurrently through main-owned workflows. A successful qualified bot assessment
+grant no authority. After authorization, the coordinator gives source review priority. A hosted
+budget stop defers the build matrix until the local review App approves the
+current revision. Build-neutral PRs run the applicable tooling and site checks
+and skip native compilation and release qualification. A successful qualified bot assessment
 is always required for merge, including maintainer-authored changes.
 
 Keep GitHub's native minimum at one approval. Require the trusted `pr readiness`

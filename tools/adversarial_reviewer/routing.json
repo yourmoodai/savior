@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "roles": {
-    "correctness": "deepseek_v3_2",
-    "security": "deepseek_v3_2",
-    "compatibility": "deepseek_v3_2",
-    "elephant": "deepseek_v3_2",
-    "verification": "deepseek_v3_2"
+    "correctness": "amazon_ergo",
+    "security": "amazon_ergo",
+    "compatibility": "amazon_ergo",
+    "elephant": "amazon_ergo",
+    "verification": "amazon_ergo"
   }
 }

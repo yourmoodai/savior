@@ -49,6 +49,7 @@ jobs:
         with:
           node-version: 26.13.1
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/ensure-apt-sources
       - run: ./node_modules/.bin/playwright install --with-deps chromium
       - run: node scripts/test-site.mjs
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

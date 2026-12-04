@@ -22,6 +22,17 @@ const reasons = {
   pr_not_ready:'Review not performed: the PR must be open, ready for review, and target the default branch.',
 };
 const usd = (n, round=Math.floor) => '$'+(round(n/1e7)/100).toFixed(2);
+function blocking_allowances(quote) {
+  const reserved = quote.next_call_reserved_nanodollars;
+  const exact = n => '$' + (n / 1e9).toFixed(9).replace(/0+$/, '').replace(/\.$/, '.00');
+  const limits = [['Shared pilot', 'pilot'], ['PR', 'pr'], ['Daily', 'daily']];
+  return limits.flatMap(([label, key]) => {
+    const remaining = quote.policy[key + '_remaining_nanodollars'];
+    return Number.isSafeInteger(remaining) && reserved > remaining
+      ? [`${label} allowance has ${exact(remaining)} left. The next call requires ${exact(reserved)} (short by ${exact(reserved - remaining)}).`]
+      : [];
+  }).join(' ');
+}
 function render(reason, quote, budget, report) {
   const lines = [reasons[reason] || reasons.infrastructure_failed];
   const sizing = report?.review_sizing || quote?.review_sizing;
@@ -33,7 +44,7 @@ function render(reason, quote, budget, report) {
     }
   }
   if (reason === 'cost_limit' && quote?.policy) {
-    lines.push(`Next-call reservation: ${usd(quote.next_call_reserved_nanodollars,Math.ceil)}`,
+    lines.push(blocking_allowances(quote), `Next-call reservation: ${usd(quote.next_call_reserved_nanodollars,Math.ceil)}`,
       `Whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}`,
       `PR allowance remaining: ${usd(quote.policy.pr_remaining_nanodollars)} of $2.00`,
       `Daily allowance remaining: ${usd(quote.policy.daily_remaining_nanodollars)} of $5.00`,
@@ -52,4 +63,4 @@ function failure(reason, report) {
     : '';
   return `adversarial review blocked (${code}): ${detail || 'inspect the review status and report artifact'}`;
 }
-module.exports = {render,reasons,usd,failure};
+module.exports = {render,reasons,usd,failure,blocking_allowances};
