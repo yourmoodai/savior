@@ -25,6 +25,8 @@
   },
   "head": "862be64b5a602893f316c6f0e9a8d50839f82bb9",
   "input_sha256": "c0436213a603b02c865ae811aed4d9e5399d5c5b513348ded814596dfe66d1ac",
+  "original_record_sha256": "b0e13661e1db8b8513bc4e3c1f4ea4a42492c43dfd0fa1b55fa8a6304c774109",
+  "recipe_sha256": "6b1df8efda7a806300b13de102dcd13acd15b91ecfd08eaf447422d9967590c4",
   "repository": "yourmoodai/savior",
   "result": {
     "addon_sha256": "656db7d4d5fe756a140e76561771d0f3d416309ae73cf21543d199e72506b5f4",

@@ -2,6 +2,8 @@
   "base": "e09dd11e6b1c0d274a9b04c38e10536b36dbedf9",
   "head": "862be64b5a602893f316c6f0e9a8d50839f82bb9",
   "input_sha256": "c0436213a603b02c865ae811aed4d9e5399d5c5b513348ded814596dfe66d1ac",
+  "original_record_sha256": "bf7b7b3ce23ec83e4b7eea33b20ea90261050ceca501de3a345518eeca39ddcd",
+  "recipe_sha256": "6b1df8efda7a806300b13de102dcd13acd15b91ecfd08eaf447422d9967590c4",
   "repository": "yourmoodai/savior",
   "result": {
     "addon_sha256": "cb454e47b071262c1f99271a6a89a612dfd3f0052a9b61cb7b5968c31dcd29f0",

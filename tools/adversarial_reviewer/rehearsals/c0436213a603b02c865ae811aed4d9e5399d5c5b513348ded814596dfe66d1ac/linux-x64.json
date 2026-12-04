@@ -3,6 +3,8 @@
   "head": "862be64b5a602893f316c6f0e9a8d50839f82bb9",
   "image_id": "sha256:6e0552d331707ac909f16f1da86d6c94bbc96804177bf2e96dc6693fa6c0f21d",
   "input_sha256": "c0436213a603b02c865ae811aed4d9e5399d5c5b513348ded814596dfe66d1ac",
+  "original_record_sha256": "7423fc991f51c0d0ff64bb03f963704d65ebdaf1829c31d2dda8b7100eb6edb3",
+  "recipe_sha256": "6b1df8efda7a806300b13de102dcd13acd15b91ecfd08eaf447422d9967590c4",
   "repository": "yourmoodai/savior",
   "result": {
     "addon_sha256": "da79a8b6fc74146ec2b5ba5a20ba99c364e8b1a0c80b6c680ad7b22bc06506dd",

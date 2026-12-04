@@ -34,16 +34,17 @@ NATIVE_TREES = ('crates/node/', 'crates/core/', 'crates/review/', 'crates/cli/',
                 '.cargo/', '.github/actions/release-build/')
 TARGETS = ('darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64')
 REPOSITORY = 'yourmoodai/savior'
-RECIPE_TREES = ('scripts/', '.github/actions/', 'platforms/', 'native/')
+RECIPE_TREES = ('scripts/', '.github/actions/', 'platforms/', 'native/', 'crates/', 'tools/commit_check/')
+RECIPE_FILENAMES = ('.gitattributes', 'cargo.toml')
 
 # Each record identifies the Git pair used to derive both the runtime and release recipe digests.
 REHEARSED_INPUTS = {
     ('c0436213a603b02c865ae811aed4d9e5399d5c5b513348ded814596dfe66d1ac',
-     'f3bfede2fb4573f024b8591741e9b1e4165f3a8c5d79f4e5bf068a3af4434ebc'): {
-        'darwin-arm64': 'bf7b7b3ce23ec83e4b7eea33b20ea90261050ceca501de3a345518eeca39ddcd',
-        'linux-arm64': 'cac2f2f4be56a5fcc39b4ba809ae088522d624e4e78549cf2e136eb797ad5b23',
-        'linux-x64': '7423fc991f51c0d0ff64bb03f963704d65ebdaf1829c31d2dda8b7100eb6edb3',
-        'win32-x64': 'b0e13661e1db8b8513bc4e3c1f4ea4a42492c43dfd0fa1b55fa8a6304c774109',
+     '6b1df8efda7a806300b13de102dcd13acd15b91ecfd08eaf447422d9967590c4'): {
+        'darwin-arm64': 'fed5b68b9716e198f5b1f5672cb8d4bc004ab80ccd1bf1966673fd669de80b09',
+        'linux-arm64': '62bb242450fe923146f2e8f2e1e552d023e2d099ceae2a17523280701547c186',
+        'linux-x64': 'fd46a1558a9f7981782e2351bc3b69ebf42fe911e26467e5226e04a2382e5aae',
+        'win32-x64': '77b9a30d40be8fddc23dd61c5f1421fa357dc6e49dc5622ec2ca723ebe30d8e9',
     },
 }
 
@@ -59,6 +60,11 @@ def checkout_path(path):
 def occupies_recipe_directory(path):
     directory = checkout_path(path) + '/'
     return any(root.startswith(directory) for root in RECIPE_TREES)
+
+
+def recipe_input(path):
+    name = checkout_path(path)
+    return name.startswith(RECIPE_TREES) or name.rsplit('/', 1)[-1] in RECIPE_FILENAMES
 
 
 def repository_matches():
@@ -105,12 +111,13 @@ def describe_migration(sources):
                      or checkout_path(path) == '.npmrc')
         if (not paths <= source.files.keys()
                 or any((checkout_path(path) + '/').startswith(NATIVE_TREES + RECIPE_TREES)
-                       or occupies_recipe_directory(path) or path in paths or checkout_path(path) == '.npmrc'
+                       or occupies_recipe_directory(path) or recipe_input(path)
+                       or path in paths or checkout_path(path) == '.npmrc'
                        for path in source.excluded)):
             return None
         inputs[side] = {path: [source.modes[path], source.files[path]] for path in sorted(paths)}
         recipes[side] = {path: [source.modes[path], blob] for path, blob in source.files.items()
-                         if checkout_path(path).startswith(RECIPE_TREES)}
+                         if recipe_input(path)}
         try:
             builds[side] = build_contract(source)
         except (KeyError, TypeError, ValueError):
@@ -120,6 +127,7 @@ def describe_migration(sources):
     return {'repository': REPOSITORY, 'base': old.revision, 'head': new.revision, 'inputs': inputs,
             'input_sha256': inputs_digest, 'builds': builds, 'targets': list(TARGETS),
             'recipe_sha256': recipe_digest, 'recipe_trees': list(RECIPE_TREES),
+            'recipe_filenames': list(RECIPE_FILENAMES),
             'historical_runtime_bytes': 'unknown for both the caller-supplied addon and the generated shim',
             'successor_native_qualification': 'required on the exact approved revision'}
 

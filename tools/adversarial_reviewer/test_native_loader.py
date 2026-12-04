@@ -34,6 +34,12 @@ class RehearsalRecordsTests(unittest.TestCase):
                     record = json.loads(data)
                     self.assertEqual(record['repository'], native_loader.REPOSITORY)
                     self.assertEqual(record['input_sha256'], inputs)
+                    self.assertEqual(record['recipe_sha256'], recipe)
+                    original = dict(record)
+                    original.pop('recipe_sha256')
+                    observed = original.pop('original_record_sha256')
+                    encoded = (json.dumps(original, sort_keys=True, indent=2) + '\n').encode()
+                    self.assertEqual(hashlib.sha256(encoded).hexdigest(), observed)
                     for field in ('base', 'head'):
                         self.assertRegex(record[field], r'^[a-f0-9]{40}$')
                     revisions.add((record['base'], record['head']))
@@ -196,6 +202,26 @@ class NativeMigrationTests(unittest.TestCase):
             with self.subTest(path=path):
                 files = {**self.new, path: 'file occupying a required directory'}
                 self.assertIsNone(native_loader.describe_migration({**self.sources(), 'new': snapshot(files)}))
+
+    def test_checkout_attributes_and_workspace_manifests_are_part_of_the_recipe(self):
+        observed = ('.gitattributes', 'tools/fixtures/.gitattributes', 'crates/lab/Cargo.toml',
+                    'crates/network/Cargo.toml', 'tools/commit_check/Cargo.toml')
+        self.old.update(dict.fromkeys(observed, 'original'))
+        self.new.update(dict.fromkeys(observed, 'original'))
+        contract = native_loader.describe_migration(self.sources())
+        with patch.dict(native_loader.REHEARSED_INPUTS, self.rehearsals(contract)):
+            for side, files in (('old', self.old), ('new', self.new)):
+                for path in observed:
+                    for value in ('changed', None):
+                        with self.subTest(side=side, path=path, value=value):
+                            edited = dict(files)
+                            if value is None:
+                                del edited[path]
+                            else:
+                                edited[path] = value
+                            changed = native_loader.describe_migration({**self.sources(), side: snapshot(edited)})
+                            self.assertNotEqual(changed['recipe_sha256'], contract['recipe_sha256'])
+                            self.assertIsNone(native_loader.qualified_migration(changed))
 
     def test_superseded_bridge_keeps_its_local_rehearsal_block(self):
         sources = self.sources()
