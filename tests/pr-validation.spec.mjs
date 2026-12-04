@@ -31,7 +31,7 @@ test('an obsolete run cannot replace a newer run or invalidation status',async()
     assert.deepEqual(writes,[]);
   }
 });
-test('only the exact current adversarial assessment admits builds',()=>{
+test('only the exact current adversarial assessment satisfies readiness',()=>{
   assert_approval([approval],binding);
   for(const patch of [{state:'DISMISSED'},{state:'CHANGES_REQUESTED'},{commit_id:'old'},{body:'cost waiver'},
     {body:'<!-- savior-assessment:head:base:42:2 -->'},{user:{login:'someone',type:'User'}}])
@@ -39,6 +39,21 @@ test('only the exact current adversarial assessment admits builds',()=>{
   assert.throws(()=>assert_approval([approval,{...approval,id:2,state:'DISMISSED'}],binding));
   for(const patch of [{draft:true},{state:'closed'},{head:{sha:'new'}},{base:{sha:'new',ref:'main'}}])
     assert.throws(()=>assert_target({...pr,...patch},binding));
+});
+test('a hosted budget stop leaves validation pending without starting builds',async()=>{
+  const statuses=[];
+  const results={review:{result:'success',outputs:{awaiting_local_review:'true'}},
+    admission:{result:'success'},commits:{result:'success'},
+    verify:{result:'skipped'},qualification:{result:'skipped'},site:{result:'skipped'}};
+  const github={rest:{pulls:{get:async()=>({data:pr}),listReviews:'reviews'},
+    repos:{getCombinedStatusForRef:async()=>({data:{statuses:[{context:'pr readiness',
+      target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}]}}),
+    createCommitStatus:async s=>statuses.push(s)}},paginate:async()=>[]};
+  await execute({github,context,core:{},phase:'finish',binding,results});
+  assert.equal(statuses.at(-1).state,'pending');
+  results.qualification.result='failure';
+  await assert.rejects(execute({github,context,core:{},phase:'finish',binding,results}));
+  assert.equal(statuses.at(-1).state,'failure');
 });
 test('failed and skipped required validation never establish readiness',async()=>{
   for(const failure of ['review','admission','commits','verify','qualification','site']) {
@@ -54,6 +69,14 @@ test('failed and skipped required validation never establish readiness',async()=
 });
 test('PR builds have explicit admission dependencies and read-only tokens',()=>{
   const workflow=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
+  assert.deepEqual(workflow.jobs.review.needs, ['start','admission']);
+  for(const job of ['verify','qualification','site']) {
+    assert.ok(workflow.jobs[job].needs.includes('review'));
+    assert.match(workflow.jobs[job].if,/needs.review.outputs.approved == 'true'/);
+    assert.match(workflow.jobs[job].if,/needs.start.outputs.local_check != ''/);
+  }
+  assert.ok(workflow.jobs.readiness.needs.includes('review'));
+  assert.ok(workflow.jobs.readiness.needs.includes('qualification'));
   for(const name of ['verify','qualification','site']) {
     assert.ok(workflow.jobs[name].needs.includes('admission'));
     assert.ok(Object.values(workflow.jobs[name].permissions).every(p=>p==='read'));

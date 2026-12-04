@@ -14,9 +14,6 @@ on:
         value: ${{ jobs.review.outputs.awaiting_local_review }}
 permissions:
   contents: read
-concurrency:
-  group: bedrock-review-spending
-  cancel-in-progress: false
 jobs:
   scope:
     timeout-minutes: 15
@@ -54,6 +51,9 @@ jobs:
               bootstrap:process.env.BOOTSTRAP_CODEOWNERS,
             });
   review:
+    concurrency:
+      group: bedrock-review-spending
+      queue: max
     outputs:
       approved: ${{ steps.verdict.outputs.approved }}
       awaiting_local_review: ${{ steps.verdict.outputs.awaiting_local_review }}
