@@ -124,6 +124,33 @@ class NativeMigrationTests(unittest.TestCase):
             with self.assertRaisesRegex(PlanningError, 'native loader migration evidence changed'):
                 restore(plan, diff, sources)
 
+    def test_installed_runtime_changes_invalidate_rehearsals(self):
+        original = native_loader.describe_migration(self.sources())
+        with patch.dict(native_loader.REHEARSED_INPUTS, self.rehearsals(original)):
+            for path in ('crates/cli/src/installed.rs', 'inspector/app.js', 'bridge/review.mjs',
+                         'scripts/release/node-linux-arm64.sha256', 'models/catalog.json',
+                         'policies/anthropic-model-abuse.json', 'docs/assets/savior.svg',
+                         'hooks/register.tsx', 'src/protocol.ts', '.claude-plugin/plugin.json'):
+                with self.subTest(path=path):
+                    files = {**self.new, path: 'changed packaged input'}
+                    changed = native_loader.describe_migration({**self.sources(), 'new': snapshot(files)})
+                    self.assertNotEqual(original['input_sha256'], changed['input_sha256'])
+                    self.assertIsNone(native_loader.qualified_migration(changed))
+
+    def test_superseded_bridge_keeps_its_local_rehearsal_block(self):
+        sources = self.sources()
+        sources['new'].files[native_loader.BRIDGE] = 'f4fdf759f638b8da60dd3a3d456a0b7a32c82923'
+        self.assertIsNone(native_loader.describe_migration(sources))
+        self.assertIn('blocked', native_loader.local_handoff(sources))
+
+    def test_excluded_packaged_paths_block_the_handoff(self):
+        for path in ('hooks', 'src', '.claude-plugin', 'bridge', 'inspector', 'models', 'crates/cli',
+                     'hooks/register.tsx'):
+            with self.subTest(path=path):
+                sources = self.sources()
+                sources['new'].excluded = frozenset({path})
+                self.assertIsNone(native_loader.describe_migration(sources))
+
     def test_locations_recover_unicode_multiline_calls_and_keep_unmatched_expressions(self):
         text = 'π call(first); call(first)\nβ second(\n  arg)\n'
         sources = {'new': snapshot({'bridge/example.mjs':text})}

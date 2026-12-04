@@ -10,8 +10,9 @@ from itertools import accumulate
 
 BRIDGE = 'bridge/cli.mjs'
 OLD_BRIDGE = '1acd3331d47861eb888705c80d3ea7bf2a640e48'
+SUPERSEDED_BRIDGE = 'f4fdf759f638b8da60dd3a3d456a0b7a32c82923'
 REPLACEMENT = {
-    BRIDGE: 'f4fdf759f638b8da60dd3a3d456a0b7a32c82923',
+    BRIDGE: '50c39f20c8ed6d232774326edf1a2e0bce7209c5',
     'bridge/runtime.mjs': 'e4951ad4886a3cd4b2d1446cfac4be9c0055d7ff',
     'bridge/bootstrap.mjs': 'fa1d0e0cd4aa475e5ddda6fdd352301f419da51d',
     'bridge/development.mjs': '5e4be360ff1754184aee7edc3a1a8ca6b3782671',
@@ -24,10 +25,13 @@ RECIPE = ('Cargo.toml', 'Cargo.lock', 'package.json', 'package-lock.json', 'rust
           '.github/workflows/native-stage.yml', 'scripts/release/native_evidence.py',
           'scripts/release/package.py', 'scripts/test-bootstrap-runtime.mjs',
           'crates/node/Cargo.toml', 'crates/core/Cargo.toml', 'crates/review/Cargo.toml',
-          'crates/node/api-v1.d.ts')
+          'crates/node/api-v1.d.ts', 'crates/cli/Cargo.toml', 'scripts/release/node-linux-arm64.sha256',
+          'models/catalog.json', 'policies/anthropic-model-abuse.json', 'docs/assets/savior.svg')
 RUST_ROOTS = ('crates/node/src/lib.rs', 'crates/node/src/decision.rs',
               'crates/node/build.rs', 'crates/core/build.rs')
-NATIVE_TREES = ('crates/node/', 'crates/core/', 'crates/review/', '.cargo/', '.github/actions/release-build/')
+NATIVE_TREES = ('crates/node/', 'crates/core/', 'crates/review/', 'crates/cli/',
+                'bridge/', 'hooks/', 'src/', 'models/', '.claude-plugin/', 'inspector/',
+                '.cargo/', '.github/actions/release-build/')
 TARGETS = ('darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64')
 REPOSITORY = 'yourmoodai/savior'
 
@@ -76,7 +80,7 @@ def describe_migration(sources):
             paths.update(REPLACEMENT)
         paths.update(path for path in source.files if path.startswith(NATIVE_TREES) or path == '.npmrc')
         if (not paths <= source.files.keys()
-                or any(path.startswith(NATIVE_TREES) or path in paths or path in ('.cargo', '.npmrc')
+                or any((path + '/').startswith(NATIVE_TREES) or path in paths or path == '.npmrc'
                        for path in source.excluded)):
             return None
         inputs[side] = {path: [source.modes[path], source.files[path]] for path in sorted(paths)}
@@ -109,7 +113,12 @@ def qualified_migration(candidate):
 
 def local_handoff(sources):
     """Send the App complete input files. The contract binds both locks and names the toolchain packages."""
-    if sources['old'].files.get(BRIDGE) != OLD_BRIDGE or sources['new'].files.get(BRIDGE) != REPLACEMENT[BRIDGE]:
+    if sources['old'].files.get(BRIDGE) != OLD_BRIDGE:
+        return None
+    successor = sources['new'].files.get(BRIDGE)
+    if successor == SUPERSEDED_BRIDGE:
+        return {'blocked': 'superseded native loader has no approved rehearsals'}
+    if successor != REPLACEMENT[BRIDGE]:
         return None
     contract = qualified_migration(describe_migration(sources))
     if not contract:
