@@ -127,7 +127,7 @@ pub struct Trace {
     pub output: Option<String>,
 }
 impl Trace {
-    fn validate(&self) -> ReviewResult<()> {
+    pub(crate) fn validate(&self) -> ReviewResult<()> {
         if self.schema != 1
             || self.offset_unit != "utf8"
             || self.id.len() != 64
@@ -200,14 +200,12 @@ impl Trace {
         }
         Ok(())
     }
-    fn without_text(mut self) -> Self {
-        self.original = None;
-        self.output = None;
-        if let Some(decision) = self.decision.as_mut() {
-            decision.marker = None;
-        }
-        self
-    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum TraceRecording {
+    Saved,
+    NotConsented,
 }
 
 pub struct TraceStore {
@@ -217,6 +215,29 @@ pub struct TraceStore {
 }
 impl TraceStore {
     pub fn open(directory: &Path) -> ReviewResult<Self> {
+        let store = Self::open_database(directory)?;
+        store.maintain()?;
+        Ok(store)
+    }
+    pub fn recording_settings(directory: &Path, preference: Option<bool>) -> ReviewResult<Value> {
+        let store = Self::open_database(directory)?;
+        if preference == Some(false) {
+            store.set_consent(false)?;
+        }
+        // Revocation must commit even if retained files need manual repair.
+        let cleanup = store.maintain().and_then(|()| store.prune(now_ms()));
+        if preference == Some(true) {
+            cleanup?;
+            store.set_consent(true)?;
+            return store.status();
+        }
+        let mut status = store.status()?;
+        if cleanup.is_err() {
+            status["cleanup_warning"] = "trace_cleanup_pending".into();
+        }
+        Ok(status)
+    }
+    fn open_database(directory: &Path) -> ReviewResult<Self> {
         private_directory(directory)?;
         let lock_path = directory.join("traces.lock");
         regular(&lock_path)?;
@@ -257,6 +278,8 @@ impl TraceStore {
         db(connection.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA max_page_count=16384;
             CREATE TABLE IF NOT EXISTS trace_settings(id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, generation INTEGER NOT NULL);
             INSERT OR IGNORE INTO trace_settings VALUES(1,0,0);
+            CREATE TABLE IF NOT EXISTS inspector_settings(id INTEGER PRIMARY KEY CHECK(id=1), onboarding_complete INTEGER NOT NULL);
+            INSERT OR IGNORE INTO inspector_settings SELECT 1,CASE WHEN enabled=1 OR generation>0 THEN 1 ELSE 0 END FROM trace_settings WHERE id=1;
             CREATE TABLE IF NOT EXISTS traces(id TEXT PRIMARY KEY, timestamp_ms INTEGER NOT NULL, outcome TEXT NOT NULL, event TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS trace_time ON traces(timestamp_ms);
             CREATE TABLE IF NOT EXISTS annotations(id TEXT PRIMARY KEY REFERENCES traces(id) ON DELETE CASCADE, body TEXT NOT NULL);
@@ -268,16 +291,49 @@ impl TraceStore {
             CREATE TRIGGER IF NOT EXISTS annotation_insert AFTER INSERT ON annotations BEGIN UPDATE projection_state SET revision=revision+1; END;
             CREATE TRIGGER IF NOT EXISTS annotation_update AFTER UPDATE ON annotations BEGIN UPDATE projection_state SET revision=revision+1; END;
             PRAGMA foreign_keys=ON;"))?;
-        let partial = directory.join("traces.parquet.partial");
-        regular(&partial)?;
-        if partial.exists() {
-            fs::remove_file(partial).map_err(|_| "trace_store_unavailable")?;
-        }
         Ok(Self {
             directory: directory.into(),
             connection,
             _lock: lock,
         })
+    }
+    fn maintain(&self) -> ReviewResult<()> {
+        let version: i64 = db(self
+            .connection
+            .pragma_query_value(None, "user_version", |r| r.get(0)))?;
+        if version == 0 {
+            let tx = db(self.connection.unchecked_transaction())?;
+            db(tx.execute("UPDATE traces SET outcome='cancelled' WHERE outcome<>'cancelled' AND json_extract(event,'$.outcome')='cancelled'", []))?;
+            db(tx.pragma_update(None, "user_version", 1))?;
+            db(tx.commit())?;
+        }
+        let partial = self.directory.join("traces.parquet.partial");
+        regular(&partial)?;
+        if partial.exists() {
+            fs::remove_file(partial).map_err(|_| "trace_store_unavailable")?;
+        }
+        // Opening for a consent check still expires previously retained text and its projection.
+        let now = now_ms();
+        let expired: bool = db(self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM traces WHERE timestamp_ms < ?1)",
+            [now - RETENTION_MS],
+            |row| row.get(0),
+        ))?;
+        if expired {
+            self.prune(now)?;
+        } else if self.directory.join("traces.parquet").exists() {
+            let revision: i64 = db(self.connection.query_row(
+                "SELECT revision FROM projection_state WHERE id=1",
+                [],
+                |row| row.get(0),
+            ))?;
+            let marker = self.directory.join("traces.parquet.revision");
+            regular(&marker)?;
+            if fs::read_to_string(marker).ok().as_deref() != Some(&revision.to_string()) {
+                self.clear_parquet()?;
+            }
+        }
+        Ok(())
     }
     pub fn consent(&self) -> ReviewResult<(bool, i64)> {
         db(self.connection.query_row(
@@ -291,9 +347,13 @@ impl TraceStore {
             "UPDATE trace_settings SET enabled=?1,generation=generation+1 WHERE id=1",
             [enabled],
         ))?;
+        db(self.connection.execute(
+            "UPDATE inspector_settings SET onboarding_complete=1 WHERE id=1",
+            [],
+        ))?;
         Ok(())
     }
-    pub fn record(&mut self, mut trace: Trace, generation: i64) -> ReviewResult<()> {
+    pub fn record(&mut self, trace: Trace, generation: i64) -> ReviewResult<TraceRecording> {
         trace.validate()?;
         // Admission and revocation serialize on the same transaction.
         let tx = db(self
@@ -305,7 +365,7 @@ impl TraceStore {
             |r| Ok((r.get(0)?, r.get(1)?)),
         ))?;
         if !enabled || generation != current {
-            trace = trace.without_text();
+            return Ok(TraceRecording::NotConsented);
         }
         let event = serde_json::to_string(&trace).map_err(|_| "invalid_trace")?;
         if event.len() > MAX_EVENT_BYTES {
@@ -316,7 +376,8 @@ impl TraceStore {
             params![trace.id, trace.timestamp_ms, trace.outcome, event],
         ))?;
         db(tx.commit())?;
-        self.prune(now_ms())
+        self.prune(now_ms())?;
+        Ok(TraceRecording::Saved)
     }
     pub fn disposition(&self, id: &str, disposition: &str) -> ReviewResult<()> {
         if !["blocked", "cancelled", "forwarded", "forwarding_unknown"].contains(&disposition) {
@@ -328,8 +389,12 @@ impl TraceStore {
             value["outcome"] = "cancelled".into();
         }
         db(self.connection.execute(
-            "UPDATE traces SET event=?1 WHERE id=?2",
-            params![value.to_string(), id],
+            "UPDATE traces SET event=?1,outcome=?2 WHERE id=?3",
+            params![
+                value.to_string(),
+                value["outcome"].as_str().ok_or("invalid_trace")?,
+                id
+            ],
         ))?;
         Ok(())
     }
@@ -400,18 +465,23 @@ impl TraceStore {
         Ok(())
     }
     pub fn prune(&self, now: i64) -> ReviewResult<()> {
-        let removed = db(self.connection.execute(
+        // If projection removal fails, the expired rows must still trigger cleanup on reopen.
+        let tx = db(self.connection.unchecked_transaction())?;
+        let removed = db(tx.execute(
             "DELETE FROM traces WHERE timestamp_ms < ?1",
             [now - RETENTION_MS],
         ))?;
-        let size:i64 = db(self.connection.query_row("SELECT COALESCE(SUM(length(CAST(event AS BLOB))),0)+(SELECT COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM annotations) FROM traces",[],|r|r.get(0)))?;
+        let size:i64 = db(tx.query_row("SELECT COALESCE(SUM(length(CAST(event AS BLOB))),0)+(SELECT COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM annotations) FROM traces",[],|r|r.get(0)))?;
         // Reserve room for SQLite pages, annotations, and the Parquet snapshot.
         let over = size as u64 > MAX_STORE_BYTES / 8;
         if over {
-            db(self.connection.execute("DELETE FROM traces WHERE id IN (SELECT id FROM traces ORDER BY timestamp_ms LIMIT MAX(1,(SELECT COUNT(*)/4 FROM traces)))",[]))?;
+            db(tx.execute("DELETE FROM traces WHERE id IN (SELECT id FROM traces ORDER BY timestamp_ms LIMIT MAX(1,(SELECT COUNT(*)/4 FROM traces)))",[]))?;
         }
         if removed > 0 || over {
             self.clear_parquet()?;
+        }
+        db(tx.commit())?;
+        if removed > 0 || over {
             db(self.connection.execute_batch("VACUUM"))?;
         }
         if over {
@@ -431,8 +501,13 @@ impl TraceStore {
         let count: i64 = db(self
             .connection
             .query_row("SELECT COUNT(*) FROM traces", [], |r| r.get(0)))?;
+        let onboarding_complete: bool = db(self.connection.query_row(
+            "SELECT onboarding_complete FROM inspector_settings WHERE id=1",
+            [],
+            |r| r.get(0),
+        ))?;
         Ok(
-            json!({"schema":1,"full_text":enabled,"generation":generation,"events":count,"retention_days":7,"max_bytes":MAX_STORE_BYTES,"remote_telemetry":false}),
+            json!({"schema":1,"full_text":enabled,"generation":generation,"events":count,"onboarding_complete":onboarding_complete,"retention_days":7,"max_bytes":MAX_STORE_BYTES,"remote_telemetry":false}),
         )
     }
 }
@@ -442,11 +517,15 @@ pub struct TraceContext {
     pub policy: String,
     pub detector: String,
 }
-pub fn record_failure(code: &str, cancelled: bool) -> ReviewResult<String> {
+pub fn record_failure(
+    code: &str,
+    cancelled: bool,
+    generation: i64,
+) -> ReviewResult<Option<String>> {
     let directory = state_directory()?;
     let mut store = TraceStore::open(&directory)?;
     let id = random_id();
-    store.record(
+    let recorded = store.record(
         Trace {
             schema: 1,
             offset_unit: "utf8".into(),
@@ -465,9 +544,9 @@ pub fn record_failure(code: &str, cancelled: bool) -> ReviewResult<String> {
             original: None,
             output: None,
         },
-        -1,
+        generation,
     )?;
-    Ok(id)
+    Ok((recorded == TraceRecording::Saved).then_some(id))
 }
 pub fn rewrite_traced(
     model: &mut dyn savior::Detector,
@@ -477,7 +556,31 @@ pub fn rewrite_traced(
     context: &TraceContext,
     assess: bool,
 ) -> Value {
+    rewrite_observed(
+        model,
+        text,
+        threshold,
+        strategy,
+        context,
+        assess,
+        &random_id(),
+    )
+}
+
+pub fn rewrite_observed(
+    model: &mut dyn savior::Detector,
+    text: &str,
+    threshold: f32,
+    strategy: &savior::ReplacementMode,
+    context: &TraceContext,
+    assess: bool,
+    id: &str,
+) -> Value {
     let start = std::time::Instant::now();
+    if !crate::observation::valid_id(id) {
+        return json!({"version":2,"status":"error","code":"invalid_input"});
+    }
+    crate::observation::publish(id, "processing", json!({"original":text}));
     let directory = state_directory();
     let consent = directory
         .as_ref()
@@ -485,6 +588,9 @@ pub fn rewrite_traced(
         .and_then(|p| TraceStore::open(p).ok())
         .and_then(|store| store.consent().ok());
     let detected = model.detect(text);
+    if let Ok(spans) = &detected {
+        crate::observation::publish(id, "detected", json!({"detected_count":spans.len()}));
+    }
     let result = detected
         .as_ref()
         .map_err(|e| e.to_string())
@@ -519,6 +625,14 @@ pub fn rewrite_traced(
         }
         Err(code) => json!({"version":2,"status":"error","code":code}),
     };
+    answer["observation_id"] = id.into();
+    if let Ok(result) = &result {
+        crate::observation::publish(
+            id,
+            "replaced",
+            json!({"replacement_count":result.replacement_count}),
+        );
+    }
     if assess {
         let removed: usize = applied
             .iter()
@@ -531,15 +645,13 @@ pub fn rewrite_traced(
             .and_then(|s| s.iter().map(|s| s.score).reduce(f32::max));
         answer["assessment"] = json!({"input_characters":characters,"removed_characters":removed,"replacement_count":applied.len(),"removed_proportion":if characters==0 {0.0} else {removed as f64/characters as f64},"detector_confidence":detected.as_ref().ok().and_then(|s|s.iter().map(|s|s.score).reduce(f32::max)),"residual_confidence":residual,"protected_abstention":outcome=="abstained"});
     }
-    let id = random_id();
     if let Ok(result) = &result {
-        crate::live::publish(text, result, strategy, &id);
+        crate::live::publish(text, result, strategy, id);
     }
-    let full = consent.is_some_and(|c| c.0);
     let trace = Trace {
         schema: 1,
         offset_unit: "utf8".into(),
-        id: id.clone(),
+        id: id.into(),
         timestamp_ms: now_ms(),
         release: env!("CARGO_PKG_VERSION").into(),
         release_manifest_sha256: std::env::var("SAVIOR_RELEASE_MANIFEST_SHA256").ok(),
@@ -562,16 +674,31 @@ pub fn rewrite_traced(
             strategy: strategy.name().into(),
             marker: strategy.marker().map(str::to_owned),
         }),
-        original: full.then(|| text.to_owned()),
-        output: if full { output } else { None },
+        original: Some(text.to_owned()),
+        output,
     };
-    let saved = directory
-        .and_then(|p| TraceStore::open(&p))
-        .and_then(|mut store| store.record(trace, consent.map_or(-1, |c| c.1)));
-    if saved.is_ok() {
-        answer["trace_id"] = id.into();
-    } else {
-        answer["trace_warning"] = "trace_not_recorded".into();
+    crate::observation::publish(
+        id,
+        "completed",
+        json!({"trace":trace,"assessment":answer.get("assessment")}),
+    );
+    let saved = match consent {
+        Some((false, _)) => Ok(TraceRecording::NotConsented),
+        Some((true, generation)) => directory
+            .and_then(|p| TraceStore::open(&p))
+            .and_then(|mut store| store.record(trace, generation)),
+        None => Err("trace_consent_unavailable".into()),
+    };
+    if let Some((true, generation)) = consent {
+        answer["history_generation"] = generation.into();
+    }
+    match saved {
+        Ok(TraceRecording::Saved) => answer["trace_id"] = id.into(),
+        Ok(TraceRecording::NotConsented) => (),
+        Err(_) => {
+            answer["trace_warning"] = "trace_not_recorded".into();
+            crate::observation::publish(id, "recording", json!({"warning":"trace_not_recorded"}));
+        }
     }
     answer
 }

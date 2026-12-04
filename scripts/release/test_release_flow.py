@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -20,10 +21,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def fixture(root):
+    members = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["members"]
     for name in ("package.json", "package-lock.json", "Cargo.toml", "Cargo.lock",
-                 ".claude-plugin/plugin.json", "crates/core/Cargo.toml",
-                 "crates/node/Cargo.toml", "crates/cli/Cargo.toml",
-                 "crates/review/Cargo.toml", "crates/lab/Cargo.toml", "tools/commit_check/Cargo.toml"):
+                 ".claude-plugin/plugin.json", *(f"{member}/Cargo.toml" for member in members)):
         destination = root / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, destination)

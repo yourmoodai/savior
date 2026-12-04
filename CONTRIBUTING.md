@@ -66,6 +66,8 @@ record's owner, status, and relationships. Start with ADR 1 for prompt processin
 ADR 4 for inspection, and ADRs 2 and 5 for distribution. ADR 6 concerns the separate
 development reviewer. ADR 16 owns practical replacement behavior; ADR 17 owns
 contribution review and authorization of costly checks.
+ADR 3 records the explicit proxy rehearsal. The [network guide](docs/network.md#implementation-status)
+tracks native routing and qualification.
 
 ADRs describe enduring boundaries, not implementation logs. Keep their language
 visual and audience-first; put commands, thresholds, and mechanical procedure

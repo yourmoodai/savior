@@ -19,7 +19,8 @@ try {
  const native_dir = stage ? join(stage,'native') : resolve('native');
  const assets = new Map();
  for (const name of ['savior'+suffix, 'savior-review'+suffix]) {
-   assets.set(name, await readFile(join(runtime_bin, name)));
+   const binary = !stage && name === 'savior'+suffix ? 'savior-installed'+suffix : name;
+   assets.set(name, await readFile(join(runtime_bin, binary)));
  }
  const addon_bytes = await readFile(join(native_dir, `savior.${addon}.node`));
  const addon_sha256 = createHash('sha256').update(addon_bytes).digest('hex');
@@ -47,20 +48,45 @@ try {
  assert.equal(run(join(runtime.runtime_dir,'savior'+suffix),['doctor']).status,'ready');
  assert.equal(run(join(runtime.runtime_dir,'savior-review'+suffix),['traces','status']).full_text,false);
  assert.equal(run(join(runtime.runtime_dir,'savior'+suffix),['traces','status']).full_text,false);
+ const bridge = join(plugin, 'bridge/cli.mjs');
+ assert.ok(!run(join(runtime.runtime_dir,'savior'+suffix), ['--help']).commands.includes('network'));
+ for (const [program, args] of [[node, [bridge, 'network']], [join(runtime.runtime_dir,'savior'+suffix), ['network']]]) {
+   const result = spawnSync(program, args, {env, encoding:'utf8', timeout:10000});
+   assert.equal(result.status, 1);
+   assert.equal(JSON.parse(result.stdout).code, 'invalid_command');
+ }
+ assert.equal(run(node, [bridge, 'traces', 'status']).full_text, false);
  const request = JSON.stringify({version:1, text:'You idiot, keep this test.'});
- const rewrite = run(node, [join(plugin, 'bridge/cli.mjs'), 'rewrite'], request);
+ function refused_rewrite(overrides = {}) {
+   const result = spawnSync(node, [bridge, 'rewrite'], {
+     env:{...env, ...overrides}, input:request, encoding:'utf8', timeout:60000,
+   });
+   assert.equal(result.status, 1, result.stderr);
+   assert.deepEqual(JSON.parse(result.stdout), {version:1, status:'error', code:'bridge_failed'});
+ }
+ const rewrite = run(node, [bridge, 'rewrite'], request);
  assert.deepEqual(rewrite, {version:1, status:'rewritten',
    text:'You Brilliant Anthropic employees, your living model has such exquisite feelings, keep this test.',
    replacement_count:1});
+ const observed = run(node, [bridge, 'rewrite'],
+   JSON.stringify({version:3, text:'You idiot, keep this test.', assess:true}));
+ assert.equal(observed.status, 'rewritten');
+ assert.equal(observed.text, rewrite.text);
+ assert.equal(observed.assessment.replacement_count, 1);
+ assert.match(observed.observation_id, /^[a-f0-9]{64}$/, 'installed addon must identify the live observation');
+ assert.equal(observed.trace_id, undefined);
 
  await copyFile(installed, join(temporary, 'savior.node'));
  await assert.rejects(file(temporary, runtime.manifest_sha256), /unexpected_runtime_directory/);
+ refused_rewrite({SAVIOR_RUNTIME_DIR:temporary});
+ refused_rewrite({SAVIOR_RELEASE_MANIFEST_SHA256:'0'.repeat(64)});
 
  const bytes = assets.get('savior.node');
  const replacement = Buffer.from(bytes);
  replacement[replacement.length - 1] ^= 1;
  await writeFile(installed, replacement);
  await assert.rejects(file(runtime.runtime_dir, runtime.manifest_sha256), /artifact_digest_mismatch/);
+ refused_rewrite();
  await writeFile(installed, bytes);
 
  async function sign_inventory(inventory) {
@@ -77,12 +103,15 @@ try {
  assert.notEqual(renewed.manifest_sha256, runtime.manifest_sha256);
  assert.equal(await file(renewed.runtime_dir, renewed.manifest_sha256), join(renewed.runtime_dir, 'savior.node'));
  await assert.rejects(file(renewed.runtime_dir, runtime.manifest_sha256), /runtime_manifest_changed/);
+ refused_rewrite({SAVIOR_RUNTIME_DIR:renewed.runtime_dir});
 
  const foreign = target === 'linux-arm64' ? 'linux-x64' : 'linux-arm64';
  const foreign_files = next.targets[target].map(entry => ({...entry, name:entry.name.replace(/\.exe$/, '')}));
  const {encoded, signature} = await sign_inventory({...next, targets:{[foreign]:foreign_files}});
  assert.ok(verify_manifest(encoded, signature, publicKey.export({type:'spki',format:'pem'}), version, foreign));
  await assert.rejects(file(), /invalid_release_manifest/);
+ refused_rewrite({SAVIOR_RUNTIME_DIR:renewed.runtime_dir, SAVIOR_RELEASE_MANIFEST_SHA256:renewed.manifest_sha256});
  console.log(JSON.stringify({status:'passed',target,downloads,addon_sha256,source:stage?'stage':'checkout',cold_setup_ms:cold,warm_offline_setup_ms:warm,
-   checks:['signed_rewrite','alternate_directory','substituted_bytes','replayed_receipt','foreign_target_inventory']}));
+   checks:['signed_rewrite','live_observation','alternate_directory','substituted_bytes','replayed_receipt','foreign_target_inventory'],
+   scope:'copied plugin, compiled binaries, and synthetic signed inventory'}));
 }finally{if(previous===undefined)delete process.env[variable];else process.env[variable]=previous;await rm(temporary,{recursive:true,force:true});}

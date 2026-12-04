@@ -231,7 +231,7 @@ def main():
             for directory in ('hooks', 'bridge', 'src'):
                 for file in (ROOT / directory).rglob('*'):
                     name = file.relative_to(ROOT).as_posix()
-                    if file.is_file() and file.suffix in ('.ts', '.tsx', '.mjs') and name != 'hooks/distribution.ts':
+                    if file.is_file() and file.suffix in ('.ts', '.tsx', '.mjs', '.js') and name != 'hooks/distribution.ts':
                         if bundle.read(name) != file.read_bytes():
                             parser.error('candidate adapter differs from checkout; rebuild candidate')
     candidate_sha256 = digest(candidate) if candidate else None

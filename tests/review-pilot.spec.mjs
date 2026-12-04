@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -115,6 +116,58 @@ test('pilot restores reconciliation, rejects uncertain or missing history',async
     assert.equal(fs.existsSync('review-result/previous-ledgers/11.zip'),false);
   } finally {
     process.chdir(previous);
+    fs.rmSync(temp,{recursive:true,force:true});
+  }
+});
+
+test('a sealed checkpoint replaces only completed history older than its audit', async () => {
+  const before = '2026-12-04T12:00:00Z';
+  const done = {event:'workflow_dispatch',head_branch:'main',status:'completed',
+    path:'.github/workflows/pr-validation.yml',run_attempt:1};
+  const previous = {...done,id:40,updated_at:'2026-12-04T11:00:00Z'};
+  const producer = {...done,id:41,updated_at:'2026-12-04T12:01:00Z'};
+  const pending = {...done,id:42,updated_at:before};
+  const bytes = Buffer.from('checkpoint test archive');
+  const artifact = {id:400,name:prefix+'checkpoint-v1',workflow_run:{id:41},
+    digest:'sha256:'+createHash('sha256').update(bytes).digest('hex')};
+  const options = fixture({runs:[previous,producer,pending],artifacts:[artifact]});
+  const original = options.github.paginate;
+  const queried = [];
+  let seal = 'sealed pilot checkpoint 400';
+  let charged = false;
+  options.github.paginate = async (method,args) => {
+    if (method!=='jobs') return original(method,args);
+    queried.push(args.run_id);
+    if (args.run_id===41) return [{name:'review / adversarial verdict',run_id:41,run_attempt:1,
+      steps:[{name:'restore pilot budget',conclusion:'success',started_at:before},{name:seal,conclusion:'success'}]}];
+    return charged && args.run_id===40 ? [{run_attempt:2,steps:[{name:'persist pilot reservation',conclusion:'success'}]}] : [];
+  };
+  options.github.rest.actions.downloadArtifact = async () => ({data:bytes});
+  const cwd = process.cwd();
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(),'savior-checkpoint-'));
+  try {
+    process.chdir(temp);
+    await restore(options);
+    assert.ok(!queried.includes(40));
+    assert.ok(queried.includes(42));
+    assert.deepEqual(fs.readFileSync('review-result/previous-ledger.zip'),bytes);
+    queried.length = 0;
+    previous.status = 'in_progress';
+    previous.run_attempt = 2;
+    charged = true;
+    await assert.rejects(restore(options), /reservation artifact is missing/);
+    assert.ok(queried.includes(40));
+    previous.status = 'completed';
+    previous.updated_at = before;
+    await assert.rejects(restore(options), /reservation artifact is missing/);
+    previous.updated_at = '2026-12-04T11:00:00Z';
+    seal = 'sealed pilot checkpoint 999';
+    await assert.rejects(restore(options), /reservation artifact is missing/);
+    seal = 'sealed pilot checkpoint 400';
+    artifact.digest = 'sha256:'+'0'.repeat(64);
+    await assert.rejects(restore(options), /checkpoint digest mismatch/);
+  } finally {
+    process.chdir(cwd);
     fs.rmSync(temp,{recursive:true,force:true});
   }
 });

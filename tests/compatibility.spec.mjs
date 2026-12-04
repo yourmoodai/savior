@@ -6,7 +6,15 @@ import {catalog} from '../hooks/compatibility-catalog.js';
 
 test('adapter selection is exact and follows the qualified native client pin', () => {
   const version=JSON.parse(readFileSync(new URL('../tools/host/package.json',import.meta.url))).dependencies['@anthropic-ai/claude-code'];
-  assert.equal(select_adapter(version)?.id,'composer_2_1_322');
+  const lock = JSON.parse(readFileSync(new URL('../tools/host/package-lock.json', import.meta.url)));
+  assert.equal(lock.packages['node_modules/@anthropic-ai/claude-code'].version, version);
+  assert.ok(select_adapter(version), 'the pinned host requires an exact adapter mapping');
+  const current = select_adapter('2.1.334');
+  const previous = select_adapter('2.1.330');
+  assert.equal(current?.id, 'composer_2_1_334');
+  assert.equal(previous?.id, 'composer_2_1_322');
+  assert.notEqual(current.types_sha256, previous.types_sha256);
+  assert.notEqual(current.typecheck, previous.typecheck);
   for (const candidate of ['2.1.321','2.1.323','3.0.0','2.1.322-dev','2.1.322 (Claude Code)',undefined]) {
     assert.equal(select_adapter(candidate),null);
   }
@@ -26,6 +34,6 @@ test('client probe failure refuses and a session retains one API contract', asyn
   assert.match(client.status,/unsupported/);
   assert.equal(await client.check(async()=>({version:'2.1.322'})),false);
   client.reset();
-  assert.equal(await client.check(async()=>({version:'2.1.322'})),true);
+  assert.equal(await client.check(async()=>({version:'2.1.334'})),true);
   assert.equal(await client.check(async()=>{throw Error('must not reprobe')}),true);
 });

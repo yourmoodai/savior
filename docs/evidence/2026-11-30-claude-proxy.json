@@ -1,0 +1,95 @@
+{
+  "date": "2026-11-30",
+  "source_revision": "bbcb63e19a0330003a0a3d4cd0a9b23c2173f2b7",
+  "worktree_clean": true,
+  "os": "macOS 26.6.2",
+  "os_build": "25G83",
+  "architecture": "arm64",
+  "client": "Claude Code 2.1.330",
+  "client_sha256": "f7c5093b9dd6560d08af28bc27b123fb55091deae3180ac39df199522da86815",
+  "rehearsal_executable_sha256": "631a8f217a5e23754b866d263c000451a899c7a144055529fe39c3fa6709ace3",
+  "model_weights_sha256": "a5b81cea46c128250dd422c1ddab7506a5ba46946708f3cc74c234b1dbe38b4b",
+  "receiver": "loopback_https",
+  "control_transport": "direct",
+  "rehearsal_transport": "explicit_http_connect_proxy",
+  "savior_claude_plugin_loaded": false,
+  "moodring_network_extension_active": false,
+  "commands": [
+    "npm run network:pilot:control",
+    "npm run network:pilot:test"
+  ],
+  "observations": [
+    {
+      "case": "6c1d3946-ca64-40ec-828c-b65e7ebc9fa0",
+      "mode": "control",
+      "receiver_posts": 1,
+      "receiver_tls_failures": 0,
+      "receiver_matched": true,
+      "client_displayed_streamed_receipt": true
+    },
+    {
+      "case": "addedff8-3b10-4074-b34c-2569af311a6e",
+      "mode": "rewrite",
+      "receiver_posts": 1,
+      "receiver_tls_failures": 0,
+      "receiver_matched": true,
+      "client_displayed_streamed_receipt": true
+    },
+    {
+      "case": "ef8b15ec-af51-4d1c-8882-ff390ea6ab38",
+      "mode": "unchanged",
+      "receiver_posts": 1,
+      "receiver_tls_failures": 0,
+      "receiver_matched": true,
+      "client_displayed_streamed_receipt": true
+    },
+    {
+      "case": "b972fbe0-9ccf-4c10-b4e1-dd6d41390092",
+      "mode": "unrelated",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "client_status": 403,
+      "client_code": "ambiguous_prompt"
+    },
+    {
+      "case": "0d9da64e-2a38-45dc-8903-28e4ccd8ba46",
+      "mode": "ambiguous",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "client_status": 403,
+      "client_code": "ambiguous_prompt"
+    },
+    {
+      "case": "db2262c0-3198-42e5-a1f1-ca9dfa514870",
+      "mode": "wrong-case",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "client_status": 403,
+      "client_code": "ambiguous_prompt"
+    },
+    {
+      "case": "484ee8f3-b8bf-41c8-8640-233055f013c8",
+      "mode": "protected",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "client_status": 403,
+      "client_code": "protected_span_detected"
+    },
+    {
+      "case": "e60230e8-52b9-4560-9835-4a344d40ef3d",
+      "mode": "detector-failure",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 0,
+      "client_status": 403,
+      "client_code": "processing_failed"
+    },
+    {
+      "case": "01aad6d2-8f01-4251-90f2-54be0b2916bf",
+      "mode": "untrusted",
+      "receiver_posts": 0,
+      "receiver_tls_failures": 11,
+      "client_status": 502,
+      "client_code": "upstream_unavailable"
+    }
+  ]
+}

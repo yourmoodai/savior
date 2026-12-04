@@ -108,3 +108,15 @@ class HostFixtureTests(unittest.TestCase):
         (self.root / 'runtime-manifest.json').unlink()
         with self.assertRaisesRegex(ValueError, 'startup_requires_packaged_candidate'):
             prepare(self.root, self.home, 'startup_failure')
+
+    def test_source_fixture_relocates_only_its_build_receipt(self):
+        (self.root / 'runtime-manifest.json').unlink()
+        native = self.root / 'native'
+        native.mkdir()
+        path = native / 'linux-x64.build.json'
+        receipt = {'checkout': str(self.root.resolve()), 'target': 'linux-x64', 'sha256': 'a' * 64, 'bytes': 123}
+        path.write_text(json.dumps(receipt))
+        plugin = prepare(self.root, self.home, 'worker_exit')
+        self.assertEqual(json.loads((plugin / 'native' / path.name).read_text()),
+                         {**receipt, 'checkout': str(plugin.resolve())})
+        self.assertEqual(json.loads(path.read_text()), receipt)

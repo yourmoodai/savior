@@ -170,6 +170,7 @@ jobs:
           REVIEW_TEST_EVIDENCE: ${{ runner.temp }}/review-tests.json
         run: python3 tools/adversarial_reviewer/run_ci.py
       - name: snapshot budget after completion or cancellation
+        id: settle
         if: always() && needs.scope.outputs.enabled == 'true' && hashFiles('review-result/ledger.db') != ''
         run: python3 tools/adversarial_reviewer/settle.py review-result
       - name: preserve validated review cache
@@ -190,6 +191,22 @@ jobs:
             review-result/recovery/settled.json
           retention-days: 90
           if-no-files-found: error
+      - name: save cumulative pilot checkpoint
+        id: checkpoint
+        if: >-
+          !cancelled() && steps.settle.outcome == 'success' &&
+          steps.preflight.outputs.history_restored == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: haiku45-pilot-20261015-checkpoint-v1
+          path: review-result/recovery/ledger.db
+          overwrite: true
+          retention-days: 90
+          if-no-files-found: error
+      - name: sealed pilot checkpoint ${{ steps.checkpoint.outputs.artifact-id }}
+        if: ${{ !cancelled() && steps.checkpoint.outcome == 'success' }}
+        run: echo 'recorded cumulative ledger'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: adversarial-report

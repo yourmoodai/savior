@@ -16,7 +16,7 @@ its remote model calls do not authorize remote prompt processing.
 | --- | --- | --- |
 | [1. Prompt boundary](0001-local-span-replacement.md) | Accepted | Rust transformation, protected text, adapters, refusal, and draft recovery. |
 | [2. Release evidence](0002-release-and-quality-evidence.md) | Accepted for qualification | Artifact identity, native-client evidence, default promotion, and claim limits. |
-| [3. Proxy adapter](0003-future-egress-enforcement.md) | Proposed | Transport reconstruction and evidence required for stronger egress claims. |
+| [3. Proxy adapter](0003-future-egress-enforcement.md) | Accepted for development | Explicit proxy rehearsal and evidence required for native routing and egress claims. |
 | [4. Consented traces](0004-consented-local-traces.md) | Accepted for implementation | Retention consent, trace authority, inspection, and deletion. |
 | [5. Platform signing](0005-sign-binaries-before-release.md) | Accepted for implementation | Publisher trust, final-byte identity, native acceptance, and promotion. |
 | [6. Review routing](0006-qualify-review-model-routing.md) | Accepted; activation gated | Development-review roles, model qualification, spending boundaries, and waivers. |
@@ -26,7 +26,9 @@ its remote model calls do not authorize remote prompt processing.
 | [10. Frozen review evidence](0010-freeze-review-evidence-before-inference.md) | Proposed; implementation merged | Immutable source evidence, coverage, capacity, and planning admission. |
 | [11. Runtime uncertainty](0011-disclose-runtime-review-uncertainty.md) | Proposed; implementation merged | Disclosure alternative to ADR 10's blanket dispatch abstention. |
 | [12. Approval before builds](0012-approve-before-building.md) | Accepted for implementation | Revision-bound source approval, downstream validation, and readiness. |
+| [13. Trace history](0013-require-consent-for-all-trace-history.md) | Accepted | Consent for retaining outcomes, including records without prompt text. |
 | [14. Native addon handoff](0014-bind-native-addons-to-reviewed-source.md) | Proposed | Source review, native qualification, packaging, and loader provenance. |
+| [15. Moodring pilot](0015-distribute-the-moodring-pilot.md) | Deferred | Pilot distribution, installed native rehearsal, and independent tester evidence. |
 | [16. Emotional privacy](0016-local-emotional-privacy.md) | Accepted release contract; implementation and qualification required | Individual-word masking, contextual neutralization, and cold-inclusive p99 < 50 ms through 20,000 input tokens. |
 | [17. PR authorization](0017-authorize-costly-pr-validation.md) | Accepted for implementation; activation gated | Conditional human approval, required bot assessment, and trusted readiness. |
 
@@ -36,6 +38,7 @@ Unmerged proposals do not change accepted boundaries or establish activation.
 ## Relationships and lifecycle
 
 - ADR 4 supersedes only ADR 1's original blanket persistence prohibition.
+  ADR 13 requires consent for retaining text-free outcome history as well.
   ADR 7 changes only the development-prerelease signing prerequisite in ADR 5.
 - ADRs 8 and 9 propose separate changes to ADR 6. ADR 11 proposes a narrow change
   to ADR 10. Keep these decisions independently reviewable; they have different

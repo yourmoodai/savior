@@ -39,17 +39,15 @@ fn event() -> Trace {
     }
 }
 #[test]
-fn default_is_metadata_only_and_revocation_wins() {
+fn default_records_nothing_and_revocation_wins() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().canonicalize().unwrap();
     let mut store = TraceStore::open(&path).unwrap();
     let e = event();
     let id = e.id.clone();
     store.record(e, 0).unwrap();
-    let saved = store.get(&id).unwrap();
-    assert!(saved["original"].is_null());
-    assert!(saved["output"].is_null());
-    assert!(saved["decision"]["marker"].is_null());
+    assert!(store.get(&id).is_err());
+    assert_eq!(store.status().unwrap()["events"], 0);
     assert!(
         !std::fs::read(path.join("traces.sqlite3"))
             .unwrap()
@@ -66,7 +64,136 @@ fn default_is_metadata_only_and_revocation_wins() {
     let e = event();
     let id = e.id.clone();
     store.record(e, generation).unwrap();
-    assert!(store.get(&id).unwrap()["original"].is_null());
+    assert!(store.get(&id).is_err());
+    assert_eq!(store.status().unwrap()["events"], 1);
+    store.set_consent(true).unwrap();
+    let stale = event();
+    let stale_id = stale.id.clone();
+    store.record(stale, generation).unwrap();
+    assert!(store.get(&stale_id).is_err());
+}
+
+#[test]
+fn opening_a_revoked_store_expires_records_and_their_projection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().canonicalize().unwrap();
+    let mut store = TraceStore::open(&path).unwrap();
+    store.set_consent(true).unwrap();
+    let generation = store.consent().unwrap().1;
+    let trace = event();
+    let id = trace.id.clone();
+    store.record(trace, generation).unwrap();
+    store.set_consent(false).unwrap();
+    drop(store);
+    rusqlite::Connection::open(path.join("traces.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE traces SET timestamp_ms=?1 WHERE id=?2",
+            rusqlite::params![now_ms() - RETENTION_MS - 1, id],
+        )
+        .unwrap();
+    // Simulate a failed managed-file cleanup, then restore access and reopen.
+    let projection = path.join("traces.parquet");
+    std::fs::create_dir(&projection).unwrap();
+    assert!(TraceStore::open(&path).is_err());
+    std::fs::remove_dir(&projection).unwrap();
+    std::fs::write(&projection, b"expired synthetic projection").unwrap();
+    let mut store = TraceStore::open(&path).unwrap();
+    assert!(store.get(&id).is_err());
+    assert!(!path.join("traces.parquet").exists());
+    let submitted = event();
+    let submitted_id = submitted.id.clone();
+    store.record(submitted, generation).unwrap();
+    assert!(store.get(&submitted_id).is_err());
+}
+
+#[test]
+fn cancelled_dispositions_remain_filterable_after_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().canonicalize().unwrap();
+    let mut store = TraceStore::open(&path).unwrap();
+    store.set_consent(true).unwrap();
+    let trace = event();
+    let id = trace.id.clone();
+    store.record(trace, store.consent().unwrap().1).unwrap();
+    store.disposition(&id, "cancelled").unwrap();
+    assert_eq!(store.list(i64::MAX, "cancelled", 1).unwrap().len(), 1);
+    drop(store);
+    // The earlier writer changed the payload without updating the filter column.
+    let legacy = rusqlite::Connection::open(path.join("traces.sqlite3")).unwrap();
+    legacy
+        .execute("UPDATE traces SET outcome='rewritten' WHERE id=?1", [&id])
+        .unwrap();
+    legacy.pragma_update(None, "user_version", 0).unwrap();
+    drop(legacy);
+    let store = TraceStore::open(&path).unwrap();
+    assert_eq!(store.list(i64::MAX, "cancelled", 1).unwrap()[0]["id"], id);
+    assert!(store.list(i64::MAX, "rewritten", 1).unwrap().is_empty());
+}
+
+#[test]
+fn history_preference_defaults_no_and_survives_reopening() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().canonicalize().unwrap();
+    let store = TraceStore::open(&path).unwrap();
+    assert_eq!(store.status().unwrap()["onboarding_complete"], false);
+    assert!(!store.consent().unwrap().0);
+    store.set_consent(false).unwrap();
+    drop(store);
+    let store = TraceStore::open(&path).unwrap();
+    assert_eq!(store.status().unwrap()["onboarding_complete"], true);
+    assert!(!store.consent().unwrap().0);
+    store.set_consent(true).unwrap();
+    drop(store);
+    let store = TraceStore::open(&path).unwrap();
+    assert!(store.consent().unwrap().0);
+    assert_eq!(store.status().unwrap()["onboarding_complete"], true);
+}
+
+#[test]
+fn failures_and_cancellations_require_history_consent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().canonicalize().unwrap();
+    let mut store = TraceStore::open(&path).unwrap();
+    for outcome in ["failed", "cancelled"] {
+        let mut failure = event();
+        failure.original = None;
+        failure.output = None;
+        failure.decision = None;
+        failure.outcome = outcome.into();
+        failure.disposition = if outcome == "cancelled" {
+            "cancelled"
+        } else {
+            "blocked"
+        }
+        .into();
+        failure.code = Some("inference_failed".into());
+        let id = failure.id.clone();
+        store.record(failure.clone(), 0).unwrap();
+        assert!(store.get(&id).is_err());
+        store.set_consent(true).unwrap();
+        let generation = store.consent().unwrap().1;
+        store.record(failure, generation).unwrap();
+        assert_eq!(store.get(&id).unwrap()["outcome"], outcome);
+        store.set_consent(false).unwrap();
+    }
+}
+
+#[test]
+fn existing_explicit_consent_migrates_without_reprompting() {
+    for enabled in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().canonicalize().unwrap();
+        let legacy = rusqlite::Connection::open(path.join("traces.sqlite3")).unwrap();
+        legacy.execute_batch("CREATE TABLE trace_settings(id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, generation INTEGER NOT NULL);").unwrap();
+        legacy
+            .execute("INSERT INTO trace_settings VALUES(1,?1,3)", [enabled])
+            .unwrap();
+        drop(legacy);
+        let store = TraceStore::open(&path).unwrap();
+        assert_eq!(store.consent().unwrap(), (enabled, 3));
+        assert_eq!(store.status().unwrap()["onboarding_complete"], true);
+    }
 }
 #[test]
 fn exact_decisions_retention_annotations_and_delete() {
@@ -172,9 +299,11 @@ fn interrupted_snapshot_is_recoverable_without_losing_journal() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().canonicalize().unwrap();
     let mut store = TraceStore::open(&path).unwrap();
+    store.set_consent(true).unwrap();
+    let generation = store.consent().unwrap().1;
     let value = event();
     let id = value.id.clone();
-    store.record(value, 0).unwrap();
+    store.record(value, generation).unwrap();
     drop(store);
     std::fs::write(
         path.join("traces.parquet.partial"),

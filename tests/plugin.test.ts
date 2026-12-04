@@ -1,3 +1,4 @@
+import {recover_submission} from '../hooks/register';
 import {Runtime} from '../hooks/runtime';
 import {read_result} from '../src/protocol';
 import { test as engine_test, expect, mock, type TestBody } from 'claude-code/testing';
@@ -46,6 +47,70 @@ test('only replacement text reaches downstream', async ($, on) => {
   on('prompt.submit', ($, e) => { forwarded = e.text; return { text: e.text }; });
   await $.prompt.submit(prompt);
   expect(forwarded).toBe(replacement);
+});
+
+test('recovery returns the settled submission after a post-delivery timeout', async ($, on) => {
+  let deliveries = 0, replays = 0;
+  on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:0,stdout:JSON.stringify({version:1,status:'rewritten',text:replacement}),stderr:''}}));
+  on('ui.invalidate', () => ({value:undefined}));
+  on('prompt.submit', async (host, event, next) => {
+    deliveries++;
+    const accepted = {text:event.text};
+    const settled = Object.assign(async () => { replays++; return accepted; }, next, {
+      called:true, error:{kind:'timeout' as const, budget:1000},
+    });
+    return await recover_submission(host, event, settled) ?? {drop:'missing recovery result'};
+  });
+  const result = await $.prompt.submit(prompt);
+  expect(result.text).toBe(replacement);
+  expect(deliveries).toBe(1);
+  expect(replays).toBe(1);
+});
+
+test('live delivery survives trace failure and cannot block forwarding', async ($, on) => {
+  const observation_id = 'a'.repeat(64);
+  let forwarded = '', published = false;
+  on('process.run', ($, e) => {
+    if (e.argv.includes('live')) {
+      expect(e.argv.slice(-2)).toEqual([observation_id, 'forwarded']);
+      published = true;
+      throw Error('synthetic viewer unavailable');
+    }
+    return {value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:0,stdout:JSON.stringify({version:2,status:'rewritten',text:replacement,observation_id,trace_warning:'trace_not_recorded'}),stderr:''}};
+  });
+  on('ui.invalidate', () => ({value:undefined}));
+  on('prompt.submit', ($, e) => {forwarded=e.text;return {text:e.text};});
+  await $.prompt.submit(prompt);
+  expect(forwarded).toBe(replacement);
+  expect(published).toBe(true);
+});
+
+test('invalid observation identifiers never reach forwarding', async ($, on) => {
+  for (const observation_id of ['invalid', '../private', 'a'.repeat(65)]) {
+    expect(() => read_result({version:2,status:'rewritten',text:replacement,observation_id})).toThrow('invalid_response');
+  }
+  on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:0,stdout:JSON.stringify({version:2,status:'rewritten',text:replacement,observation_id:'invalid'}),stderr:''}}));
+  let forwarded = false;
+  on('prompt.submit', ($, e) => {forwarded=true;return {text:e.text};});
+  expect(await $.prompt.submit(prompt)).toHaveProperty('drop');
+  expect(forwarded).toBe(false);
+});
+
+test('downstream cancellation publishes one terminal disposition to live and history', async ($, on) => {
+  const id = 'b'.repeat(64);
+  const receipts: string[][] = [];
+  on('process.run', (_host, e) => {
+    if (e.argv.includes('traces')) receipts.push(e.argv.slice(-3));
+    return {value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:0,stdout:JSON.stringify({version:2,status:'rewritten',text:replacement,trace_id:id,observation_id:id}),stderr:''}};
+  });
+  on('ui.invalidate', () => ({value:undefined}));
+  on('session.end', ($, e) => ({sessionId:e.sessionId}));
+  on('prompt.submit', async () => {
+    await $.session.end({reason:'clear',sessionId:'synthetic-session',resume:{id:'synthetic-session'}});
+    throw Error('synthetic downstream failure');
+  });
+  await $.prompt.submit(prompt);
+  expect(receipts).toEqual([['live',id,'cancelled'],['disposition',id,'cancelled']]);
 });
 
 test('process failure refuses without forwarding or duplicating host recovery', async ($, on) => {

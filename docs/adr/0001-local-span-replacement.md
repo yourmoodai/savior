@@ -4,11 +4,11 @@ Date: 2026-10-12
 
 ## Status
 
-Accepted. Savior's local transformation core is the product boundary; Claude
-Code is the current adapter. [ADR 4](0004-consented-local-traces.md) supersedes
-only this record's original prohibition on persistence, permitting explicitly
-consented local inspection. [ADR 2](0002-release-and-quality-evidence.md) owns
-release evidence; [ADR 3](0003-future-egress-enforcement.md) owns proposed proxy research.
+Accepted. Rust owns local transformation; Claude Code supplies the qualified
+submission adapter. [ADR 4](0004-consented-local-traces.md) supersedes only this
+record's blanket persistence prohibition, permitting consented local inspection.
+[ADR 2](0002-release-and-quality-evidence.md) owns release evidence;
+[ADR 3](0003-future-egress-enforcement.md) owns the network gateway boundary.
 
 [ADR 16](0016-local-emotional-privacy.md) owns individual-word masking,
 contextual emotional neutralization, and the cold-inclusive p99 < 50 ms
@@ -17,69 +17,61 @@ establish their implementation or qualification.
 
 ## Context
 
-A draft is unsent text in the host's prompt box. Prompt input is user-authored
-material prepared for an AI request. An adapter connects that host or transport
-to Savior's local replacement core before a submission continues to a provider.
-A span is a range of source text selected for replacement. Protected text, such
-as code or quoted material, can make that edit unsafe even when detection found
-an offensive phrase.
+A draft is unsent text in a host's prompt box. An adapter submits that text to
+Savior's local core, which detects phrases and selects ranges called spans for
+replacement. An edit can be unsafe when a span overlaps protected code or quoted
+material. Keeping these rules independent of the host lets another adapter reuse
+the same transformation contract.
 
-```text
-host prompt box → adapter → Rust detection and replacement → adapter → provider
+```mermaid
+flowchart LR
+    prompt["Prompt box"] --> adapter["Submission adapter"]
+    adapter --> core["Rust core"]
+    core -->|processed text| continuation["Adapter continuation"]
+    continuation --> provider["AI provider"]
+    adapter -->|incompatible client| refusal["Refuse submission"]
+    core -->|processing refused| refusal
 ```
 
-This picture follows a supported submission. It does not account for other
-traffic the host may send.
+The diagram follows a supported submission through a loaded adapter. A refusal
+stops delivery. The host owns draft recovery and can send other traffic.
 
-Users need control over emotional disclosure at that boundary without depending
-on one host forever. Task facts, urgency, criticism, and requested emotional
-content must survive an edit. Savior cannot establish anonymity, control over
-unsubmitted drafts outside its process, or control of host telemetry.
+Users need control over emotional disclosure at submission. Edits must
+preserve task facts, urgency, criticism, and requested emotional content.
+Savior cannot establish anonymity or control unsubmitted drafts outside its
+process, host telemetry, or provider policy.
 
 ## Decision
 
-Rust owns detection, span normalization, protected-text checks, replacement, and
-content-free errors. Adapters transport requests and results without duplicating
-text semantics. The Claude Code integration supplies the current submission
-path; future adapters must preserve the same contract.
+Rust owns detection, span normalization, protected-text checks, replacement,
+and content-free errors. Adapters transport requests and results; new adapters
+must preserve this contract rather than duplicate text semantics.
 
 The supported path is a non-slash submission whose `prompt.submit` origin is
-`composer`, the host's name for the prompt box. The handler calls
-`next({...e, text: processed})` after successful processing and returns `drop`
-on refusal. This is the **verified mod boundary**: evidence about this handler
-and its continuation, scoped to the client, artifact, and cases tested.
+`composer`, the host's name for the prompt box. Only successfully processed text
+continues; failures refuse the submission. This is the **verified mod boundary**,
+scoped to the client, artifact, and cases tested.
 Slash commands, programmatic origins, tools, and earlier host records are outside
-it. A Claude mod is packaged and installed through Claude's `plugin` commands;
-these names do not describe two different Savior integrations.
+it. Claude packages this mod as a plugin; those names refer to one integration.
 
-Do not broaden this decision into `session.append` rewriting. That event includes
-conversation content beyond the user's draft, including protected material.
-Filtering it needs a separate field and origin contract, fidelity tests, and
-compatibility with managed host policies. A network proxy and whole-host egress
-control also require their own evidence; neither follows from a successful mod.
+Rewriting `session.append` would include conversation content beyond the user's
+draft. It requires its own field and origin contract, fidelity tests, and
+compatibility with managed host policies. Network interception and whole-host
+egress control likewise need separate evidence under ADR 3.
 
 ### Client API compatibility
 
-Treat the mod API as a versioned adapter dependency. The
-[upstream interface](https://github.com/anthropics/claude-code/blob/main/mods/README.md)
-can change between client releases. Patch-version similarity does not establish
-compatibility: draft recovery already changes behavior without changing the
-replacement protocol.
+Bind each exact client version to one adapter contract and a pinned interface snapshot.
+Qualify its draft lifecycle. Similar version numbers
+and release discovery do not grant support. Unknown versions, ambiguous matches,
+and failed version probes refuse supported submissions before processing.
+Select compatible entry modules before parsing or registering them; share an
+adapter only after qualifying the same API and draft behavior.
 
-Map exact client versions to one adapter contract and pinned interface snapshot.
-Unknown versions, ambiguous matches, and failed probes refuse supported submissions
-before processing. Discovery never edits that reviewed mapping. Share an adapter
-only after qualifying the same API and draft lifecycle; keep text semantics in Rust.
-
-Select API entry modules before an incompatible module can be parsed or registered.
-Different API contracts need independently qualified entries and distribution
-under ADR 2. The [compatibility guide](../releases.md#client-compatibility) owns
-the current catalog, module selection, version pins, and qualification procedure.
-
-If a changed client cannot load the mod or register its refusal handler, the mod
-cannot block anything. A version guard inside a loaded mod is defense at that
-boundary, not independent egress control. Unknown clients must never be described
-as protected merely because a plugin installation command succeeded.
+These checks operate inside a loaded adapter. If the host cannot load it or
+register refusal, the mod cannot block submissions. Installation alone never
+establishes protection. The [compatibility guide](../releases.md#client-compatibility)
+owns version mappings, selection mechanics, and qualification procedures.
 
 ## Invariants & Abstention
 
@@ -89,8 +81,8 @@ as protected merely because a plugin installation command succeeded.
 - Preserve unmatched text exactly. Runtime inference stays local and offline.
 - Leave draft recovery to the qualified host. Savior must not read or fill the
   prompt box on refusal, overwrite newer input, or revive cancelled work.
-  Verify retention and an exact retry in the actual client; `drop` alone does
-  not establish draft retention or provider receipt.
+  Verify retention and an exact retry in the actual client; a handler's refusal
+  result alone does not establish draft retention or provider receipt.
 - Original prompts never enter logs, errors, or training data. Persistence is
   prohibited except under ADR 4's separate consent and retention contract.
 - A disabled or bypassed adapter provides no protection. Detection can miss
@@ -99,9 +91,9 @@ as protected merely because a plugin installation command succeeded.
 
 ## Consequences
 
-Visible refusal gives the user a chance to resolve a failed edit. Keeping text
-semantics in Rust lets another adapter replace the host integration without
-changing that behavior. It also limits claims to the paths actually tested.
+Visible refusal lets the user resolve a failed edit. Sharing Rust semantics
+makes adapters replaceable, but each host still needs API and draft-recovery
+qualification. Claims remain limited to the paths actually tested.
 
 ### Open questions
 
@@ -111,17 +103,9 @@ platform failures? These questions remain unresolved.
 
 ### Related mod designs
 
-Qualification on 2026-11-11 found that Claude 2.1.322 restores a refused composer
-draft itself. Filling the draft before returning `drop` duplicated the retry.
-This host behavior is part of the tested compatibility boundary; requalify it
-when changing the client pin. Handler mocks do not model that terminal lifecycle.
-
-Anthropic's [mod interface](https://github.com/anthropics/claude-code/blob/main/mods/README.md)
-provides continuation and refusal hooks plus an engine test kit. Those tests
-exercise handler contracts; actual-client delivery needs a receiver observation.
-[Redact](https://github.com/karanb192/claude-code-redact) additionally rewrites
-conversation rows and documents records outside that interception, including
-headless queue records created before `prompt.submit`.
-[Managed security](https://github.com/anthropics/claude-code/blob/main/mods/sec-default/README.md)
-also constrains user-mod access to some appended rows. These designs inform the
-boundary; their tests cannot qualify Savior or establish coverage of every route.
+The [compatibility guide](../releases.md#related-mod-designs) preserves the
+upstream interface and related designs. The
+[dated host evidence](../evaluation.md#claude-21322-interception-check) records
+why the qualified host owns draft recovery; requalify that behavior when changing
+the client pin. Neither handler mocks nor another mod's tests qualify Savior's
+delivery or coverage.

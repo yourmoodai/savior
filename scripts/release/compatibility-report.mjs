@@ -23,7 +23,7 @@ async function files_in(directory) {
 export async function qualification_inputs() {
   const files = ['package.json','package-lock.json','.gitattributes','scripts/fetch-types.mjs',
     '.github/workflows/compatibility.yml','.github/actions/model-cache/action.yml',
-    ...catalog.adapters.map(adapter=>adapter.typecheck),
+    'tsconfig/plugin.json', ...catalog.adapters.map(adapter=>adapter.typecheck),
     'scripts/test-installed-mod.py','tests/plugin.test.ts','tests/fixtures/host-failure.mjs',
     ...await files_in('hooks'), ...await files_in('src'),
     ...await files_in('scripts/release'), ...await files_in('scripts/bench'),

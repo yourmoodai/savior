@@ -1,24 +1,34 @@
 #!/usr/bin/env node
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { packaged, runtime_file } from './runtime.mjs';
 const require = createRequire(import.meta.url);
 const max_bytes = 65_536; // 64 KiB
+let observation_id;
 const allowed_errors = new Set(['invalid_input','invalid_span','invalid_options','protected_span_detected','model_unavailable','model_incompatible','inference_failed','processing_timeout','busy','invalid_request','invalid_command','model_not_configured','policy_unavailable']);
 
 async function main() {
   const command = process.argv[2];
-  if (!command || command === '--help') { process.stdout.write('savior rewrite | doctor | inspect | traces status|enable|disable|export|delete | watch [--view spans|span-diff|prompt-diff]\n'); return; }
-  const root=fileURLToPath(new URL('..',import.meta.url));
-  if (['inspect','traces','watch'].includes(command)) {
-    if (existsSync(join(root,'release.json')) && !process.env.SAVIOR_RUNTIME_DIR) {
-      const {prepare_runtime}=await import('./bootstrap.mjs');
-      process.env.SAVIOR_RUNTIME_DIR=(await prepare_runtime()).runtime_dir;
+  if (!command || command === '--help') { process.stdout.write('savior rewrite | doctor | inspect | traces status|enable|disable|export|delete | watch [--view spans|span-diff|prompt-diff]' + (packaged ? '' : ' | network') + '\n'); return; }
+  if (command === 'network') {
+    if (packaged) throw Error('invalid_command');
+    const args = process.argv.slice(3);
+    const binary = await runtime_file(process.platform === 'win32' ? 'savior-network.exe' : 'savior-network');
+    if (typeof process.execve === 'function' && process.platform !== 'win32') {
+      process.execve(binary, [binary, ...args]);
+    } else {
+      // Serving requires ownership of the listening process for the lifetime of this command.
+      if (args[0] === 'serve' || args[0] === 'pilot') throw Error('invalid_command');
+      process.exitCode = spawnSync(binary, args, {stdio:'inherit'}).status ?? 1;
     }
-    const binary=join(process.env.SAVIOR_RUNTIME_DIR || join(root,'target/release'),(command==='watch'?'savior':'savior-review')+(process.platform==='win32'?'.exe':''));
-    if (command==='watch') {
+    return;
+  }
+  if (['inspect','traces','watch'].includes(command)) {
+    const name = (command === 'watch' ? 'savior' : 'savior-review') +
+      (process.platform === 'win32' ? '.exe' : '');
+    const binary = await runtime_file(name, {setup:true});
+    if (command === 'watch') {
       const child=spawn(binary,process.argv.slice(2),{stdio:'inherit'});
       const interrupt=()=>child.kill('SIGINT');
       const terminate=()=>child.kill('SIGTERM');
@@ -60,11 +70,12 @@ async function main() {
     text = request.text;
     assess = request.version >= 2 && request.assess === true;
     trace = request.version === 3;
+    if (trace) observation_id = randomBytes(32).toString('hex');
   }
-  const { loadDetector } = process.env.SAVIOR_RUNTIME_DIR ? require(join(process.env.SAVIOR_RUNTIME_DIR,'savior.node')) : require('../native/index.cjs');
+  const { loadDetector } = require(await runtime_file('savior.node'));
   const detector = await loadDetector({ modelDir, threshold, policy, detector: process.env.SAVIOR_DETECTOR ?? 'bert' });
   if (command === 'doctor') { process.stdout.write(JSON.stringify({ version:1, status:'ready' }) + '\n'); return; }
-  if (trace) { process.stdout.write(await detector.rewriteTraced(text,replacementOptions,assess)+'\n'); return; }
+  if (trace) { process.stdout.write(await detector.rewriteTraced(text,replacementOptions,assess,observation_id)+'\n'); return; }
   if (assess) {
     const result = await detector.assess(text, replacementOptions);
     const a = result.assessment;
@@ -78,7 +89,7 @@ async function main() {
 }
 main().catch(error => {
   const code = allowed_errors.has(error?.message) ? error.message : 'bridge_failed';
-  if (process.argv[2] !== 'watch') process.stdout.write(JSON.stringify({ version:1, status:'error', code }) + '\n');
+  if (process.argv[2] !== 'watch') process.stdout.write(JSON.stringify({ version:1, status:'error', code, ...(observation_id ? {observation_id} : {}) }) + '\n');
   if (process.env.LOG_LEVEL !== 'silent') process.stderr.write(`savior: ${code}\n`);
   process.exitCode = 1;
 });

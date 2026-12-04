@@ -11,6 +11,8 @@ dist/
 __pycache__/
 target/
 native/*.node
+native/*.build.json
+native/*.build.json.*.tmp
 native/index.cjs
 # npm run build generates this file. Release staging compares it with crates/node/api-v1.d.ts.
 native/index.d.ts

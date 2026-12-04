@@ -10,7 +10,7 @@
 export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1'
 
 export declare class Detector {
-  rewriteTraced(text: string, options?: ReplacementOptions | undefined | null, assess?: boolean | undefined | null): Promise<string>
+  rewriteTraced(text: string, options?: ReplacementOptions | undefined | null, assess?: boolean | undefined | null, observationId?: string | undefined | null): Promise<string>
   assess(text: string, options?: ReplacementOptions | undefined | null): Promise<AssessedRewrite>
   detect(text: string): Promise<DetectionResult>
   rewrite(text: string, options?: ReplacementOptions | undefined | null): Promise<RewriteResult>
