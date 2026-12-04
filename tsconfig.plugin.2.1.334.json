@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.plugin.json",
+  "files": [".cache/host-types/composer_2_1_334/claude-code.d.ts"]
+}

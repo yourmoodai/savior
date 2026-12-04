@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {child} from '../scripts/bench/common.mjs';
 import {hostStream, hostCases, requiredStages} from '../scripts/bench/host.mjs';
+import {select_adapter} from '../hooks/compatibility.ts';
 import {validateMatrix} from '../scripts/release/host-matrix.mjs';
 import {environmentSample} from '../scripts/bench/performance.mjs';
 
@@ -73,7 +74,7 @@ function completeCase(scenario, strategy) {
     ...(name === 'failure_detected' ? {no_request_on_failure:true} : {}),
     ...(name === 'deadline_verified' ? {deadline_ms:45000,worker_stopped:true} : {}),
     ...(name === 'completed' ? {...completion,injection:contract.injection,recovery:contract.recovery} : {})}));
-  return {schema:2,platform:'darwin',arch:'arm64',scenario,strategy,suite:contract.suite,adapter_id:'composer_2_1_322',
+  return {schema:2,platform:'darwin',arch:'arm64',scenario,strategy,suite:contract.suite,adapter_id:select_adapter(pinned_host).id,
     candidate_sha256:'c'.repeat(64),recorded_at:'2026-11-11T00:00:00Z',scope:'configured_loopback_receiver',
     identity:{harness:{test:'a'.repeat(64)},models:{model:'b'.repeat(64)},instrumentation_sha256:contract.suite === 'instrumented_failure'?'d'.repeat(64):null},
     ...stream.finish({status:0,milliseconds:45000})};
@@ -85,7 +86,7 @@ test('release matrix rejects absent, duplicated, mixed, or source-only evidence'
   assert.equal(validateMatrix(matrix,candidate).cases,18);
   assert.throws(()=>validateMatrix(matrix.slice(1),candidate),/incomplete_matrix/);
   assert.throws(()=>validateMatrix([...matrix.slice(1),matrix[1]],candidate),/duplicate/);
-  for (const mutate of [row=>row.suite='source_checkout', row=>row.candidate_sha256='e'.repeat(64),
+  for (const mutate of [row=>row.suite='source_checkout', row=>row.adapter_id='unrelated_adapter', row=>row.candidate_sha256='e'.repeat(64),
     row=>row.status='host_failed', row=>row.evidence.host_version='0.0.0 (Claude Code)',
     row=>row.identity.models.model='f'.repeat(64), row=>row.evidence.host_sha256='f'.repeat(64),
     row=>row.events.splice(2,1), row=>row.events.reverse()]) {
