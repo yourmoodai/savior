@@ -156,6 +156,16 @@ try {
       const title = await phone.locator('#hero-title').boundingBox();
       const message = await phone.locator('.hero-message').boundingBox();
       assert.ok(art.width > 0 && art.height > 0 && art.y + art.height <= Math.min(title.y, message.y), device);
+      for (const selector of ['.orbit-one', '.orbit-two']) {
+        const orbit = phone.locator(selector);
+        const visible = await orbit.evaluate(element => element.checkVisibility({opacityProperty:true, visibilityProperty:true}));
+        assert.ok(visible, `${device}: hidden ${selector}`);
+        const box = await orbit.boundingBox();
+        assert.ok(box && box.width > 0 && box.height > 0 &&
+          box.x >= art.x && box.x + box.width <= art.x + art.width &&
+          box.y >= art.y && box.y + box.height <= art.y + art.height,
+          `${device}: ${selector} outside artwork`);
+      }
     }
     await phone.close();
   }
