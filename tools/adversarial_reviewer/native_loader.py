@@ -2,12 +2,10 @@
 import hashlib
 import json
 import os
-import re
 import subprocess
 import tomllib
 import unicodedata
 from itertools import accumulate
-from pathlib import Path
 
 
 BRIDGE = 'bridge/cli.mjs'
@@ -36,22 +34,6 @@ NATIVE_TREES = ('crates/node/', 'crates/core/', 'crates/review/', 'crates/cli/',
                 '.cargo/', '.github/actions/release-build/')
 TARGETS = ('darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64')
 REPOSITORY = 'yourmoodai/savior'
-REVIEW_RULE = ('tools/adversarial_reviewer/native_loader.py', 'tools/adversarial_reviewer/test_native_loader.py')
-RECORD_DIRECTORY = 'tools/adversarial_reviewer/rehearsals/'
-RECORD_ROOT = Path(__file__).with_name('rehearsals')
-RECORD_PATH = re.compile(re.escape(RECORD_DIRECTORY) + r'[a-f0-9]{64}/(?:' + '|'.join(TARGETS) + r')\.json')
-
-# Each record identifies the Git pair used to derive both the runtime and release recipe digests.
-REHEARSED_INPUTS = {
-    ('c0436213a603b02c865ae811aed4d9e5399d5c5b513348ded814596dfe66d1ac',
-     'e54c2eee51e8fea66c0adeca9f8684176e3b6c385d6a39160895103cf22ba6b4'): {
-        'darwin-arm64': '9e92f528083656d4becaceca13cd60275fe5135bb3eee8646639f747fe554b01',
-        'linux-arm64': '148fbe292d2ac12984443e6c6c93eb852dee5b57e76619eceb14ddc927500afb',
-        'linux-x64': '58b7b833d1751785aae2db46aaa92834f9bd4e92d6858c27f226daf5f8ac35ae',
-        'win32-x64': 'ced8ecb15a691b6d05990c738779cf8e270965d7bb062d1587d9e368051204f0',
-    },
-}
-
 OLD_CALLS = (b"require(join(process.env.SAVIOR_RUNTIME_DIR,'savior.node'))", b"require('../native/index.cjs')")
 NEW_CALL = b"require(await runtime_file('savior.node'))"
 
@@ -61,23 +43,19 @@ def checkout_path(path):
     return unicodedata.normalize('NFC', '/'.join(part.casefold().rstrip(' .') for part in path.split('/')))
 
 
-def checkout_recipe(source):
-    """The complete checkout also binds transitive test, compiler and packaging inputs."""
+def unambiguous_checkout(source):
+    """An ambiguous checkout cannot identify the source loaded at a reviewed path."""
     if source.excluded:
-        return None
-    names, recipe, rule = {}, {}, {}
-    for path, blob in source.files.items():
+        return False
+    names = {}
+    for path in source.files:
         parts = path.split('/')
         for end in range(1, len(parts) + 1):
             name = '/'.join(parts[:end])
             key = checkout_path(name)
             if names.setdefault(key, name) != name or (name != path and name in source.files):
-                return None
-        # These source-review-only files must agree between both trees. Their
-        # hashes cannot enter the recipe whose digest the records contain.
-        entries = rule if path in REVIEW_RULE or RECORD_PATH.fullmatch(path) else recipe
-        entries[path] = [source.modes[path], blob]
-    return recipe, rule
+                return False
+    return True
 
 
 def repository_matches():
@@ -113,12 +91,10 @@ def describe_migration(sources):
             or sum(blob == REPLACEMENT[BRIDGE] for blob in new.files.values()) != 1
             or not repository_matches()):
         return None
-    inputs, builds, recipes, rules = {}, {}, {}, {}
+    inputs, builds = {}, {}
     for side, source in sources.items():
-        checkout = checkout_recipe(source)
-        if checkout is None or any(checkout_path(p) in ('native', 'platforms') for p in source.files):
+        if not unambiguous_checkout(source) or any(checkout_path(p) in ('native', 'platforms') for p in source.files):
             return None
-        recipes[side], rules[side] = checkout
         paths = set(RECIPE) | set(RUST_ROOTS) | {BRIDGE}
         if side == 'new':
             paths.update(REPLACEMENT)
@@ -131,16 +107,11 @@ def describe_migration(sources):
             builds[side] = build_contract(source)
         except (KeyError, TypeError, ValueError):
             return None
-    if rules['old'] != rules['new']:
-        return None
     inputs_digest = hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-    recipe_digest = hashlib.sha256(json.dumps(recipes, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     return {'repository': REPOSITORY, 'base': old.revision, 'head': new.revision, 'inputs': inputs,
             'input_sha256': inputs_digest, 'builds': builds, 'targets': list(TARGETS),
-            'recipe_sha256': recipe_digest, 'recipe_scope': 'complete regular-file checkout, excluding the identical review rule and records',
-            'review_rule_files': list(REVIEW_RULE), 'record_directory': RECORD_DIRECTORY,
             'historical_runtime_bytes': 'unknown for both the caller-supplied addon and the generated shim',
-            'successor_native_qualification': 'required on the exact approved revision'}
+            'successor_native_qualification': 'required on the current PR merge revision for readiness'}
 
 
 def migration_call(side, path, call):
@@ -149,61 +120,18 @@ def migration_call(side, path, call):
     return call.text in OLD_CALLS if side == 'old' else side == 'new' and call.text == NEW_CALL
 
 
-def recorded_revisions(inputs, recipe, pins):
-    revisions = set()
-    for target in TARGETS:
-        data = (RECORD_ROOT / inputs / (target + '.json')).read_bytes()
-        if hashlib.sha256(data).hexdigest() != pins[target]:
-            return None
-        record = json.loads(data)
-        if (record['repository'] != REPOSITORY or record['input_sha256'] != inputs
-                or record['recipe_sha256'] != recipe or record['result']['target'] != target
-                or record['result']['status'] != 'passed'):
-            return None
-        base, head = record['base'], record['head']
-        if not all(re.fullmatch('[a-f0-9]{40}', revision) for revision in (base, head)):
-            return None
-        revisions.add((base, head))
-    return revisions.pop() if len(revisions) == 1 else None
-
-
-def qualified_migration(candidate):
-    from source_graph import git_snapshots
-    if candidate is None:
-        return None
-    inputs, recipe = candidate['input_sha256'], candidate['recipe_sha256']
-    pins = REHEARSED_INPUTS.get((inputs, recipe), {})
-    if not isinstance(pins, dict) or set(pins) != set(TARGETS):
-        return None
-    try:
-        revisions = recorded_revisions(inputs, recipe, pins)
-        if not revisions:
-            return None
-        base, head = revisions
-        measured = git_snapshots(base, head)
-        if (measured['old'].revision, measured['new'].revision) != revisions:
-            return None
-        original = describe_migration(measured)
-    except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError):
-        return None
-    if original is None or (original['input_sha256'], original['recipe_sha256']) != (inputs, recipe):
-        return None
-    return {**candidate, 'prior_rehearsal_sha256': dict(pins),
-            'prior_rehearsal_revisions': {'base': base, 'head': head}}
-
-
 def local_handoff(sources):
     """Send the App complete input files. The contract binds both locks and names the toolchain packages."""
     if sources['old'].files.get(BRIDGE) != OLD_BRIDGE:
         return None
     successor = sources['new'].files.get(BRIDGE)
     if successor == SUPERSEDED_BRIDGE:
-        return {'blocked': 'superseded native loader has no approved rehearsals'}
+        return {'blocked': 'superseded native loader is outside the reviewed migration'}
     if successor != REPLACEMENT[BRIDGE]:
         return None
-    contract = qualified_migration(describe_migration(sources))
+    contract = describe_migration(sources)
     if not contract:
-        return {'blocked': 'native loader migration requires verified inputs and all four target rehearsals'}
+        return {'blocked': 'native loader migration lacks verified source inputs'}
     return {'contract': contract, 'sources': [[side, path] for side, files in contract['inputs'].items()
                                               for path in files if path not in ('Cargo.lock', 'package-lock.json')]}
 

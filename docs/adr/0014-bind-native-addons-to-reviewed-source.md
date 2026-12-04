@@ -18,12 +18,13 @@ built the file there or which revision it implements. PR #43 exposed this on
 both sides of its diff. [Bridge](https://github.com/yourmoodai/savior/blob/31e2495c142d46cdf646398e8eaf879c201b5706/bridge/cli.mjs) ·
 [Build inputs](https://github.com/yourmoodai/savior/blob/31e2495c142d46cdf646398e8eaf879c201b5706/crates/node/Cargo.toml)
 
-Source review runs before a PR can execute native code. Rebuilding the addon
-during review would execute candidate build scripts with the wrong privileges
-and charge native compute to rejected changes. Committing the generated
+Source review reads Git objects. After maintainer authorization, the coordinator
+can run source review and native qualification concurrently. Rebuilding the
+addon inside the reviewer would execute candidate build scripts with the
+reviewer's privileges. Committing the generated
 JavaScript would make its dispatch visible, but each platform binary would
 still need its own provenance. The existing release bootstrap already checks
-a signed, target-specific inventory. [Review ordering](0012-approve-before-building.md) ·
+a signed, target-specific inventory. [Validation authorization](0017-authorize-costly-pr-validation.md) ·
 [Release bootstrap](https://github.com/yourmoodai/savior/blob/31e2495c142d46cdf646398e8eaf879c201b5706/bridge/bootstrap.mjs)
 
 ## Decision
@@ -38,7 +39,7 @@ verification as outstanding. A PR that edits the loader or interface must
 receive review under the policy already on the base branch.
 [Source evidence](0010-freeze-review-evidence-before-inference.md)
 
-**At native qualification**, each existing target job builds the approved merge
+**At native qualification**, each existing target job builds the authorized PR merge
 tree in isolation. It loads its own candidate addon with synthetic inputs,
 checks the declared exports and API level, and exercises the bridge call.
 The trusted coordinator records the repository, base and head commits, tested
@@ -82,13 +83,14 @@ It must recognize the specific removed dependency expression. A diagnostic
 for the enclosing function cannot identify which dependency caused it.
 Every other dependency on either side requires ordinary source review.
 
-Before enabling this rule, review its implementation separately and record
-the four target rehearsals below. Test that a changed historical blob, a
+Review the migration rule separately before enabling it. Source review uses
+the candidate's base and head. Historical platform reports carry no weight in
+source admission or PR readiness. Test that a changed historical blob, a
 renamed or copied loader, a surviving directory override, a missing
 replacement receipt and an unrelated unresolved import each block the
 migration at the applicable gate. Bind approval and native results to the
 successor's exact revision through the ordinary PR coordinator. Once the
-migration merges, retire the historical rule. [Revision approval](0012-approve-before-building.md)
+migration merges, retire the historical rule. [Validation authorization](0017-authorize-costly-pr-validation.md)
 
 ## Invariants & Abstention
 
@@ -103,17 +105,17 @@ migration merges, retire the historical rule. [Revision approval](0012-approve-b
   directory. Failure stops processing before the bridge forwards input.
   Developer receipts cannot
   satisfy installed release verification.
-- Rehearse the handoff with a harmless fixture on macOS ARM64, Windows x64
+- At native qualification, exercise the handoff with a harmless fixture on macOS ARM64, Windows x64
   and both Linux architectures using the ordinary per-user installation.
   Check a valid rewrite, substituted bytes, wrong architecture, a replayed
-  receipt and an alternate directory. Record each platform's result before
-  enabling the new admission rule. A private test key qualifies this candidate
+  receipt and an alternate directory. Readiness requires results for the
+  current merge revision on all four targets. A private test key qualifies this candidate
   path only. Public installation requires the production release signature,
   the exact downloaded bytes and the applicable platform trust checks.
 
 ## Consequences
 
-Ordinary review can inspect one tracked interface before paying for a native
+Source review can inspect the tracked interface while native jobs exercise the
 build. Maintainers must keep the interface and Rust exports in sync and retain
 per-target evidence long enough to verify an installed release. A signing
 retry must bind its final bytes to the qualified input. The per-user install

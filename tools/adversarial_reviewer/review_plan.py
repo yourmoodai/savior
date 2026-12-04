@@ -221,7 +221,7 @@ def restore(frozen, diff, sources):
             raise PlanningError('frozen request changed')
         if any(frozen['nodes'][n].get('native_loader') for n in required):
             if migration is None:
-                migration = native_loader.qualified_migration(native_loader.describe_migration(sources))
+                migration = native_loader.describe_migration(sources)
             if (not migration or c.get('native_loader_migration') != migration
                     or json.dumps(migration, sort_keys=True, separators=(',', ':')) not in c['support']):
                 raise PlanningError('native loader migration evidence changed')

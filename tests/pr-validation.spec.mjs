@@ -31,7 +31,7 @@ test('an obsolete run cannot replace a newer run or invalidation status',async()
     assert.deepEqual(writes,[]);
   }
 });
-test('only the exact current adversarial assessment admits builds',()=>{
+test('only the exact current adversarial assessment satisfies readiness',()=>{
   assert_approval([approval],binding);
   for(const patch of [{state:'DISMISSED'},{state:'CHANGES_REQUESTED'},{commit_id:'old'},{body:'cost waiver'},
     {body:'<!-- savior-assessment:head:base:42:2 -->'},{user:{login:'someone',type:'User'}}])
@@ -54,6 +54,10 @@ test('failed and skipped required validation never establish readiness',async()=
 });
 test('PR builds have explicit admission dependencies and read-only tokens',()=>{
   const workflow=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
+  assert.deepEqual(workflow.jobs.review.needs, ['start','admission']);
+  assert.deepEqual(workflow.jobs.qualification.needs, ['start','admission']);
+  assert.ok(workflow.jobs.readiness.needs.includes('review'));
+  assert.ok(workflow.jobs.readiness.needs.includes('qualification'));
   for(const name of ['verify','qualification','site']) {
     assert.ok(workflow.jobs[name].needs.includes('admission'));
     assert.ok(Object.values(workflow.jobs[name].permissions).every(p=>p==='read'));
