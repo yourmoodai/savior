@@ -18,7 +18,7 @@ export class ClientCompatibility {
     this.pending ??= (async () => {
       try {
         const adapter = select_adapter((await version()).version);
-        if (adapter?.id === 'composer_2_1_322') {
+        if (adapter?.entry === 'hooks/register.tsx' && adapter.draft_recovery === 'host') {
           this.status = 'claude client version matched';
           return true;
         }
