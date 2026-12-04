@@ -2,6 +2,29 @@
 const fs = require('node:fs');
 const pilot = 'haiku45-pilot-20261015';
 
+async function jobs_for_run(github, repo, run) {
+  const actions = github.rest.actions;
+  const query = {...repo, run_id:run.id, per_page:30};
+  try {
+    return await github.paginate(actions.listJobsForWorkflowRun, {...query, filter:'all'});
+  } catch (error) {
+    if (![502,503,504].includes(error.status) || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) throw error;
+  }
+
+  const jobs = [];
+  for (let attempt = 1; attempt <= run.run_attempt; attempt++) {
+    const rows = await github.paginate(actions.listJobsForWorkflowRunAttempt, {...query, attempt_number:attempt});
+    if (!rows.length) throw Error('empty job history for workflow run attempt');
+    if (rows.some(job => job.run_id !== run.id || job.run_attempt !== attempt)) {
+      throw Error('job does not match the requested run attempt');
+    }
+    jobs.push(...rows);
+  }
+  const {data:current} = await actions.getWorkflowRun({...repo, run_id:run.id});
+  if (current.id !== run.id || current.run_attempt !== run.run_attempt) throw Error('workflow run attempt count changed');
+  return jobs;
+}
+
 module.exports = async function restore({github,context}) {
   const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo,{...context.repo,per_page:100});
   const history=[];
@@ -14,7 +37,7 @@ module.exports = async function restore({github,context}) {
   const reservations = owned.filter(a=>a.name.startsWith(pilot+'-reserved-'+a.workflow_run.id+'-'));
   const finals = owned.filter(a=>a.name.startsWith(pilot+'-settled-'+a.workflow_run.id+'-'));
   for (const run of runs) {
-    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,{...context.repo,run_id:run.id,filter:'all',per_page:30});
+    const jobs = await jobs_for_run(github, context.repo, run);
     for (const job of jobs) {
       // Partial reruns copy completed jobs under new IDs and attempt numbers.
       // Only identical execution evidence can reuse the original reservation.
