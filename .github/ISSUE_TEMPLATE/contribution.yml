@@ -1,0 +1,17 @@
+name: Contribution proposal
+description: Agree on a feature or architectural change before implementation
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and proposed behavior
+      description: Explain the user need and a synthetic example. Search existing issues first.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria and boundaries
+      description: State observable success, what is excluded, and effects on privacy, compatibility, latency, or model quality.
+    validations:
+      required: true

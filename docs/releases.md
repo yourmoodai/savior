@@ -19,6 +19,8 @@ must be completed before advertising a release. Placeholders cannot pass those g
 
 For a resumable account-setup walkthrough with browser automation, login prompts
 and validation handoffs, use [signing onboarding](signing-onboarding.md).
+The [first-release evidence guide](release-readiness.md) records remaining
+qualification gates and the read-only configuration inventory.
 
 For an enrolled publisher, follow the [release sequence](#release-sequence).
 For a local candidate, use [local preparation](#local-preparation).
@@ -30,8 +32,8 @@ failures that require a new candidate or version.
 
 1. Run **prepare release** from `main` with an increasing SemVer version.
    It opens a labeled `release/v…` PR updating npm, Cargo, lockfiles, and plugin
-   metadata together. It dispatches verification and qualification for the exact
-   PR head. Repeating the request resumes an unchanged partial preparation or
+   metadata together. Its bot-authored PR needs human maintainer approval before
+   the controller dispatches bot review and qualification. Repeating the request resumes an unchanged partial preparation or
    reuses the open PR; unexpected branch contents require inspection.
 2. Review and merge the PR. Merging neither tags nor publishes it. In a clean
    checkout, fetch `main`, verify the merged revision and version, then explicitly
@@ -173,8 +175,8 @@ python3 scripts/release/configure_github.py --enforce-after-merge --apply
 ```
 
 Enforcement requires the local automation to match `main`. It adds required
-`verification`, `qualification`, and `check` contexts from GitHub Actions,
-code-owner review with stale-review dismissal, immutable releases, full action
+`pr readiness` from GitHub Actions, one native approval with conditional
+maintainer ownership enforced by that status, stale-review dismissal, immutable releases, full action
 pins, and read-only token defaults. Existing unrelated policies remain.
 Tag creation is limited to maintainers/admins; tag updates and deletion have
 no bypass. The marketplace permits updates through GitHub Actions, blocks
