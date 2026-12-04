@@ -2,6 +2,7 @@
 import hashlib
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import native_loader
@@ -11,6 +12,36 @@ from review_plan import pack, PlanningError, restore
 from source_graph import digest, GitSnapshot, Graph
 from source_context import source_context
 from test_source_graph import difference, messages
+
+
+class RehearsalRecordsTests(unittest.TestCase):
+    def test_trusted_digests_match_the_four_recorded_target_runs(self):
+        root = Path(__file__).with_name('rehearsals')
+        self.assertEqual({p.name for p in root.iterdir()}, {inputs for inputs, _ in native_loader.REHEARSED_INPUTS})
+        checks = {'signed_rewrite', 'live_observation', 'alternate_directory', 'substituted_bytes',
+                  'replayed_receipt', 'foreign_target_inventory'}
+        for (inputs, recipe), pins in native_loader.REHEARSED_INPUTS.items():
+            self.assertRegex(recipe, r'^[a-f0-9]{64}$')
+            directory = root / inputs
+            files = {p.stem: p for p in directory.glob('*.json')}
+            self.assertEqual(set(files), set(native_loader.TARGETS))
+            self.assertEqual(set(files), set(pins))
+            revisions = set()
+            for target, path in files.items():
+                with self.subTest(target=target):
+                    data = path.read_bytes()
+                    self.assertEqual(hashlib.sha256(data).hexdigest(), pins[target])
+                    record = json.loads(data)
+                    self.assertEqual(record['repository'], native_loader.REPOSITORY)
+                    self.assertEqual(record['input_sha256'], inputs)
+                    for field in ('base', 'head'):
+                        self.assertRegex(record[field], r'^[a-f0-9]{40}$')
+                    revisions.add((record['base'], record['head']))
+                    result = record['result']
+                    self.assertEqual((result['target'], result['status'], result['downloads']), (target, 'passed', 3))
+                    self.assertRegex(result['addon_sha256'], r'^[a-f0-9]{64}$')
+                    self.assertEqual(set(result['checks']), checks)
+            self.assertEqual(len(revisions), 1)
 
 
 def snapshot(files):
@@ -50,8 +81,8 @@ class NativeMigrationTests(unittest.TestCase):
         return {'old': snapshot(self.old), 'new': snapshot(self.new)}
 
     def rehearsals(self, contract):
-        return {contract['input_sha256']: {target:hashlib.sha256(target.encode()).hexdigest()
-                                          for target in native_loader.TARGETS}}
+        identity = contract['input_sha256'], contract['recipe_sha256']
+        return {identity: {target:hashlib.sha256(target.encode()).hexdigest() for target in native_loader.TARGETS}}
 
     def test_abstains_for_changed_historical_bytes_mode_path_repository_or_replacement(self):
         bridge = native_loader.BRIDGE
@@ -83,7 +114,7 @@ class NativeMigrationTests(unittest.TestCase):
         self.assertIsNone(graph.migration)
         self.assertTrue(graph.closure(graph.module('old', native_loader.BRIDGE))[1])
         incomplete = self.rehearsals(contract)
-        del incomplete[contract['input_sha256']]['win32-x64']
+        del incomplete[contract['input_sha256'], contract['recipe_sha256']]['win32-x64']
         with patch.dict(native_loader.REHEARSED_INPUTS, incomplete):
             self.assertIsNone(Graph(sources).migration)
             self.assertIn('blocked', native_loader.local_handoff(sources))
@@ -137,6 +168,35 @@ class NativeMigrationTests(unittest.TestCase):
                     self.assertNotEqual(original['input_sha256'], changed['input_sha256'])
                     self.assertIsNone(native_loader.qualified_migration(changed))
 
+    def test_a_tracked_historical_shim_cannot_be_classified_as_unknown(self):
+        for path in ('native', 'native/index.cjs', 'Native/index.cjs', 'NATIVE',
+                     'native/index.cjs/index.js', 'native/index.cjs.js'):
+            with self.subTest(path=path):
+                files = {**self.old, path: 'module.exports = {}'}
+                self.assertIsNone(native_loader.describe_migration({**self.sources(), 'old': snapshot(files)}))
+                sources = self.sources()
+                sources['old'].excluded = frozenset({path})
+                self.assertIsNone(native_loader.describe_migration(sources))
+
+    def test_a_changed_release_recipe_invalidates_unchanged_record_files(self):
+        original = native_loader.describe_migration(self.sources())
+        with patch.dict(native_loader.REHEARSED_INPUTS, self.rehearsals(original)):
+            for side, files in (('old', self.old), ('new', self.new)):
+                for path in ('scripts/release/measure.py', 'scripts/release/macos_bundle.py',
+                             '.github/actions/model-cache/action.yml'):
+                    with self.subTest(side=side, path=path):
+                        changed_files = {**files, path: 'different recipe bytes'}
+                        changed = native_loader.describe_migration({**self.sources(), side: snapshot(changed_files)})
+                        self.assertEqual(original['input_sha256'], changed['input_sha256'])
+                        self.assertNotEqual(original['recipe_sha256'], changed['recipe_sha256'])
+                        self.assertIsNone(native_loader.qualified_migration(changed))
+
+    def test_a_file_cannot_occupy_a_recipe_directory(self):
+        for path in ('native', 'Native', 'native.', '.github', 'platforms'):
+            with self.subTest(path=path):
+                files = {**self.new, path: 'file occupying a required directory'}
+                self.assertIsNone(native_loader.describe_migration({**self.sources(), 'new': snapshot(files)}))
+
     def test_superseded_bridge_keeps_its_local_rehearsal_block(self):
         sources = self.sources()
         sources['new'].files[native_loader.BRIDGE] = 'f4fdf759f638b8da60dd3a3d456a0b7a32c82923'
@@ -145,7 +205,7 @@ class NativeMigrationTests(unittest.TestCase):
 
     def test_excluded_packaged_paths_block_the_handoff(self):
         for path in ('hooks', 'src', '.claude-plugin', 'bridge', 'inspector', 'models', 'crates/cli',
-                     'hooks/register.tsx'):
+                     'hooks/register.tsx', 'scripts/release/measure.py', '.github', '.github/actions', 'native'):
             with self.subTest(path=path):
                 sources = self.sources()
                 sources['new'].excluded = frozenset({path})

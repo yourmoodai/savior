@@ -34,12 +34,31 @@ NATIVE_TREES = ('crates/node/', 'crates/core/', 'crates/review/', 'crates/cli/',
                 '.cargo/', '.github/actions/release-build/')
 TARGETS = ('darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64')
 REPOSITORY = 'yourmoodai/savior'
+RECIPE_TREES = ('scripts/', '.github/actions/', 'platforms/', 'native/')
 
-# The trusted base pins the SHA-256 of each target's reviewed rehearsal record by input digest.
-REHEARSED_INPUTS = {}
+# Each record identifies the Git pair used to derive both the runtime and release recipe digests.
+REHEARSED_INPUTS = {
+    ('c0436213a603b02c865ae811aed4d9e5399d5c5b513348ded814596dfe66d1ac',
+     'f3bfede2fb4573f024b8591741e9b1e4165f3a8c5d79f4e5bf068a3af4434ebc'): {
+        'darwin-arm64': 'bf7b7b3ce23ec83e4b7eea33b20ea90261050ceca501de3a345518eeca39ddcd',
+        'linux-arm64': 'cac2f2f4be56a5fcc39b4ba809ae088522d624e4e78549cf2e136eb797ad5b23',
+        'linux-x64': '7423fc991f51c0d0ff64bb03f963704d65ebdaf1829c31d2dda8b7100eb6edb3',
+        'win32-x64': 'b0e13661e1db8b8513bc4e3c1f4ea4a42492c43dfd0fa1b55fa8a6304c774109',
+    },
+}
 
 OLD_CALLS = (b"require(join(process.env.SAVIOR_RUNTIME_DIR,'savior.node'))", b"require('../native/index.cjs')")
 NEW_CALL = b"require(await runtime_file('savior.node'))"
+
+
+def checkout_path(path):
+    """Compare directory names conservatively across case-insensitive and Win32 checkouts."""
+    return '/'.join(part.casefold().rstrip(' .') for part in path.split('/'))
+
+
+def occupies_recipe_directory(path):
+    directory = checkout_path(path) + '/'
+    return any(root.startswith(directory) for root in RECIPE_TREES)
 
 
 def repository_matches():
@@ -67,30 +86,40 @@ def build_contract(source):
 def describe_migration(sources):
     old, new = sources['old'], sources['new']
     if (old.files.get(BRIDGE) != OLD_BRIDGE or old.modes.get(BRIDGE) != '100644'
+            or any(checkout_path(p).split('/', 1)[0] == 'native'
+                   for paths in (old.files, old.excluded) for p in paths)
             or any(new.files.get(p) != blob or new.modes.get(p) != '100644' for p, blob in REPLACEMENT.items())
             or sum(blob == OLD_BRIDGE for blob in old.files.values()) != 1
             or OLD_BRIDGE in new.files.values()
             or sum(blob == REPLACEMENT[BRIDGE] for blob in new.files.values()) != 1
             or not repository_matches()):
         return None
-    inputs, builds = {}, {}
+    inputs, builds, recipes = {}, {}, {}
     for side, source in sources.items():
+        if any(occupies_recipe_directory(path) for path in source.files):
+            return None
         paths = set(RECIPE) | set(RUST_ROOTS) | {BRIDGE}
         if side == 'new':
             paths.update(REPLACEMENT)
-        paths.update(path for path in source.files if path.startswith(NATIVE_TREES) or path == '.npmrc')
+        paths.update(path for path in source.files if checkout_path(path).startswith(NATIVE_TREES)
+                     or checkout_path(path) == '.npmrc')
         if (not paths <= source.files.keys()
-                or any((path + '/').startswith(NATIVE_TREES) or path in paths or path == '.npmrc'
+                or any((checkout_path(path) + '/').startswith(NATIVE_TREES + RECIPE_TREES)
+                       or occupies_recipe_directory(path) or path in paths or checkout_path(path) == '.npmrc'
                        for path in source.excluded)):
             return None
         inputs[side] = {path: [source.modes[path], source.files[path]] for path in sorted(paths)}
+        recipes[side] = {path: [source.modes[path], blob] for path, blob in source.files.items()
+                         if checkout_path(path).startswith(RECIPE_TREES)}
         try:
             builds[side] = build_contract(source)
         except (KeyError, TypeError, ValueError):
             return None
     inputs_digest = hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    recipe_digest = hashlib.sha256(json.dumps(recipes, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     return {'repository': REPOSITORY, 'base': old.revision, 'head': new.revision, 'inputs': inputs,
             'input_sha256': inputs_digest, 'builds': builds, 'targets': list(TARGETS),
+            'recipe_sha256': recipe_digest, 'recipe_trees': list(RECIPE_TREES),
             'historical_runtime_bytes': 'unknown for both the caller-supplied addon and the generated shim',
             'successor_native_qualification': 'required on the exact approved revision'}
 
@@ -104,7 +133,7 @@ def migration_call(side, path, call):
 def qualified_migration(candidate):
     if candidate is None:
         return None
-    records = REHEARSED_INPUTS.get(candidate['input_sha256'], {})
+    records = REHEARSED_INPUTS.get((candidate['input_sha256'], candidate['recipe_sha256']), {})
     if (isinstance(records, dict) and set(records) == set(TARGETS)
             and all(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) for value in records.values())):
         return {**candidate, 'prior_rehearsal_sha256': dict(records)}

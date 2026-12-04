@@ -1,0 +1,26 @@
+{
+  "base": "e09dd11e6b1c0d274a9b04c38e10536b36dbedf9",
+  "head": "862be64b5a602893f316c6f0e9a8d50839f82bb9",
+  "image_id": "sha256:324c74ba30d80683796ed0a2745ed0f7c6c7b7057db64c3553f0501665ff248f",
+  "input_sha256": "c0436213a603b02c865ae811aed4d9e5399d5c5b513348ded814596dfe66d1ac",
+  "repository": "yourmoodai/savior",
+  "result": {
+    "addon_sha256": "d4ba6887a327aee17a83fa123e8bd3bfa5ebde02dde30dd8543be104d1166f9b",
+    "checks": [
+      "signed_rewrite",
+      "live_observation",
+      "alternate_directory",
+      "substituted_bytes",
+      "replayed_receipt",
+      "foreign_target_inventory"
+    ],
+    "cold_setup_ms": 468.698959,
+    "downloads": 3,
+    "scope": "copied plugin, compiled binaries, and synthetic signed inventory",
+    "source": "checkout",
+    "status": "passed",
+    "target": "linux-arm64",
+    "warm_offline_setup_ms": 124.77783299999999
+  },
+  "schema": 1
+}
