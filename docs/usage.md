@@ -63,9 +63,13 @@ and preserves everything outside them. Selection in this build does not
 establish individual profane-word boundaries or contextual emotional privacy.
 Slash commands and submissions originating outside the prompt box bypass this
 integration.
-Claude Code owns the prompt box and restores a refused draft on supported
-clients. Review the draft before retrying. Savior checks the installed client
-against its adapter catalog and refuses submissions on an unrecognized version.
+Claude Code owns the prompt box. In the macOS arm64 rehearsal, Claude Code
+2.1.322 restored the refused draft. Check the prompt box before retrying.
+[Draft recovery evidence](evaluation.md#claude-21322-interception-check).
+Once Claude Code registers Savior’s prompt handler, the handler checks the
+client version against its adapter catalog and refuses unrecognized versions.
+If a client upgrade prevents the plugin from loading or the handler from
+registering, prompts can leave unfiltered.
 From a source checkout, `npm run check:claude` reports the matching adapter without
 installing anything. See the [adapter contract](adr/0001-local-span-replacement.md#client-api-compatibility)
 for compatibility qualification and its limits.

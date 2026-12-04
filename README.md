@@ -7,10 +7,9 @@ a bad day. How much of your communication style you share is your choice.
 Savior makes that choice free. Its prompt filter runs on your machine, offline
 after setup, with no Savior account, subscription, or per-prompt fee.
 
-For supported submissions you can inspect the words Savior changed and what
-the client received. Our concern is that providers will increasingly judge
-how people speak. Anthropic already draws a line around abusive behavior and
-explicitly exempts ordinary frustration. The provider writes that rule,
+Our concern is that providers will increasingly judge how people speak.
+Anthropic already draws a line around abusive behavior and explicitly
+exempts ordinary frustration. The provider writes that rule,
 interprets your words, and can change the rule later. You should be able to
 keep your tone private regardless of whom you trust to draw that line.
 [Anthropic’s policy](https://www.anthropic.com/news/2026-usage-policy-update) · [Sources and discussion](https://savior.yourmood.ai/#policy).
@@ -49,8 +48,9 @@ printf '%s\n' '{"version":1,"text":"You idiot, do not delete the test."}' |
 ```
 
 The command reads JSON from standard input and writes the result to standard
-output. In Claude Code, open `/savior` to inspect the most recent edit. With
-the explicit proxy, each participating client must connect to the gateway.
+output. In Claude Code, open `/savior` to compare the latest local replacement
+with its original text. With the explicit proxy, each participating client
+must connect to the gateway.
 [Inspect an edit](docs/inspection.md) · [Try the proxy](docs/network.md).
 
 ## What stays private
