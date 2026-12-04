@@ -84,6 +84,7 @@ try {
       await expect(page.locator('.privacy')).toContainText('If processing fails, that submission stops.');
       await expect(page.locator('.manifesto')).toContainText('including cold runtime and model initialization');
       await expect(page.locator('.manifesto')).toContainText('20,000 tokens');
+      await expect(page.getByRole('list', {name:'Sources and discussion'})).toHaveAttribute('role', 'list');
       await expect(page.getByRole('link', {name:/LinkedIn · Erik Lorenscheit/})).toHaveAttribute('href', /^https:\/\/de\.linkedin\.com\/posts\//);
       await expect(page.getByRole('link', {name:/LinkedIn · Nassim Drine/})).toHaveAttribute('href', /^https:\/\/fr\.linkedin\.com\/posts\//);
       await expect(page.locator('.draft .prompt-text')).toContainText('Fix this fucking timeout.');

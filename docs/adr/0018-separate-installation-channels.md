@@ -73,9 +73,11 @@ its standalone installer format and native routing support are open.
   prompt processing. In a joint rehearsal, count transformation calls across
   the plugin and proxy. Expect zero calls when a case requires refusal before
   processing (for example, an unavailable runtime), and exactly one for cases
-  that require processing, including a rewrite that fails. At the receiver,
-  require exactly one request with the expected bytes for each delivered case
-  and zero requests for every refusal.
+  that require processing, including a rewrite that fails. A refusal before
+  forwarding must leave the receiver empty. For delivery cases, verify one
+  request with the expected bytes at the receiver. Also exercise a receiver
+  that accepts the request and drops the response. The sender must report
+  uncertain delivery and must not resend automatically.
 
 ## Consequences
 

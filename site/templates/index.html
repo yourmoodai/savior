@@ -41,7 +41,7 @@
   <div id="manifesto">
     <div class="prose"><h2 id="policy-title">Your mood is personal.</h2>{{ section.content | safe }}</div>
     <h3 class="sources-title" id="sources-title">Sources and discussion</h3>
-    <ul class="source-cards" aria-labelledby="sources-title">
+    <ul class="source-cards" role="list" aria-labelledby="sources-title">
       {% for source in section.extra.sources %}
       <li><a class="source-card" href="{{ source.url }}">
         <span class="source-byline"><span class="source-mark" aria-hidden="true">{{ source.mark }}</span><span>{{ source.publisher }}<time datetime="{{ source.date }}">{{ source.date | date(format="%b %e, %Y") }}</time></span><span class="source-arrow" aria-hidden="true">↗</span></span>
