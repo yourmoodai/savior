@@ -1,97 +1,73 @@
 # Savior
 
-<img src="docs/assets/savior.png" width="180" alt="Savior golden sparkle">
+<img src="docs/assets/savior.png" width="96" alt="Savior golden sparkle">
 
-**Keep your mood to yourself.**
+You can ask an AI service to fix a bug without owing it the words you use on
+a bad day. How much of your communication style you share is your choice.
+Savior makes that choice free. Its prompt filter runs on your machine, offline
+after setup, with no Savior account, subscription, or per-prompt fee.
 
-Savior is a local privacy tool for AI prompts. Its purpose is to help you send
-the task without sharing every moment of frustration that came with it.
-Emotional privacy means choosing how much of your emotional expression leaves
-your computer alongside an instruction.
+Our concern is that providers will increasingly judge how people speak.
+Anthropic already draws a line around abusive behavior and explicitly
+exempts ordinary frustration. The provider writes that rule,
+interprets your words, and can change the rule later. You should be able to
+keep your tone private regardless of whom you trust to draw that line.
+[Anthropic’s policy](https://www.anthropic.com/news/2026-usage-policy-update) · [Sources and discussion](https://savior.yourmood.ai/#policy).
 
-## The first-release experience
+**Savior is in development.** You can build the Rust command-line tool, try the
+Claude Code integration, and run an explicit local proxy today. The public
+plugin and standalone installers are planned releases. [Build from source](CONTRIBUTING.md#development).
 
-Savior's first-release contract combines two local edits: mask each detected
-profane word with the same cartoon-symbol sequence, `@#$%!`, and neutralize
-nonessential emotional commentary. Keep the facts, urgency, criticism, and
-instructions the AI needs to do the work.
+## Choose how to use Savior
 
-```text
-You write:    Fix this fucking timeout. Keep the test.
-You send:     Fix this @#$%! timeout. Keep the test.
+| If you want to… | Planned installation path |
+| --- | --- |
+| Use Savior in the Claude Code prompt box | Start with the **Claude plugin**. Its guided setup installs the local runtime, checks readiness, and lets you stop there. |
+| Run the monitor and proxy independently of Claude | Download the **standalone Savior installer** from GitHub Releases. Its wizard sets up the software and requests the operating-system permissions for the components you choose. |
 
-You write:    I'm furious this failed again. Fix the timeout.
-You send:     This failed again. Fix the timeout.
-```
+You can start with the plugin and add the monitor and proxy later. The plugin
+walkthrough offers the same native installer that standalone users download.
+Each channel pins a built version of the same prompt-processing core.
+[Installation walkthrough](docs/usage.md#installation) · [Release design](docs/adr/0018-separate-installation-channels.md).
 
-These synthetic examples define required behavior; they are not results from
-a qualified release. Emotion that belongs to the task, such as “write a furious
-character,” must stay. Code, quotations, and other protected text must stay.
-Ambiguous edits must stop the submission for you to resolve.
+## Try the core from source
 
-The quality-of-service requirement is **p99 < 50 ms** for the complete local
-submission filter, including cold runtime and model initialization, on each
-advertised platform's declared reference hardware. The evaluation ceiling is
-**20,000 tokens**, estimated from a 5,000-word English essay × roughly 1⅓ tokens
-per word × 3. [The release contract](docs/adr/0016-local-emotional-privacy.md)
-defines counting and measurement; this is not an achieved performance claim.
-
-## Get started
-
-**Savior is unreleased.** The source build provides local detection, span
-replacement, inspection, and a Claude Code adapter. Individual-word masking,
-contextual emotional neutralization, and the latency gate still need
-implementation and qualification. You can
-[build and try the development version](CONTRIBUTING.md#development).
-Intended release targets are Apple silicon macOS, Windows x64, and GNU/Linux
-x64 or ARM64. [Release readiness](docs/release-readiness.md) owns the gates.
-
-After setup, open `/savior` in Claude Code to check that it is ready. The
-[usage guide](docs/usage.md) covers settings, troubleshooting, and the future
-mod installation path. Claude's CLI calls mod packages `plugins`.
-
-## See what changed
-
-Open `/savior` to inspect the latest original and replacement. For a live
-two-terminal demo, start this from your built source checkout in the second
-terminal, then submit prompts in Claude Code using the same profile:
+After building Savior and fetching the pinned model, run this synthetic example
+from the repository root on macOS or Linux. The example selects its own
+replacement marker. [Development setup](CONTRIBUTING.md#development).
 
 ```sh
-node bridge/cli.mjs watch
+printf '%s\n' '{"version":1,"text":"You idiot, do not delete the test."}' |
+  SAVIOR_MODEL_DIR=.cache/models/mudes-en-base SAVIOR_REPLACEMENT_STRATEGY=fixed_phrase \
+  SAVIOR_REPLACEMENT='[redacted]' \
+  ./target/release/savior rewrite
 ```
 
-The default view shows the flagged phrases. Choose `--view span-diff` for
-before/after edits or `--view prompt-diff` for the full prompt with edits.
-The feed keeps no history; `Ctrl+C` stops it.
-[Inspection and optional saved history](docs/inspection.md) explains the choices.
+```json
+{"replacement_count":1,"status":"rewritten","text":"You [redacted], do not delete the test.","version":1}
+```
 
-## Why emotional privacy
+The command reads JSON from standard input and writes the result to standard
+output. In Claude Code, open `/savior` to compare the latest local replacement
+with its original text. With the explicit proxy, each participating client
+must connect to the gateway.
+[Inspect an edit](docs/inspection.md) · [Try the proxy](docs/network.md).
 
-A task can be useful to an AI service without every expression of frustration
-being useful to you to disclose. You may want less personal expression available
-for retention, model training, profiling, or marketing. Savior starts with
-reducing what you submit. This motivation does not establish that a particular
-provider sells prompts or uses every request for training.
+## What stays private
 
-Anonymity is a broader goal. Cartoon symbols can still convey frustration;
-masking words cannot establish emotional anonymity. Savior does not hide your
-account, IP address, identity, or all emotional signals. The AI service receives
-the resulting submission. [The privacy guide](docs/privacy.md) explains the
-design and its boundaries.
+Inference runs locally after setup. A processing error blocks a supported
+submission. Full-text history starts off and requires separate consent. Your
+AI service still receives the edited prompt and can associate it with your
+account. Other plugins, voice uploads, and client telemetry have their own
+paths. [Privacy and coverage](docs/privacy.md).
 
-Inference stays offline after setup. Processing failures block supported
-submissions; original text is never a fallback. Full-text recording is off by
-default and requires separate consent. The Claude Code adapter covers supported
-prompt-box submissions, with other origins, host telemetry, voice uploads, and
-other plugins outside that boundary.
+The first release must mask each detected profane word with `@#$%!`, neutralize
+incidental emotional commentary, and preserve facts, urgency, criticism, and
+emotion that belongs to the task. The source build demonstrates span
+replacement. Individual-word masking, contextual rewrites, and the
+cold-inclusive p99 target of under 50 ms through 20,000 input tokens still need
+implementation or qualification. [Release readiness](docs/release-readiness.md).
 
-## Learn more
-
-- [Everyday use and settings](docs/usage.md)
-- [Watch and inspect replacements](docs/inspection.md)
-- [Evidence and limitations](docs/evaluation.md)
-- [Build, contribute, or extend Savior](CONTRIBUTING.md)
-- [Privacy, anonymity, and cultural context](docs/privacy.md)
-- [Get help](https://github.com/yourmoodai/savior/issues)
-
-Savior is open source under [AGPL-3.0-or-later](LICENSE).
+[Contribute](CONTRIBUTING.md) · [Evaluation results](docs/evaluation.md) ·
+[Report an issue](https://github.com/yourmoodai/savior/issues) ·
+[AGPL-3.0-or-later](LICENSE)

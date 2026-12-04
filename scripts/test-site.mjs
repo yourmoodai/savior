@@ -1,4 +1,4 @@
-import {chromium, expect} from '@playwright/test';
+import {chromium, devices, expect} from '@playwright/test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile, mkdir} from 'node:fs/promises';
@@ -84,6 +84,9 @@ try {
       await expect(page.locator('.privacy')).toContainText('If processing fails, that submission stops.');
       await expect(page.locator('.manifesto')).toContainText('including cold runtime and model initialization');
       await expect(page.locator('.manifesto')).toContainText('20,000 tokens');
+      await expect(page.getByRole('list', {name:'Sources and discussion'})).toHaveAttribute('role', 'list');
+      await expect(page.getByRole('link', {name:/LinkedIn · Erik Lorenscheit/})).toHaveAttribute('href', /^https:\/\/de\.linkedin\.com\/posts\//);
+      await expect(page.getByRole('link', {name:/LinkedIn · Nassim Drine/})).toHaveAttribute('href', /^https:\/\/fr\.linkedin\.com\/posts\//);
       await expect(page.locator('.draft .prompt-text')).toContainText('Fix this fucking timeout.');
       await expect(page.locator('.outbound .prompt-text')).toContainText('Fix this @#$%! timeout.');
       await expect(page.locator('.outbound .prompt-text')).toContainText('Keep the test.');
@@ -139,9 +142,33 @@ try {
   assert.equal(await appearance.locator('body').evaluate(element => getComputedStyle(element).backgroundColor), lightBackground);
   assert.equal(await appearance.locator('html').evaluate(element => getComputedStyle(element).colorScheme), 'light');
   await checkContrast(appearance);
-  await appearance.emulateMedia({media:'screen', colorScheme:'light'});
-  assert.equal(await appearance.locator('body').evaluate(element => getComputedStyle(element).backgroundColor), lightBackground);
+  for (const colorScheme of ['light', 'no-preference']) {
+    await appearance.emulateMedia({media:'screen', colorScheme});
+    assert.equal(await appearance.locator('body').evaluate(element => getComputedStyle(element).backgroundColor), lightBackground);
+  }
   await appearance.close();
+  for (const device of ['iPhone 13', 'iPhone 13 landscape']) {
+    const phone = await browser.newPage({...devices[device], colorScheme:'dark', reducedMotion:'no-preference', javaScriptEnabled:false});
+    await phone.goto(origin);
+    for (const scroll of [0, 160]) {
+      await phone.evaluate(y => window.scrollTo(0, y), scroll);
+      const art = await phone.locator('.hero-art').boundingBox();
+      const title = await phone.locator('#hero-title').boundingBox();
+      const message = await phone.locator('.hero-message').boundingBox();
+      assert.ok(art.width > 0 && art.height > 0 && art.y + art.height <= Math.min(title.y, message.y), device);
+      for (const selector of ['.orbit-one', '.orbit-two']) {
+        const orbit = phone.locator(selector);
+        const visible = await orbit.evaluate(element => element.checkVisibility({opacityProperty:true, visibilityProperty:true}));
+        assert.ok(visible, `${device}: hidden ${selector}`);
+        const box = await orbit.boundingBox();
+        assert.ok(box && box.width > 0 && box.height > 0 &&
+          box.x >= art.x && box.x + box.width <= art.x + art.width &&
+          box.y >= art.y && box.y + box.height <= art.y + art.height,
+          `${device}: ${selector} outside artwork`);
+      }
+    }
+    await phone.close();
+  }
   const page = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
   await page.goto(origin);
   await page.locator('.draft').scrollIntoViewIfNeeded();

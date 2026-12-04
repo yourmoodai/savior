@@ -28,7 +28,7 @@
   <meta name="twitter:image:alt" content="Savior. Keep your mood to yourself. Local emotional privacy for AI prompts. In development.">
   {% endblock metadata %}
   <link rel="icon" href="{{ get_url(path='savior.svg') | replace(from=config.base_url, to='') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ get_url(path='style.css') | replace(from=config.base_url, to='') }}">
+  <link rel="stylesheet" href="{{ get_url(path='style.css', cachebust=true) | replace(from=config.base_url, to='') }}">
 </head>
 <body data-release-status="{{ config.extra.release_status }}">
   <a class="skip" href="#main">Skip to content</a>
