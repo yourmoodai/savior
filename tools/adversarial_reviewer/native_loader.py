@@ -7,6 +7,7 @@ import subprocess
 import tomllib
 import unicodedata
 from itertools import accumulate
+from pathlib import Path
 
 
 BRIDGE = 'bridge/cli.mjs'
@@ -37,6 +38,7 @@ TARGETS = ('darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64')
 REPOSITORY = 'yourmoodai/savior'
 REVIEW_RULE = ('tools/adversarial_reviewer/native_loader.py', 'tools/adversarial_reviewer/test_native_loader.py')
 RECORD_DIRECTORY = 'tools/adversarial_reviewer/rehearsals/'
+RECORD_ROOT = Path(__file__).with_name('rehearsals')
 RECORD_PATH = re.compile(re.escape(RECORD_DIRECTORY) + r'[a-f0-9]{64}/(?:' + '|'.join(TARGETS) + r')\.json')
 
 # Each record identifies the Git pair used to derive both the runtime and release recipe digests.
@@ -147,14 +149,47 @@ def migration_call(side, path, call):
     return call.text in OLD_CALLS if side == 'old' else side == 'new' and call.text == NEW_CALL
 
 
+def recorded_revisions(inputs, recipe, pins):
+    revisions = set()
+    for target in TARGETS:
+        data = (RECORD_ROOT / inputs / (target + '.json')).read_bytes()
+        if hashlib.sha256(data).hexdigest() != pins[target]:
+            return None
+        record = json.loads(data)
+        if (record['repository'] != REPOSITORY or record['input_sha256'] != inputs
+                or record['recipe_sha256'] != recipe or record['result']['target'] != target
+                or record['result']['status'] != 'passed'):
+            return None
+        base, head = record['base'], record['head']
+        if not all(re.fullmatch('[a-f0-9]{40}', revision) for revision in (base, head)):
+            return None
+        revisions.add((base, head))
+    return revisions.pop() if len(revisions) == 1 else None
+
+
 def qualified_migration(candidate):
+    from source_graph import git_snapshots
     if candidate is None:
         return None
-    records = REHEARSED_INPUTS.get((candidate['input_sha256'], candidate['recipe_sha256']), {})
-    if (isinstance(records, dict) and set(records) == set(TARGETS)
-            and all(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) for value in records.values())):
-        return {**candidate, 'prior_rehearsal_sha256': dict(records)}
-    return None
+    inputs, recipe = candidate['input_sha256'], candidate['recipe_sha256']
+    pins = REHEARSED_INPUTS.get((inputs, recipe), {})
+    if not isinstance(pins, dict) or set(pins) != set(TARGETS):
+        return None
+    try:
+        revisions = recorded_revisions(inputs, recipe, pins)
+        if not revisions:
+            return None
+        base, head = revisions
+        measured = git_snapshots(base, head)
+        if (measured['old'].revision, measured['new'].revision) != revisions:
+            return None
+        original = describe_migration(measured)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError):
+        return None
+    if original is None or (original['input_sha256'], original['recipe_sha256']) != (inputs, recipe):
+        return None
+    return {**candidate, 'prior_rehearsal_sha256': dict(pins),
+            'prior_rehearsal_revisions': {'base': base, 'head': head}}
 
 
 def local_handoff(sources):

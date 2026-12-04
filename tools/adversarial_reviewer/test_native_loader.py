@@ -1,6 +1,8 @@
 """Check the boundaries of the historical loader rule with frozen Git-shaped fixtures."""
 import hashlib
 import json
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -55,7 +57,7 @@ def snapshot(files):
     for path, text in files.items():
         data = text.encode()
         blobs[path] = hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
-    revision = hashlib.sha256(str(sorted(blobs.items())).encode()).hexdigest()
+    revision = hashlib.sha1(str(sorted(blobs.items())).encode()).hexdigest()
     result = GitSnapshot(revision, blobs, dict.fromkeys(files, '100644'))
     result.cache.update(files)
     return result
@@ -82,13 +84,66 @@ class NativeMigrationTests(unittest.TestCase):
         self.enterContext(patch.object(native_loader, 'OLD_BRIDGE', old.files[native_loader.BRIDGE]))
         self.enterContext(patch.dict(native_loader.REPLACEMENT, {p:new.files[p] for p in native_loader.REPLACEMENT}))
         self.enterContext(patch.object(native_loader, 'repository_matches', return_value=True))
+        self.record_root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(native_loader, 'RECORD_ROOT', self.record_root))
+        self.measured = {}
+        self.lookup = self.enterContext(patch('source_graph.git_snapshots',
+                                             side_effect=lambda base, head: self.measured[base, head]))
 
     def sources(self):
         return {'old': snapshot(self.old), 'new': snapshot(self.new)}
 
     def rehearsals(self, contract):
         identity = contract['input_sha256'], contract['recipe_sha256']
-        return {identity: {target:hashlib.sha256(target.encode()).hexdigest() for target in native_loader.TARGETS}}
+        self.measured[contract['base'], contract['head']] = self.sources()
+        directory = self.record_root / contract['input_sha256']
+        directory.mkdir(exist_ok=True)
+        pins = {}
+        for target in native_loader.TARGETS:
+            record = {k: contract[k] for k in ('repository', 'base', 'head', 'input_sha256', 'recipe_sha256')}
+            record['result'] = {'target': target, 'status': 'passed'}
+            data = json.dumps(record).encode()
+            (directory / (target + '.json')).write_bytes(data)
+            pins[target] = hashlib.sha256(data).hexdigest()
+        return {identity: pins}
+
+    def test_recompute_both_digests_from_the_recorded_trees_before_admission(self):
+        observed = native_loader.describe_migration(self.sources())
+        for field in ('input_sha256', 'recipe_sha256'):
+            with self.subTest(field=field):
+                claimed = {**observed, field: 'a'*64}
+                with patch.dict(native_loader.REHEARSED_INPUTS, self.rehearsals(claimed)):
+                    self.assertIsNone(native_loader.qualified_migration(claimed))
+        with patch.dict(native_loader.REHEARSED_INPUTS, self.rehearsals(observed)):
+            candidate = {**observed, 'base': '1'*40, 'head': '2'*40}
+            admitted = native_loader.qualified_migration(candidate)
+            self.assertEqual(admitted['prior_rehearsal_revisions'],
+                             {'base': observed['base'], 'head': observed['head']})
+            self.lookup.assert_called_with(observed['base'], observed['head'])
+            self.lookup.side_effect = subprocess.CalledProcessError(128, 'git')
+            self.assertIsNone(native_loader.qualified_migration(observed))
+
+    def test_inconsistent_revisions_and_unpinned_record_bytes_block_admission(self):
+        observed = native_loader.describe_migration(self.sources())
+        inputs, recipe = observed['input_sha256'], observed['recipe_sha256']
+        enrollment = self.rehearsals(observed)
+        target = 'linux-x64'
+        path = self.record_root / inputs / (target + '.json')
+        record = json.loads(path.read_bytes())
+        with patch.dict(native_loader.REHEARSED_INPUTS, enrollment):
+            record['base'] = 'f'*40
+            data = json.dumps(record).encode()
+            path.write_bytes(data)
+            self.assertIsNone(native_loader.qualified_migration(observed))
+            enrollment[inputs, recipe][target] = hashlib.sha256(data).hexdigest()
+            self.assertIsNone(native_loader.qualified_migration(observed))
+            self.lookup.assert_not_called()
+
+    def test_recorded_base_must_be_the_commit_read_from_git(self):
+        observed = native_loader.describe_migration(self.sources())
+        with patch.dict(native_loader.REHEARSED_INPUTS, self.rehearsals(observed)):
+            self.measured[observed['base'], observed['head']]['old'].revision = '0'*40
+            self.assertIsNone(native_loader.qualified_migration(observed))
 
     def test_abstains_for_changed_historical_bytes_mode_path_repository_or_replacement(self):
         bridge = native_loader.BRIDGE
