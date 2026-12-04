@@ -3,6 +3,12 @@
 See [README.md](README.md) for setup and [the architecture decision](docs/adr/0001-local-span-replacement.md) for invariants.
 
 - Keep detection and replacement in Rust; adapters only transport requests and results.
+- Follow [ADR 16](docs/adr/0016-local-emotional-privacy.md) for the first-release
+  emotional-privacy contract: mask each profane word with `@#$%!`, neutralize
+  nonessential emotional commentary, preserve task meaning, and refuse ambiguous
+  edits. Qualify cold-inclusive p99 < 50 ms through 20,000 input tokens on every
+  advertised platform's declared hardware; require evidence before claiming
+  implementation or qualification.
 - Never forward original input after a processing failure.
 - Never log original prompts. Persistence is permitted only in the explicitly
   consented, private trace store described by ADR 4; metrics consent does not

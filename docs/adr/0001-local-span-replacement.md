@@ -1,4 +1,4 @@
-# 1. User-controlled prompt boundary
+# 1. Local privacy boundary for prompt submissions
 
 Date: 2026-10-12
 
@@ -10,9 +10,10 @@ only this record's original prohibition on persistence, permitting explicitly
 consented local inspection. [ADR 2](0002-release-and-quality-evidence.md) owns
 release evidence; [ADR 3](0003-future-egress-enforcement.md) owns proposed proxy research.
 
-[ADR 16](0016-prefer-omission-within-submission-deadline.md) owns the omission
-default and explicit custom phrases, and proposes local-model rewriting and a
-submission deadline. This record does not establish their qualification.
+[ADR 16](0016-local-emotional-privacy.md) owns individual-word masking,
+contextual emotional neutralization, and the cold-inclusive p99 < 50 ms
+release gate through a 20,000-token evaluation ceiling. This record does not
+establish their implementation or qualification.
 
 ## Context
 
@@ -30,9 +31,10 @@ host prompt box → adapter → Rust detection and replacement → adapter → p
 This picture follows a supported submission. It does not account for other
 traffic the host may send.
 
-Users need control at that boundary without depending on one host forever.
-Savior cannot establish control over unsubmitted drafts outside its process,
-host telemetry, or provider policy.
+Users need control over emotional disclosure at that boundary without depending
+on one host forever. Task facts, urgency, criticism, and requested emotional
+content must survive an edit. Savior cannot establish anonymity, control over
+unsubmitted drafts outside its process, or control of host telemetry.
 
 ## Decision
 

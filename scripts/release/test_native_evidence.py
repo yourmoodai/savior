@@ -2,15 +2,39 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import native_evidence as evidence
 
 
 class NativeStageTests(unittest.TestCase):
+    def test_merge_parents_are_available_without_changed_blobs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args, data=None):
+                return subprocess.check_output(['git', '-C', directory, *args],
+                                               input=data).strip()
+
+            git('init', '-q')
+            git('config', 'user.name', 'Test')
+            git('config', 'user.email', 'test@example.invalid')
+            git('config', 'commit.gpgsign', 'false')
+            empty = git('mktree', data=b'')
+            base = git('commit-tree', empty, '-m', 'base')
+            blob = git('hash-object', '-w', '--stdin', data=b'task')
+            tree = git('mktree', data=b'100644 blob ' + blob + b'\ttask\n')
+            head = git('commit-tree', tree, '-p', base, '-m', 'head')
+            merge = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'merge')
+            oid = blob.decode()
+            (Path(directory) / '.git' / 'objects' / oid[:2] / oid[2:]).unlink()
+            with patch.object(evidence, 'git', git):
+                self.assertEqual(evidence.commit_parents(merge),
+                                 [base.decode(), head.decode()])
+
     def test_architecture_comes_from_the_addon_header(self):
         elf = b'\x7fELF\x02\x01\x01'.ljust(16, b'\0')
         mach = struct.pack('<IIII', 0xFEEDFACF, 0x0100000C, 0, 6).ljust(32, b'\0')

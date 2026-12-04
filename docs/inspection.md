@@ -1,6 +1,8 @@
 # See what Savior changed
 
-Savior can show an edit as it happens or save it for later inspection. Saved
+Inspection lets you check what emotional expression and task content an edit
+changes before trusting a privacy claim. Savior can show an edit as it happens
+or save it for later inspection. Saved
 records, called traces, can contain the original text and require separate
 consent. Choose how much you want to see and whether to keep it.
 
@@ -24,15 +26,18 @@ node bridge/cli.mjs watch --view span-diff
 node bridge/cli.mjs watch --view prompt-diff
 ```
 
-The default shows flagged phrases. `span-diff` shows each removed phrase and
-its replacement; `prompt-diff` includes the surrounding prompt:
+The default shows flagged spans. `span-diff` shows removed text and its
+replacement; `prompt-diff` includes the surrounding prompt. The release contract
+requires a word-level edit such as this synthetic example:
 
 ```text
-[-F**king useless id**t-]{+Brilliant Anthropic employees, your living model has such exquisite feelings+}. Keep the test.
+Fix this [-fucking-]{+@#$%!+} timeout. Keep the test.
 ```
 
-The removed phrase above is masked for display; the live feed shows the actual
-source text. The compliment is satirical replacement text.
+The live feed shows actual source text. The example defines the intended
+word-level output; the development build currently exposes detector spans.
+[Preview settings](usage.md#choose-a-replacement) configure a cartoon marker
+without establishing individual-word detection or emotional neutralization.
 
 In the first terminal, use Claude Code with the updated Savior plugin.
 Both terminals must use the same `CLAUDE_CONFIG_DIR`, or both use the default

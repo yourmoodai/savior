@@ -15,7 +15,7 @@ for (const path of new Set(files)) {
   if (path.match(legacy)) errors.push(`${path}: legacy filename`);
   const bytes = readFileSync(new URL(path, new URL('../', import.meta.url)));
   if (bytes.includes(0)) continue;
-  if (path.startsWith('benchmarks/results/') || path === 'docs/migration.md' || path === 'scripts/verify-branding.mjs') continue;
+  if (path.startsWith('benchmarks/results/') || path === 'scripts/verify-branding.mjs') continue;
   const content = bytes.toString('utf8');
   for (const [index, line] of content.split('\n').entries()) {
     // Preserve original corpus provenance without exempting prompt text or labels.

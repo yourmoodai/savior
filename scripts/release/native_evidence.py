@@ -28,6 +28,10 @@ def git(*args):
     return subprocess.check_output(['git', *args])
 
 
+def commit_parents(revision):
+    return git('rev-list', '--parents', '--max-count=1', revision).decode().split()[1:]
+
+
 def api(path):
     return json.loads(subprocess.check_output(['gh', 'api', path]))
 
@@ -193,7 +197,7 @@ def main():
     artifact_path = f"{repo}/actions/artifacts/{env['STAGE_ID']}"
     artifact = api(artifact_path)
     caller = verify_producer(run, artifact, env)
-    parents = git('show', '-s', '--format=%P', revision).decode().split()
+    parents = commit_parents(revision)
     base, head = env.get('STAGE_BASE'), env.get('STAGE_HEAD')
     if base or head:
         standalone = caller == '.github/workflows/qualification.yml'
