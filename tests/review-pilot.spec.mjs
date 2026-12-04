@@ -15,6 +15,58 @@ function fixture({artifacts=[],jobs=[],runs=[{id:4,event:'push',head_branch:'dev
 const reserved={id:10,name:prefix+'reserved-4-1',workflow_run:{id:4},expired:false};
 const settled={id:11,name:prefix+'settled-4-1',workflow_run:{id:4},expired:false};
 
+test('pilot accounts for all attempts when the combined GitHub jobs endpoint fails', async () => {
+  const run = {id:4,event:'push',head_branch:'main',run_attempt:2};
+  const artifacts = [];
+  const options = fixture({runs:[run],artifacts});
+  const {github} = options;
+  const actions = github.rest.actions;
+  actions.listJobsForWorkflowRunAttempt = 'attempt';
+  let current_attempt = 2;
+  actions.getWorkflowRun = async () => ({data:{id:run.id,run_attempt:current_attempt}});
+  const paginate = github.paginate;
+  const attempts = [];
+  let unavailable = 0;
+  let empty = 1;
+  let charged = false;
+  github.paginate = async (method, args) => {
+    if (method === 'jobs') throw Object.assign(Error('combined jobs unavailable'), {status:502});
+    if (method !== 'attempt') return paginate(method, args);
+    attempts.push(args.attempt_number);
+    assert.equal(args.run_id, run.id);
+    if (args.attempt_number === unavailable) throw Error('attempt unavailable');
+    if (args.attempt_number === empty) return [];
+    const steps = charged ? [{name:'persist pilot reservation',conclusion:'success'}] : [];
+    return [{id:20+args.attempt_number,name:'adversarial verdict',run_id:run.id,run_attempt:args.attempt_number,
+      started_at:'2026-12-01T01:00:00Z',completed_at:'2026-12-01T01:01:00Z',steps}];
+  };
+  const previous = process.cwd();
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(),'savior-pilot-attempts-'));
+  process.chdir(temp);
+  try {
+    await assert.rejects(restore(options), /empty job history/);
+    assert.equal(fs.existsSync('review-result/reservation.json'), false);
+    empty = 0;
+    attempts.length = 0;
+    await restore(options);
+    assert.deepEqual(attempts, [1,2]);
+    charged = true;
+    artifacts.push(reserved,settled);
+    await restore(options);
+    artifacts.length = 0;
+    await assert.rejects(restore(options), /reservation artifact is missing/);
+    charged = false;
+    unavailable = 2;
+    await assert.rejects(restore(options), /attempt unavailable/);
+    unavailable = 0;
+    current_attempt = 3;
+    await assert.rejects(restore(options), /attempt count changed/);
+  } finally {
+    process.chdir(previous);
+    fs.rmSync(temp,{recursive:true,force:true});
+  }
+});
+
 test('pilot restores reconciliation, rejects uncertain or missing history',async()=>{
   const previous=process.cwd();
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'savior-pilot-'));
