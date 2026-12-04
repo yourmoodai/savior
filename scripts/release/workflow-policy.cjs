@@ -34,6 +34,12 @@ function validate(documents, dependabot, toolchain) {
     for (const section of [document, ...Object.values(document.jobs || {})]) {
       if ('cache-mode' in section && !['read','none','write','write-only'].includes(section['cache-mode']))
         throw Error('invalid cache-mode: '+file);
+      const concurrency = section.concurrency;
+      if (concurrency && Object.hasOwn(concurrency, 'queue')) {
+        if (!['single','max'].includes(concurrency.queue) || (concurrency.queue === 'max' &&
+            Object.hasOwn(concurrency, 'cancel-in-progress') && concurrency['cancel-in-progress'] !== false))
+          throw Error('invalid concurrency queue: '+file);
+      }
     }
     if (document.runs) {
       if (!coverage.has('/'+path.posix.dirname(file))) throw Error('composite update coverage missing: '+file);

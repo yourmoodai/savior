@@ -62,3 +62,19 @@ test('cache access is validated even when the pinned linter predates cache-mode'
   docs['.github/workflows/ci.yml'].jobs.check['cache-mode']='unrestricted';
   assert.throws(()=>policy.validate(docs,dependabot,'1.99.1'),/invalid cache-mode/);
 });
+
+test('workflow and job queues preserve pending reviews under the spending lock',()=>{
+  const docs=documents();
+  const workflow=docs['.github/workflows/ci.yml'];
+  for(const section of [workflow, workflow.jobs.check]) {
+    section.concurrency={group:'review',queue:'max'};
+    policy.validate(docs,dependabot,'1.99.1');
+    section.concurrency['cancel-in-progress']=true;
+    assert.throws(()=>policy.validate(docs,dependabot,'1.99.1'),/invalid concurrency queue/);
+    section.concurrency.queue='single';
+    policy.validate(docs,dependabot,'1.99.1');
+    section.concurrency.queue='unknown';
+    assert.throws(()=>policy.validate(docs,dependabot,'1.99.1'),/invalid concurrency queue/);
+    delete section.concurrency;
+  }
+});
