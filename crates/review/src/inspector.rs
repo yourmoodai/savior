@@ -192,9 +192,15 @@ pub fn command(args: &[String]) -> ReviewResult<()> {
     let store = TraceStore::open(&state_directory()?)?;
     store.prune(now_ms())?;
     let value = match args {
-        [command, code, state] if command == "failure" => {
+        [command, _, _] if command == "failure" => json!({"recorded":false}),
+        [command, code, state, generation]
+            if command == "failure" && ["cancelled", "blocked"].contains(&state.as_str()) =>
+        {
             drop(store);
-            let id = crate::traces::record_failure(code, state == "cancelled")?;
+            let generation = generation
+                .parse::<i64>()
+                .map_err(|_| "invalid_generation")?;
+            let id = crate::traces::record_failure(code, state == "cancelled", generation)?;
             let value = match id {
                 Some(id) => json!({"recorded":true,"trace_id":id}),
                 None => json!({"recorded":false}),

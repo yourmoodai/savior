@@ -287,6 +287,17 @@ impl TraceStore {
         ))?;
         if expired {
             store.prune(now)?;
+        } else if store.directory.join("traces.parquet").exists() {
+            let revision: i64 = db(store.connection.query_row(
+                "SELECT revision FROM projection_state WHERE id=1",
+                [],
+                |row| row.get(0),
+            ))?;
+            let marker = store.directory.join("traces.parquet.revision");
+            regular(&marker)?;
+            if fs::read_to_string(marker).ok().as_deref() != Some(&revision.to_string()) {
+                store.clear_parquet()?;
+            }
         }
         Ok(store)
     }
@@ -416,18 +427,23 @@ impl TraceStore {
         Ok(())
     }
     pub fn prune(&self, now: i64) -> ReviewResult<()> {
-        let removed = db(self.connection.execute(
+        // If projection removal fails, the expired rows must still trigger cleanup on reopen.
+        let tx = db(self.connection.unchecked_transaction())?;
+        let removed = db(tx.execute(
             "DELETE FROM traces WHERE timestamp_ms < ?1",
             [now - RETENTION_MS],
         ))?;
-        let size:i64 = db(self.connection.query_row("SELECT COALESCE(SUM(length(CAST(event AS BLOB))),0)+(SELECT COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM annotations) FROM traces",[],|r|r.get(0)))?;
+        let size:i64 = db(tx.query_row("SELECT COALESCE(SUM(length(CAST(event AS BLOB))),0)+(SELECT COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM annotations) FROM traces",[],|r|r.get(0)))?;
         // Reserve room for SQLite pages, annotations, and the Parquet snapshot.
         let over = size as u64 > MAX_STORE_BYTES / 8;
         if over {
-            db(self.connection.execute("DELETE FROM traces WHERE id IN (SELECT id FROM traces ORDER BY timestamp_ms LIMIT MAX(1,(SELECT COUNT(*)/4 FROM traces)))",[]))?;
+            db(tx.execute("DELETE FROM traces WHERE id IN (SELECT id FROM traces ORDER BY timestamp_ms LIMIT MAX(1,(SELECT COUNT(*)/4 FROM traces)))",[]))?;
         }
         if removed > 0 || over {
             self.clear_parquet()?;
+        }
+        db(tx.commit())?;
+        if removed > 0 || over {
             db(self.connection.execute_batch("VACUUM"))?;
         }
         if over {
@@ -463,13 +479,13 @@ pub struct TraceContext {
     pub policy: String,
     pub detector: String,
 }
-pub fn record_failure(code: &str, cancelled: bool) -> ReviewResult<Option<String>> {
+pub fn record_failure(
+    code: &str,
+    cancelled: bool,
+    generation: i64,
+) -> ReviewResult<Option<String>> {
     let directory = state_directory()?;
     let mut store = TraceStore::open(&directory)?;
-    let (enabled, generation) = store.consent()?;
-    if !enabled {
-        return Ok(None);
-    }
     let id = random_id();
     let recorded = store.record(
         Trace {
@@ -635,6 +651,9 @@ pub fn rewrite_observed(
             .and_then(|mut store| store.record(trace, generation)),
         None => Err("trace_consent_unavailable".into()),
     };
+    if let Some((true, generation)) = consent {
+        answer["history_generation"] = generation.into();
+    }
     match saved {
         Ok(TraceRecording::Saved) => answer["trace_id"] = id.into(),
         Ok(TraceRecording::NotConsented) => (),

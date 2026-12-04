@@ -34,9 +34,61 @@ fn stopping_the_cli_releases_the_gateway_listener() {
         directory.path().join(format!("savior-network{exe}")),
     )
     .unwrap();
-    let ready = directory.path().join("listening");
-    let mut wrapper = Command::new(cli)
-        .args(["network", "--exact", "listening_fixture"])
+    let mut command = Command::new(cli);
+    command.arg("network");
+    assert_listener_lifetime(directory.path(), command);
+}
+
+#[cfg(unix)]
+#[test]
+fn stopping_the_node_entry_releases_the_gateway_listener() {
+    let directory = tempfile::tempdir().unwrap();
+    let checkout = directory.path();
+    let bridge = checkout.join("bridge");
+    fs::create_dir(&bridge).unwrap();
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bridge");
+    for entry in fs::read_dir(source).unwrap() {
+        let entry = entry.unwrap();
+        if entry.path().is_file() {
+            fs::copy(entry.path(), bridge.join(entry.file_name())).unwrap();
+        }
+    }
+    let binaries = checkout.join("target/release");
+    fs::create_dir_all(&binaries).unwrap();
+    fs::copy(env::current_exe().unwrap(), binaries.join("savior-network")).unwrap();
+    let mut command = Command::new("node");
+    command
+        .arg(bridge.join("cli.mjs"))
+        .arg("network")
+        .env_remove("SAVIOR_RUNTIME_DIR")
+        .env_remove("SAVIOR_RELEASE_MANIFEST_SHA256");
+    assert_listener_lifetime(checkout, command);
+}
+
+#[test]
+fn installed_cli_refuses_a_sibling_gateway() {
+    let directory = tempfile::tempdir().unwrap();
+    let exe = env::consts::EXE_SUFFIX;
+    let cli = directory.path().join(format!("savior{exe}"));
+    fs::copy(env!("CARGO_BIN_EXE_savior-installed"), &cli).unwrap();
+    fs::copy(
+        env::current_exe().unwrap(),
+        directory.path().join(format!("savior-network{exe}")),
+    )
+    .unwrap();
+    let output = Command::new(cli)
+        .args(["network", "--list"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["code"], "invalid_command");
+}
+
+fn assert_listener_lifetime(directory: &std::path::Path, mut command: Command) {
+    let ready = directory.join("listening");
+    let mut wrapper = command
+        .args(["--exact", "listening_fixture"])
         .env("SAVIOR_TEST_GATEWAY_READY", &ready)
         .spawn()
         .unwrap();

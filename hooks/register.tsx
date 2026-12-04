@@ -63,6 +63,7 @@ export function register(on: On) {
     const submission = ++submitted;
     let trace_id: string | undefined;
     let observation_id: string | undefined;
+    let history_generation: number | undefined;
     let processing_started = false;
     const disposition = async (value: string) => {
       if (observation_id) {
@@ -76,17 +77,17 @@ export function register(on: On) {
       if(trace_warning)$.ui.invalidate('ui.render');
     };
     const drop = async (reason: string) => {
+      const state = next.signal.aborted || generation !== current_generation ? 'cancelled' : 'blocked';
       if (!trace_id && runtime.ready && processing_started) {
         if (observation_id) {
           try { await $.process.run([runtime.node,$.plugin.root+'/bridge/cli.mjs','traces','live',observation_id,'failed'],{env:runtime.env,timeoutMs:2000}); } catch {}
         }
-        try {
-          const state=next.signal.aborted || generation !== current_generation ? 'cancelled':'blocked';
-          const saved=await $.process.run([runtime.node,$.plugin.root+'/bridge/cli.mjs','traces','failure','adapter_failed',state],{env:runtime.env,timeoutMs:2000});
+        if (history_generation !== undefined) try {
+          const saved=await $.process.run([runtime.node,$.plugin.root+'/bridge/cli.mjs','traces','failure','adapter_failed',state,String(history_generation)],{env:runtime.env,timeoutMs:2000});
           if(saved.exitCode!==0)trace_warning='recording gap: failed submission was not saved';
         } catch {trace_warning='recording gap: failed submission was not saved';}
       }
-      await disposition(next.signal.aborted || generation !== current_generation ? 'cancelled' : 'blocked');
+      await disposition(state);
       // The qualified host restores refused drafts. Filling here duplicates the
       // retry and can overwrite text entered while processing was in flight.
       return {drop:reason};
@@ -101,6 +102,7 @@ export function register(on: On) {
       if (result.isStdoutTruncated === true) return drop('local replacement failed; check savior doctor and resubmit');
       const answer = read_result(JSON.parse(result.stdout));
       observation_id = answer.observation_id;
+      history_generation = answer.history_generation;
       if (result.exitCode !== 0) return drop('local replacement failed; check savior doctor and resubmit');
       trace_id = answer.trace_id;
       trace_warning = answer.trace_warning ? 'recording gap: this replacement was not saved' : '';
@@ -116,12 +118,15 @@ export function register(on: On) {
         const forwarded = await next({ ...e, text: answer.text });
         await disposition('forwarded');
         return forwarded;
-      } catch (error) { await disposition('forwarding_unknown'); throw error; }
+      } catch {
+        const cancelled = next.signal.aborted || generation !== current_generation;
+        await disposition(cancelled ? 'cancelled' : 'forwarding_unknown');
+        return {drop:cancelled ? 'submission cancelled; check delivery before retrying' : 'delivery unknown; check before retrying'};
+      }
     } catch {
       return drop('local replacement failed; check the draft and retry');
     }
-  }).catch(async ($, e, next) => {
-    if (next.called) return next(e);
+  }).catch(async () => {
     return { drop: 'local replacement failed; check the draft and retry' };
   });
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {

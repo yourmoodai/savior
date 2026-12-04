@@ -80,8 +80,8 @@ def stage(target, destination):
             source = bundle.open(filename) if suffix else bundle.extractfile(filename)
             with source, (directory/output).open('wb') as stream:
                 shutil.copyfileobj(source,stream)
-    for binary in ['savior','savior-review']:
-        shutil.copy2(ROOT/'target/release'/(binary+suffix),directory/(binary+suffix))
+    for binary, installed in [('savior-installed', 'savior'), ('savior-review', 'savior-review')]:
+        shutil.copy2(ROOT/'target/release'/(binary+suffix),directory/(installed+suffix))
     for name in ['node'+suffix,'savior'+suffix,'savior-review'+suffix]:
         (directory/name).chmod(0o755)
     (destination/'native').mkdir(exist_ok=True)

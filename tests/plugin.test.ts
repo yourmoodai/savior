@@ -77,6 +77,23 @@ test('invalid observation identifiers never reach forwarding', async ($, on) => 
   expect(forwarded).toBe(false);
 });
 
+test('downstream cancellation publishes one terminal disposition to live and history', async ($, on) => {
+  const id = 'b'.repeat(64);
+  const receipts: string[][] = [];
+  on('process.run', (_host, e) => {
+    if (e.argv.includes('traces')) receipts.push(e.argv.slice(-3));
+    return {value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:0,stdout:JSON.stringify({version:2,status:'rewritten',text:replacement,trace_id:id,observation_id:id}),stderr:''}};
+  });
+  on('ui.invalidate', () => ({value:undefined}));
+  on('session.end', ($, e) => ({sessionId:e.sessionId}));
+  on('prompt.submit', async () => {
+    await $.session.end({reason:'clear',sessionId:'synthetic-session',resume:{id:'synthetic-session'}});
+    throw Error('synthetic downstream failure');
+  });
+  await $.prompt.submit(prompt);
+  expect(receipts).toEqual([['live',id,'cancelled'],['disposition',id,'cancelled']]);
+});
+
 test('process failure refuses without forwarding or duplicating host recovery', async ($, on) => {
   let forwarded = false;
   let restored = '';

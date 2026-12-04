@@ -83,12 +83,23 @@ try {
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
   await page.getByRole('button', {name: 'Enable full traces', exact: true}).click(); await expect(page.locator('#status')).toContainText('recording on');
   const recorded = rewrite('🌱 You idiot, keep this recorded test.');
+  const admitted = recorded.history_generation;
+  assert.ok(Number.isSafeInteger(admitted));
+  command('disable');
+  command('enable');
+  assert.deepEqual(command('failure', 'adapter_failed', 'cancelled', String(admitted)), {recorded:false});
+  assert.deepEqual(command('failure', 'adapter_failed', 'blocked'), {recorded:false});
   await page.getByRole('button', {name: 'History', exact: true}).click();
   await expect(page.locator('#detail .original')).toHaveText('🌱 You idiot, keep this recorded test.');
   command('disposition', recorded.trace_id, 'forwarded');
   await page.locator('#refresh').click();
   await expect(page.locator(`.activity[data-observation="${recorded.trace_id}"] .meta`)).toContainText('forwarded');
   await expect(page.locator('#detail .details-meta')).toContainText('forwarded');
+
+  await page.locator('#older').click();
+  await expect(page.locator('.activity')).toHaveCount(0);
+  await page.locator('#outcome').selectOption('rewritten');
+  await expect(page.locator(`.activity[data-observation="${recorded.trace_id}"]`)).toBeVisible();
 
   let release_history, history_started;
   const held = new Promise(resolve => { release_history = resolve; });

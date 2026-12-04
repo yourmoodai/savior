@@ -168,15 +168,20 @@ async function change_view(next) {
   view = next; selected = null; $('outcome').value = ''; $('search').value = '';
   for (const button of document.querySelectorAll('[data-view]')) { if (button.dataset.view === view) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current'); }
   $('live-panel').hidden = view !== 'live'; $('history-panel').hidden = view !== 'history'; $('settings-panel').hidden = view !== 'settings'; $('activity-panel').hidden = view === 'settings';
-  if (view === 'history') { rows = []; render(); before = Number.MAX_SAFE_INTEGER; after_id = ''; await refresh_history(); }
+  if (view === 'history') { rows = []; render(); await newest_history(); }
   else if (view === 'live') { rows = []; display_snapshot(); render(); }
   else await refresh_state();
+}
+function newest_history() {
+  before = Number.MAX_SAFE_INTEGER;
+  after_id = '';
+  return refresh_history();
 }
 for (const button of document.querySelectorAll('[data-view]')) button.onclick = () => run(() => change_view(button.dataset.view));
 $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume display' : 'Pause display'; if (!paused) display_snapshot(); };
 $('follow').onchange = display_snapshot; $('search').oninput = render;
-$('outcome').onchange = () => run(() => view === 'history' ? refresh_history() : render());
-$('refresh').onclick = () => run(async () => { before = Number.MAX_SAFE_INTEGER; after_id = ''; await refresh_history(); });
+$('outcome').onchange = () => run(() => view === 'history' ? newest_history() : render());
+$('refresh').onclick = () => run(newest_history);
 $('older').onclick = () => run(async () => { if (rows.length) { before = rows.at(-1).timestamp_ms; after_id = rows.at(-1).id; } await refresh_history(); });
 $('enable').onclick = () => run(async () => { if (confirm('Save original prompts and replacements locally? They may contain secrets.')) { await api('consent', {enabled: true}); await refresh_state(); } });
 $('disable').onclick = () => run(async () => { await api('consent', {enabled: false}); await refresh_state(); });

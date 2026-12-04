@@ -92,7 +92,12 @@ fn opening_a_revoked_store_expires_records_and_their_projection() {
             rusqlite::params![now_ms() - RETENTION_MS - 1, id],
         )
         .unwrap();
-    std::fs::write(path.join("traces.parquet"), b"expired synthetic projection").unwrap();
+    // Simulate a failed managed-file cleanup, then restore access and reopen.
+    let projection = path.join("traces.parquet");
+    std::fs::create_dir(&projection).unwrap();
+    assert!(TraceStore::open(&path).is_err());
+    std::fs::remove_dir(&projection).unwrap();
+    std::fs::write(&projection, b"expired synthetic projection").unwrap();
     let mut store = TraceStore::open(&path).unwrap();
     assert!(store.get(&id).is_err());
     assert!(!path.join("traces.parquet").exists());

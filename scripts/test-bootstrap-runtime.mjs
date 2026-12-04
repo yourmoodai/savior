@@ -19,7 +19,8 @@ try {
  const native_dir = stage ? join(stage,'native') : resolve('native');
  const assets = new Map();
  for (const name of ['savior'+suffix, 'savior-review'+suffix]) {
-   assets.set(name, await readFile(join(runtime_bin, name)));
+   const binary = !stage && name === 'savior'+suffix ? 'savior-installed'+suffix : name;
+   assets.set(name, await readFile(join(runtime_bin, binary)));
  }
  const addon_bytes = await readFile(join(native_dir, `savior.${addon}.node`));
  const addon_sha256 = createHash('sha256').update(addon_bytes).digest('hex');
@@ -48,6 +49,12 @@ try {
  assert.equal(run(join(runtime.runtime_dir,'savior-review'+suffix),['traces','status']).full_text,false);
  assert.equal(run(join(runtime.runtime_dir,'savior'+suffix),['traces','status']).full_text,false);
  const bridge = join(plugin, 'bridge/cli.mjs');
+ assert.ok(!run(join(runtime.runtime_dir,'savior'+suffix), ['--help']).commands.includes('network'));
+ for (const [program, args] of [[node, [bridge, 'network']], [join(runtime.runtime_dir,'savior'+suffix), ['network']]]) {
+   const result = spawnSync(program, args, {env, encoding:'utf8', timeout:10000});
+   assert.equal(result.status, 1);
+   assert.equal(JSON.parse(result.stdout).code, 'invalid_command');
+ }
  assert.equal(run(node, [bridge, 'traces', 'status']).full_text, false);
  const request = JSON.stringify({version:1, text:'You idiot, keep this test.'});
  function refused_rewrite(overrides = {}) {

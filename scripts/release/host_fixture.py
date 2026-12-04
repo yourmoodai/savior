@@ -29,6 +29,12 @@ def prepare(root, home, scenario):
         shutil.copytree(root, plugin)
     else:
         shutil.copytree(root, plugin, ignore=shutil.ignore_patterns('.git', '.cache', 'target', 'node_modules'))
+        # Preserve build digests while relocating the fixture's private checkout.
+        for path in (plugin / 'native').glob('*.build.json'):
+            receipt = json.loads(path.read_text())
+            if receipt.get('checkout') == str(root.resolve()):
+                receipt['checkout'] = str(plugin.resolve())
+                path.write_text(json.dumps(receipt) + '\n')
         for name in ('target', 'node_modules'):
             (plugin / name).symlink_to(root / name, target_is_directory=True)
     (plugin / 'bridge/cli.mjs').rename(plugin / 'bridge/cli.real.mjs')

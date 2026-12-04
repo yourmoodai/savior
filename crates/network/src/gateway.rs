@@ -190,7 +190,7 @@ impl Gateway {
                             gateway
                                 .connect(request, permit)
                                 .await
-                                .unwrap_or_else(refusal),
+                                .unwrap_or_else(|error| failure_response(error, false)),
                         )
                     }
                 });
@@ -249,12 +249,17 @@ impl Gateway {
                 let destination = destination.clone();
                 async move {
                     let deadline = Duration::from_millis(gateway.policy.timeout_ms);
-                    let response =
-                        match timeout(deadline, gateway.submission(request, destination)).await {
-                            Ok(Ok(response)) => response,
-                            Ok(Err(error)) => refusal(error),
-                            Err(_) => refusal(Error::Timeout),
-                        };
+                    let mut delivery_started = false;
+                    let response = match timeout(
+                        deadline,
+                        gateway.submission(request, destination, &mut delivery_started),
+                    )
+                    .await
+                    {
+                        Ok(Ok(response)) => response,
+                        Ok(Err(error)) => failure_response(error, delivery_started),
+                        Err(_) => failure_response(Error::Timeout, delivery_started),
+                    };
                     Ok::<_, Infallible>(response)
                 }
             });
@@ -277,6 +282,7 @@ impl Gateway {
         self: Arc<Self>,
         request: Request<Incoming>,
         destination: Destination,
+        delivery_started: &mut bool,
     ) -> Result<Response<Body>> {
         let permit = Arc::new(
             self.requests
@@ -377,7 +383,10 @@ impl Gateway {
         .map_err(|_| Error::Request)?;
         parts.uri = uri;
         let request = Request::from_parts(parts, Full::new(Bytes::from(transformed)));
-        let (parts, body) = self.forward(request, &destination).await?.into_parts();
+        let (parts, body) = self
+            .forward(request, &destination, delivery_started)
+            .await?
+            .into_parts();
         Ok(Response::from_parts(
             parts,
             AdmittedBody {
@@ -392,6 +401,7 @@ impl Gateway {
         &self,
         mut request: Request<Full<Bytes>>,
         destination: &Destination,
+        delivery_started: &mut bool,
     ) -> Result<Response<Body>> {
         let stream = TcpStream::connect((destination.host.as_str(), destination.port))
             .await
@@ -412,6 +422,7 @@ impl Gateway {
             tokio::spawn(async move {
                 let _ = connection.await;
             });
+            *delivery_started = true;
             sender
                 .send_request(request)
                 .await
@@ -443,6 +454,7 @@ impl Gateway {
             tokio::spawn(async move {
                 let _ = connection.await;
             });
+            *delivery_started = true;
             sender
                 .send_request(request)
                 .await
@@ -466,16 +478,17 @@ fn full(bytes: Bytes) -> Body {
         .boxed_unsync()
 }
 
-fn refusal(error: Error) -> Response<Body> {
+fn failure_response(error: Error, delivery_started: bool) -> Response<Body> {
     let status = match error {
         Error::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         Error::Busy => StatusCode::SERVICE_UNAVAILABLE,
         Error::Timeout => StatusCode::GATEWAY_TIMEOUT,
         Error::Upstream => StatusCode::BAD_GATEWAY,
+        _ if delivery_started => StatusCode::BAD_GATEWAY,
         _ => StatusCode::FORBIDDEN,
     };
     let mut response = Response::new(full(Bytes::from(
-        serde_json::json!({"version":1,"status":"blocked","code":error.to_string()}).to_string(),
+        serde_json::json!({"version":1,"status":if delivery_started {"forwarding_unknown"} else {"blocked"},"code":error.to_string()}).to_string(),
     )));
     *response.status_mut() = status;
     response.headers_mut().insert(

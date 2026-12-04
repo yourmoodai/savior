@@ -16,6 +16,10 @@ name = "savior"
 path = "src/main.rs"
 
 [[bin]]
+name = "savior-installed"
+path = "src/installed.rs"
+
+[[bin]]
 name = "savior-bootstrap"
 path = "src/bootstrap.rs"
 

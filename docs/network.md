@@ -42,6 +42,9 @@ It buffers requests, bounds both compressed and decoded sizes, accepts identity,
 gzip, and deflate encodings, and forwards processed bodies as identity encoding.
 Responses stream through without rewriting. Synthetic receiver tests cover
 these development requests; they do not qualify a real client's prompt origin.
+An error before the upstream POST starts reports `blocked`. A timeout or
+transport failure after sending starts reports `forwarding_unknown`. The
+provider may have received that submission. Check its outcome before retrying.
 
 ## Local setup
 

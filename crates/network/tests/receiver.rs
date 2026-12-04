@@ -143,6 +143,9 @@ impl Harness {
                             let (parts, body) = request.into_parts();
                             let body = body.collect().await.unwrap().to_bytes();
                             sent.send((body.to_vec(), parts.headers)).unwrap();
+                            if body.as_ref() == br#"{"input":"colleague, wait for headers"}"# {
+                                std::future::pending::<()>().await;
+                            }
                             Ok::<_, Infallible>(Response::new(FixtureBody {
                                 sent: false,
                                 trailing: streaming
@@ -362,6 +365,27 @@ async fn receiver_observes_only_the_rewritten_string_across_http_versions() {
         assert_eq!(delivered, expected.as_bytes());
         assert_eq!(headers["authorization"], "Bearer synthetic");
         assert_eq!(headers["x-fixture"], "untouched");
+    }
+}
+
+#[tokio::test]
+async fn a_timeout_after_the_post_reaches_upstream_has_unknown_delivery() {
+    for h2 in [false, true] {
+        let mut harness = Harness::new(h2, false).await;
+        let (status, response) = harness
+            .request(
+                br#"{"input":"idiot, wait for headers"}"#.to_vec(),
+                None,
+                h2,
+                "/v1/responses",
+            )
+            .await;
+        let (delivered, _) = harness.received.try_recv().unwrap();
+        assert_eq!(delivered, br#"{"input":"colleague, wait for headers"}"#);
+        assert_eq!(status, 504);
+        let error: serde_json::Value = serde_json::from_slice(&response).unwrap();
+        assert_eq!(error["status"], "forwarding_unknown");
+        assert_eq!(error["code"], "network_timeout");
     }
 }
 

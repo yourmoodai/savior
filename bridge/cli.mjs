@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { runtime_file } from './runtime.mjs';
+import { packaged, runtime_file } from './runtime.mjs';
 const require = createRequire(import.meta.url);
 const max_bytes = 65_536; // 64 KiB
 let observation_id;
@@ -10,12 +10,25 @@ const allowed_errors = new Set(['invalid_input','invalid_span','invalid_options'
 
 async function main() {
   const command = process.argv[2];
-  if (!command || command === '--help') { process.stdout.write('savior rewrite | doctor | inspect | traces status|enable|disable|export|delete | watch [--view spans|span-diff|prompt-diff] | network\n'); return; }
-  if (['inspect','traces','watch','network'].includes(command)) {
-    const name = (['watch','network'].includes(command) ? 'savior' : 'savior-review') +
+  if (!command || command === '--help') { process.stdout.write('savior rewrite | doctor | inspect | traces status|enable|disable|export|delete | watch [--view spans|span-diff|prompt-diff]' + (packaged ? '' : ' | network') + '\n'); return; }
+  if (command === 'network') {
+    if (packaged) throw Error('invalid_command');
+    const args = process.argv.slice(3);
+    const binary = await runtime_file(process.platform === 'win32' ? 'savior-network.exe' : 'savior-network');
+    if (typeof process.execve === 'function' && process.platform !== 'win32') {
+      process.execve(binary, [binary, ...args]);
+    } else {
+      // Serving requires ownership of the listening process for the lifetime of this command.
+      if (args[0] === 'serve' || args[0] === 'pilot') throw Error('invalid_command');
+      process.exitCode = spawnSync(binary, args, {stdio:'inherit'}).status ?? 1;
+    }
+    return;
+  }
+  if (['inspect','traces','watch'].includes(command)) {
+    const name = (command === 'watch' ? 'savior' : 'savior-review') +
       (process.platform === 'win32' ? '.exe' : '');
     const binary = await runtime_file(name, {setup:true});
-    if (['watch','network'].includes(command)) {
+    if (command === 'watch') {
       const child=spawn(binary,process.argv.slice(2),{stdio:'inherit'});
       const interrupt=()=>child.kill('SIGINT');
       const terminate=()=>child.kill('SIGTERM');
