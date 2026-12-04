@@ -182,7 +182,10 @@ copies outside Savior's retention controls.
 Claude Code owns the prompt box. Savior cannot prove the absence of host
 telemetry, other plugin behavior, crash reports, terminal capture, or voice
 uploads before filtering. Disabling or bypassing the plugin bypasses its
-protection. The proposed network proxy is [not implemented](adr/0003-future-egress-enforcement.md).
+protection. The development proxy processes supported requests from clients
+explicitly configured to use it. The macOS routing prototype awaits installed
+tests, and system-wide enforcement still needs implementation.
+[Gateway support and limits](network.md#implementation-status).
 
 Detection can miss unwanted language or flag harmless wording. Its English
 social-media training does not establish accuracy for every language or coding

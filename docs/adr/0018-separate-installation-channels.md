@@ -28,6 +28,14 @@ release bytes before either channel packages or publishes software. A channel
 can release on its own schedule against an already qualified core. Record the
 core version, target and digest in each channel's release inventory.
 
+The executable establishes the shared build prerequisite. Each channel must
+also verify the native code that actually processes its prompts. Today's
+Claude adapter calls the Rust Node addon through the bridge. Bind its
+`savior.node` digest to the reviewed core source and run the installed
+plugin's rewrite, trace, and assessment checks against that exact addon.
+Likewise, bind proxy tests to the packaged gateway when it links the Rust
+library directly. [Native artifact binding](0014-bind-native-addons-to-reviewed-source.md).
+
 ```text
                          ┌── Claude plugin → per-user setup → ready in Claude
 Built and verified core ─┤                                      │ optional
