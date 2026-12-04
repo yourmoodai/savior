@@ -93,6 +93,8 @@ runs:
           .cache/node-v*.zip
         key: release-node-v1-${{ inputs.target }}-${{ hashFiles('scripts/release/package.py') }}
     - if: inputs.runner_label == 'ubuntu-24.04'
+      uses: ./.github/actions/ensure-apt-sources
+    - if: inputs.runner_label == 'ubuntu-24.04'
       run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
       shell: bash
     - name: standalone local inspector browser checks
