@@ -139,8 +139,10 @@ try {
   assert.equal(await appearance.locator('body').evaluate(element => getComputedStyle(element).backgroundColor), lightBackground);
   assert.equal(await appearance.locator('html').evaluate(element => getComputedStyle(element).colorScheme), 'light');
   await checkContrast(appearance);
-  await appearance.emulateMedia({media:'screen', colorScheme:'light'});
-  assert.equal(await appearance.locator('body').evaluate(element => getComputedStyle(element).backgroundColor), lightBackground);
+  for (const colorScheme of ['light', 'no-preference']) {
+    await appearance.emulateMedia({media:'screen', colorScheme});
+    assert.equal(await appearance.locator('body').evaluate(element => getComputedStyle(element).backgroundColor), lightBackground);
+  }
   await appearance.close();
   const page = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
   await page.goto(origin);

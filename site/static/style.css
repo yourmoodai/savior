@@ -8,7 +8,8 @@
     --muted: #595e50;
     --gold: #e8c84e;
     --on-gold: #29250e;
-    --accent: #6b704f;
+    --accent: #086963;
+    --accent-on-dark: #75dfce;
     --focus: #665108;
     --line: #c6c8bb;
     --card-line: #bdc1ad;
@@ -16,7 +17,7 @@
     --glow-center: #f0da84;
     --glow-edge: #e4e5d0;
     --draft-mark: #ebc4b3;
-    --result-mark: #d4dfb6;
+    --result-mark: #c1e6df;
     --card-shadow: #2c34110a;
     --source-icon-filter: none;
     --inverse-paper: #272e24;
@@ -35,7 +36,7 @@
       --surface: #242b20;
       --ink: #f0f1e7;
       --muted: #bcc2b2;
-      --accent: #c5ce9b;
+      --accent: var(--accent-on-dark);
       --focus: #e8c84e;
       --line: #48513f;
       --card-line: #5b6650;
@@ -43,7 +44,7 @@
       --glow-center: #554b26;
       --glow-edge: #303a27;
       --draft-mark: #684438;
-      --result-mark: #3d512c;
+      --result-mark: #204e48;
       --card-shadow: #00000030;
       --source-icon-filter: invert(1);
     }
@@ -65,6 +66,7 @@
   .eyebrow, .edition, .card-caption, .hero-note, .release-pill { font: .69rem/1.5 var(--sans); letter-spacing: .1em; text-transform: uppercase; }
   .eyebrow { margin-bottom: 1.8rem; }
   .text-link { font-size: .9rem; }
+  .eyebrow, .text-link, .prose a, .scene-note a { color: var(--accent); }
   .skip { position: fixed; left: 1rem; top: -10rem; z-index: 20; padding: 1rem; background: var(--gold); color: var(--on-gold); }
   .skip:focus { top: 1rem; }
 }
@@ -130,7 +132,7 @@
   .principles h3 { margin: 1.4rem 0 1rem; }
   .principles p { font-size: .95rem; color: var(--muted); }
   .privacy { border-top: 1px solid var(--line); }
-  .installation { padding: 7rem 7vw 8rem; background: var(--inverse-paper); color: var(--inverse-ink); }
+  .installation { --accent: var(--accent-on-dark); padding: 7rem 7vw 8rem; background: var(--inverse-paper); color: var(--inverse-ink); }
   .installation h2 { margin-bottom: 3rem; }
   .install-panel { border: 1px solid var(--inverse-line); max-width: 65rem; padding: 2rem; margin-top: 3rem; }
   .install-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
@@ -198,7 +200,7 @@
     main { padding-top: 0; }
     .orbit, .scene-orbit { display: none; }
     * { animation: none !important; transform: none !important; }
-    .installation { background: var(--paper); color: var(--ink); }
+    .installation { --accent: inherit; background: var(--paper); color: var(--ink); }
     .install-panel { border-color: var(--line); }
     .install-heading span, #install-notice, .install-detail { color: var(--ink); }
     .installation pre { background: var(--surface); }
