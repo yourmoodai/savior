@@ -71,9 +71,11 @@ its standalone installer format and native routing support are open.
   own consent. [Trace consent](0013-require-consent-for-all-trace-history.md).
 - When both channels are active, give each supported submission one owner for
   prompt processing. In a joint rehearsal, count transformation calls across
-  the plugin and proxy. Require one call for each synthetic submission. Check
-  the receiver separately for the rewritten text, the exact unchanged text,
-  and no request after refusal.
+  the plugin and proxy. Expect zero calls when a case requires refusal before
+  processing (for example, an unavailable runtime), and exactly one for cases
+  that require processing, including a rewrite that fails. At the receiver,
+  require exactly one request with the expected bytes for each delivered case
+  and zero requests for every refusal.
 
 ## Consequences
 

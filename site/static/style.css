@@ -103,6 +103,7 @@
   .slogan-support { margin-top: 1rem; }
   .hero-bottom { padding-bottom: 3rem; }
   .hero-note { border-top: 1px solid var(--line); display: flex; gap: 3rem; padding: 1.4rem 0; }
+  .hero-art { position: absolute; inset: 0; z-index: -1; overflow: clip; pointer-events: none; }
   .orbit { position: absolute; z-index: -1; width: 48vw; height: 48vw; right: -4vw; top: 6rem; border: 1px solid var(--orbit-line); border-radius: 50%; }
   .orbit-two { width: 35vw; height: 35vw; right: 2.5vw; top: 12rem; background: radial-gradient(circle at 40% 35%, var(--glow-center), var(--glow-edge) 60%, transparent 71%); border: none; }
   .section-grid { display: grid; grid-template-columns: 1fr 3fr; gap: 3rem; padding: 8rem 7vw; }
@@ -111,6 +112,17 @@
   .prose p { margin-top: 1.6rem; font-size: 1.15rem; line-height: 1.85; }
   .prose h2 { margin-bottom: 2.5rem; }
   .prose .text-link { display: inline-block; margin-top: 2rem; }
+  .sources-title { margin: 3rem 0 1rem; }
+  #manifesto { min-width: 0; }
+  .source-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; max-width: 60rem; }
+  .source-card { height: 100%; display: grid; align-content: start; gap: 1rem; padding: 1.25rem; border: 1px solid var(--card-line); border-radius: .65rem; text-decoration: none; }
+  .source-card:hover, .source-card:focus-visible { border-color: var(--accent); background: var(--surface); }
+  .source-byline { display: flex; align-items: center; gap: .7rem; font: 600 .84rem/1.4 var(--sans); }
+  .source-mark { display: grid; place-items: center; flex: 0 0 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--result-mark); color: var(--ink); font: 1rem var(--serif); }
+  .source-byline time { display: block; color: var(--muted); font-size: .75rem; font-weight: 400; }
+  .source-arrow { margin-left: auto; align-self: flex-start; color: var(--accent); }
+  .source-card strong { font: 1.55rem/1.15 var(--serif); }
+  .source-summary { color: var(--muted); font-size: .9rem; }
   .interception { background: var(--surface); overflow: clip; }
   .interception .section-grid { padding-bottom: 3rem; }
   .intro { max-width: 36rem; margin-top: 2rem; }
@@ -166,8 +178,6 @@
     .policy-pedestal figcaption { flex-direction: column; }
     .hero-bottom { flex-direction: column; gap: 1.5rem; }
     .hero-note { gap: 1rem; justify-content: space-between; font-size: .55rem; }
-    .orbit-one { width: 80vw; height: 80vw; right: -30vw; }
-    .orbit-two { width: 65vw; height: 65vw; right: -20vw; top: 10rem; }
     .section-grid { grid-template-columns: 1fr; gap: 1rem; padding: 5rem 6vw; }
     .prompt-scene { grid-template-columns: 1fr; gap: 2.5rem; padding: 2rem 9vw 4rem; }
     .draft, .outbound { transform: none; }
@@ -181,10 +191,17 @@
     .install-links, footer { align-items: flex-start; flex-direction: column; }
     .document { padding: 4rem 6vw; }
   }
+  @media (max-width: 760px), (pointer: coarse) and (max-width: 1000px) {
+    .hero-top { align-items: center; }
+    .hero-top .eyebrow { margin: 0; }
+    .hero-art { position: relative; inset: auto; flex: 0 0 5rem; height: 4rem; isolation: isolate; }
+    .orbit-one { width: 3.5rem; height: 3.5rem; top: .125rem; right: .5rem; }
+    .orbit-two { width: 2.25rem; height: 2.25rem; top: .75rem; right: 1.125rem; }
+  }
 }
 @layer motion {
   @supports (animation-timeline: view()) {
-    @media (prefers-reduced-motion: no-preference) and (min-width: 761px) {
+    @media (prefers-reduced-motion: no-preference) and (min-width: 761px) and (pointer: fine) {
       .orbit-one { animation: orbit-drift linear both; animation-timeline: scroll(); }
       .orbit-two { animation: glow-drift linear both; animation-timeline: scroll(); }
       .draft { animation: draft-drift linear both; animation-timeline: view(); animation-range: entry 0% exit 100%; }
@@ -194,11 +211,16 @@
       @keyframes draft-drift { from { transform: translateY(3rem) rotate(-6deg); } to { transform: translateY(-3rem) rotate(-2deg); } }
       @keyframes outbound-drift { from { transform: translateY(5rem) rotate(6deg); } to { transform: translateY(-5rem) rotate(2deg); } }
     }
+    @media (prefers-reduced-motion: no-preference) and (max-width: 760px), (prefers-reduced-motion: no-preference) and (pointer: coarse) and (max-width: 1000px) {
+      .hero { view-timeline-name: --hero; }
+      .orbit-two { animation: phone-glow linear both; animation-timeline: --hero; animation-range: exit 0% exit 100%; }
+      @keyframes phone-glow { to { transform: translate(.5rem, .45rem); } }
+    }
   }
   @media print {
     .masthead { position: static; }
     main { padding-top: 0; }
-    .orbit, .scene-orbit { display: none; }
+    .hero-art, .scene-orbit { display: none; }
     * { animation: none !important; transform: none !important; }
     .installation { --accent: inherit; background: var(--paper); color: var(--ink); }
     .install-panel { border-color: var(--line); }

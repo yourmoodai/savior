@@ -1,11 +1,18 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="hero policy-hero" aria-labelledby="hero-title">
-  <div class="orbit orbit-one" aria-hidden="true"></div><div class="orbit orbit-two" aria-hidden="true"></div>
-  <div class="hero-top"><p class="eyebrow">Savior / Emotional privacy</p><span class="edition">An independent tool / 001</span></div>
+  <div class="hero-top">
+    <p class="eyebrow">Savior / Emotional privacy</p>
+    <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div></div>
+  </div>
   <h1 id="hero-title">Keep your mood<br>to <em>yourself.</em></h1>
-  <div class="hero-bottom"><div class="hero-message"><p class="standfirst">Send the task. Choose what else you share.</p><p class="slogan-support">Savior is being built to mask individual profane words and neutralize nonessential emotional commentary locally, while preserving your facts, urgency, criticism, and instructions.</p><p>Unreleased. The source build provides local span replacement and inspection; the full emotional-privacy experience still needs implementation and qualification.</p><div class="install-links"><a class="button" href="{{ config.extra.build_url }}">Build from source <span aria-hidden="true">↗</span></a><a class="text-link" href="#demo">Explore the intended experience <span aria-hidden="true">↓</span></a></div></div></div>
-  <div class="hero-note"><span>Local inference</span><span>Offline after setup</span><span>Open source</span></div>
+  <div class="hero-bottom"><div class="hero-message">
+    <p class="standfirst">How you speak is yours to share.</p>
+    <p class="slogan-support">Savior’s free local filter lets you choose what leaves your machine. Its first-release design masks profanity and edits incidental commentary while preserving your facts, urgency, criticism, and instructions.</p>
+    <p>In development. You can build the source today to try local text replacement and inspect each edit.</p>
+    <div class="install-links"><a class="button" href="{{ config.extra.build_url }}">Build from source <span aria-hidden="true">↗</span></a><a class="text-link" href="#policy">Why Savior exists <span aria-hidden="true">↓</span></a></div>
+  </div></div>
+  <div class="hero-note"><span>No subscription</span><span>Offline after setup</span><span>Open source</span></div>
 </section>
 <section class="interception" id="demo" aria-labelledby="interception-title">
   <div class="section-grid"><p class="eyebrow">01 / The intended experience</p><div><h2 id="interception-title">Keep the task.<br>Keep more to yourself.</h2><p class="intro">The first-release design replaces each detected profane word with the same cartoon symbols: <code>@#$%!</code>. It also neutralizes nonessential emotional commentary. Task facts, urgency, criticism, and emotion that belongs to the task stay intact.</p><p class="intro">For example, “I’m furious this failed again. Fix the timeout.” becomes “This failed again. Fix the timeout.” Ambiguous edits stop for you to resolve.</p></div></div>
@@ -31,6 +38,18 @@
 </section>
 <section class="manifesto section-grid" id="policy" aria-labelledby="policy-title">
   <p class="eyebrow">05 / Our position</p>
-  <div class="prose" id="manifesto"><h2 id="policy-title">Your mood is personal.</h2>{{ section.content | safe }}</div>
+  <div id="manifesto">
+    <div class="prose"><h2 id="policy-title">Your mood is personal.</h2>{{ section.content | safe }}</div>
+    <h3 class="sources-title" id="sources-title">Sources and discussion</h3>
+    <ul class="source-cards" aria-labelledby="sources-title">
+      {% for source in section.extra.sources %}
+      <li><a class="source-card" href="{{ source.url }}">
+        <span class="source-byline"><span class="source-mark" aria-hidden="true">{{ source.mark }}</span><span>{{ source.publisher }}<time datetime="{{ source.date }}">{{ source.date | date(format="%b %e, %Y") }}</time></span><span class="source-arrow" aria-hidden="true">↗</span></span>
+        <strong>{{ source.title }}</strong>
+        <span class="source-summary">{{ source.summary }}</span>
+      </a></li>
+      {% endfor %}
+    </ul>
+  </div>
 </section>
 {% endblock content %}

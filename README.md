@@ -2,9 +2,18 @@
 
 <img src="docs/assets/savior.png" width="96" alt="Savior golden sparkle">
 
-Savior lets you edit what an AI service learns from the way you phrase a task.
-It processes the prompt on your machine before a supported client submits it.
-You can inspect which words changed and what Savior returned to the client.
+You can ask an AI service to fix a bug without owing it the words you use on
+a bad day. How much of your communication style you share is your choice.
+Savior makes that choice free. Its prompt filter runs on your machine, offline
+after setup, with no Savior account, subscription, or per-prompt fee.
+
+For supported submissions you can inspect the words Savior changed and what
+the client received. Our concern is that providers will increasingly judge
+how people speak. Anthropic already draws a line around abusive behavior and
+explicitly exempts ordinary frustration. The provider writes that rule,
+interprets your words, and can change the rule later. You should be able to
+keep your tone private regardless of whom you trust to draw that line.
+[Anthropic’s policy](https://www.anthropic.com/news/2026-usage-policy-update) · [Sources and discussion](https://savior.yourmood.ai/#policy).
 
 **Savior is in development.** You can build the Rust command-line tool, try the
 Claude Code integration, and run an explicit local proxy today. The public
