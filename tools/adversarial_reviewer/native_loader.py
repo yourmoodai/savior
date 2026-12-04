@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import tomllib
+import unicodedata
 from itertools import accumulate
 
 
@@ -34,17 +35,18 @@ NATIVE_TREES = ('crates/node/', 'crates/core/', 'crates/review/', 'crates/cli/',
                 '.cargo/', '.github/actions/release-build/')
 TARGETS = ('darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64')
 REPOSITORY = 'yourmoodai/savior'
-RECIPE_TREES = ('scripts/', '.github/actions/', 'platforms/', 'native/', 'crates/', 'tools/commit_check/')
-RECIPE_FILENAMES = ('.gitattributes', 'cargo.toml')
+REVIEW_RULE = ('tools/adversarial_reviewer/native_loader.py', 'tools/adversarial_reviewer/test_native_loader.py')
+RECORD_DIRECTORY = 'tools/adversarial_reviewer/rehearsals/'
+RECORD_PATH = re.compile(re.escape(RECORD_DIRECTORY) + r'[a-f0-9]{64}/(?:' + '|'.join(TARGETS) + r')\.json')
 
 # Each record identifies the Git pair used to derive both the runtime and release recipe digests.
 REHEARSED_INPUTS = {
     ('c0436213a603b02c865ae811aed4d9e5399d5c5b513348ded814596dfe66d1ac',
-     '6b1df8efda7a806300b13de102dcd13acd15b91ecfd08eaf447422d9967590c4'): {
-        'darwin-arm64': 'fed5b68b9716e198f5b1f5672cb8d4bc004ab80ccd1bf1966673fd669de80b09',
-        'linux-arm64': '62bb242450fe923146f2e8f2e1e552d023e2d099ceae2a17523280701547c186',
-        'linux-x64': 'fd46a1558a9f7981782e2351bc3b69ebf42fe911e26467e5226e04a2382e5aae',
-        'win32-x64': '77b9a30d40be8fddc23dd61c5f1421fa357dc6e49dc5622ec2ca723ebe30d8e9',
+     'e54c2eee51e8fea66c0adeca9f8684176e3b6c385d6a39160895103cf22ba6b4'): {
+        'darwin-arm64': '9e92f528083656d4becaceca13cd60275fe5135bb3eee8646639f747fe554b01',
+        'linux-arm64': '148fbe292d2ac12984443e6c6c93eb852dee5b57e76619eceb14ddc927500afb',
+        'linux-x64': '58b7b833d1751785aae2db46aaa92834f9bd4e92d6858c27f226daf5f8ac35ae',
+        'win32-x64': 'ced8ecb15a691b6d05990c738779cf8e270965d7bb062d1587d9e368051204f0',
     },
 }
 
@@ -54,17 +56,26 @@ NEW_CALL = b"require(await runtime_file('savior.node'))"
 
 def checkout_path(path):
     """Compare directory names conservatively across case-insensitive and Win32 checkouts."""
-    return '/'.join(part.casefold().rstrip(' .') for part in path.split('/'))
+    return unicodedata.normalize('NFC', '/'.join(part.casefold().rstrip(' .') for part in path.split('/')))
 
 
-def occupies_recipe_directory(path):
-    directory = checkout_path(path) + '/'
-    return any(root.startswith(directory) for root in RECIPE_TREES)
-
-
-def recipe_input(path):
-    name = checkout_path(path)
-    return name.startswith(RECIPE_TREES) or name.rsplit('/', 1)[-1] in RECIPE_FILENAMES
+def checkout_recipe(source):
+    """The complete checkout also binds transitive test, compiler and packaging inputs."""
+    if source.excluded:
+        return None
+    names, recipe, rule = {}, {}, {}
+    for path, blob in source.files.items():
+        parts = path.split('/')
+        for end in range(1, len(parts) + 1):
+            name = '/'.join(parts[:end])
+            key = checkout_path(name)
+            if names.setdefault(key, name) != name or (name != path and name in source.files):
+                return None
+        # These source-review-only files must agree between both trees. Their
+        # hashes cannot enter the recipe whose digest the records contain.
+        entries = rule if path in REVIEW_RULE or RECORD_PATH.fullmatch(path) else recipe
+        entries[path] = [source.modes[path], blob]
+    return recipe, rule
 
 
 def repository_matches():
@@ -100,34 +111,32 @@ def describe_migration(sources):
             or sum(blob == REPLACEMENT[BRIDGE] for blob in new.files.values()) != 1
             or not repository_matches()):
         return None
-    inputs, builds, recipes = {}, {}, {}
+    inputs, builds, recipes, rules = {}, {}, {}, {}
     for side, source in sources.items():
-        if any(occupies_recipe_directory(path) for path in source.files):
+        checkout = checkout_recipe(source)
+        if checkout is None or any(checkout_path(p) in ('native', 'platforms') for p in source.files):
             return None
+        recipes[side], rules[side] = checkout
         paths = set(RECIPE) | set(RUST_ROOTS) | {BRIDGE}
         if side == 'new':
             paths.update(REPLACEMENT)
         paths.update(path for path in source.files if checkout_path(path).startswith(NATIVE_TREES)
                      or checkout_path(path) == '.npmrc')
-        if (not paths <= source.files.keys()
-                or any((checkout_path(path) + '/').startswith(NATIVE_TREES + RECIPE_TREES)
-                       or occupies_recipe_directory(path) or recipe_input(path)
-                       or path in paths or checkout_path(path) == '.npmrc'
-                       for path in source.excluded)):
+        if not paths <= source.files.keys():
             return None
         inputs[side] = {path: [source.modes[path], source.files[path]] for path in sorted(paths)}
-        recipes[side] = {path: [source.modes[path], blob] for path, blob in source.files.items()
-                         if recipe_input(path)}
         try:
             builds[side] = build_contract(source)
         except (KeyError, TypeError, ValueError):
             return None
+    if rules['old'] != rules['new']:
+        return None
     inputs_digest = hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     recipe_digest = hashlib.sha256(json.dumps(recipes, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     return {'repository': REPOSITORY, 'base': old.revision, 'head': new.revision, 'inputs': inputs,
             'input_sha256': inputs_digest, 'builds': builds, 'targets': list(TARGETS),
-            'recipe_sha256': recipe_digest, 'recipe_trees': list(RECIPE_TREES),
-            'recipe_filenames': list(RECIPE_FILENAMES),
+            'recipe_sha256': recipe_digest, 'recipe_scope': 'complete regular-file checkout, excluding the identical review rule and records',
+            'review_rule_files': list(REVIEW_RULE), 'record_directory': RECORD_DIRECTORY,
             'historical_runtime_bytes': 'unknown for both the caller-supplied addon and the generated shim',
             'successor_native_qualification': 'required on the exact approved revision'}
 

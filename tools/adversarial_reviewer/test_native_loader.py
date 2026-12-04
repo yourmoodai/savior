@@ -205,7 +205,9 @@ class NativeMigrationTests(unittest.TestCase):
 
     def test_checkout_attributes_and_workspace_manifests_are_part_of_the_recipe(self):
         observed = ('.gitattributes', 'tools/fixtures/.gitattributes', 'crates/lab/Cargo.toml',
-                    'crates/network/Cargo.toml', 'tools/commit_check/Cargo.toml')
+                    'crates/network/Cargo.toml', 'tools/commit_check/Cargo.toml', 'tests/review-pilot.spec.mjs',
+                    'tsconfig.json', 'tsconfig.plugin.json', 'tools/adversarial_reviewer/pilot.cjs',
+                    'tools/adversarial_reviewer/rehearsals/helper.py')
         self.old.update(dict.fromkeys(observed, 'original'))
         self.new.update(dict.fromkeys(observed, 'original'))
         contract = native_loader.describe_migration(self.sources())
@@ -222,6 +224,26 @@ class NativeMigrationTests(unittest.TestCase):
                             changed = native_loader.describe_migration({**self.sources(), side: snapshot(edited)})
                             self.assertNotEqual(changed['recipe_sha256'], contract['recipe_sha256'])
                             self.assertIsNone(native_loader.qualified_migration(changed))
+
+    def test_ambiguous_checkout_names_block_the_migration_on_either_side(self):
+        for side, files in (('old', self.old), ('new', self.new)):
+            for path in ('PACKAGE.JSON', 'package.json.', 'CrAtEs/other.txt', 'pAckage.json/entry.js'):
+                with self.subTest(side=side, path=path):
+                    alias = snapshot({**files, path: 'case alias'})
+                    self.assertIsNone(native_loader.describe_migration({**self.sources(), side: alias}))
+                    source = self.sources()
+                    source[side].excluded = frozenset({path})
+                    self.assertIsNone(native_loader.describe_migration(source))
+
+    def test_migration_cannot_change_the_reviewer_or_its_records(self):
+        for path in ('tools/adversarial_reviewer/native_loader.py', 'tools/adversarial_reviewer/test_native_loader.py',
+                     'tools/adversarial_reviewer/rehearsals/' + 'a'*64 + '/linux-x64.json'):
+            with self.subTest(path=path):
+                old = snapshot({**self.old, path: 'trusted'})
+                new = snapshot({**self.new, path: 'trusted'})
+                self.assertIsNotNone(native_loader.describe_migration({'old': old, 'new': new}))
+                new = snapshot({**self.new, path: 'changed by migration'})
+                self.assertIsNone(native_loader.describe_migration({'old': old, 'new': new}))
 
     def test_superseded_bridge_keeps_its_local_rehearsal_block(self):
         sources = self.sources()

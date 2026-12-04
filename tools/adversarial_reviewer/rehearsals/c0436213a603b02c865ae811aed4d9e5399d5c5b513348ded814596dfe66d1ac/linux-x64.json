@@ -1,10 +1,10 @@
 {
-  "base": "e09dd11e6b1c0d274a9b04c38e10536b36dbedf9",
-  "head": "862be64b5a602893f316c6f0e9a8d50839f82bb9",
-  "image_id": "sha256:6e0552d331707ac909f16f1da86d6c94bbc96804177bf2e96dc6693fa6c0f21d",
+  "base": "8c0c001b75d1e8940557f4f4f3c35673acce0461",
+  "head": "4ff4d0b7eb95532eca11d5388435cbb7a6221d1a",
+  "image_id": "sha256:cd0f5f83d4d543be82d3ba8450dabe01dc8fed85b3f79d4bef47145824f3826d",
   "input_sha256": "c0436213a603b02c865ae811aed4d9e5399d5c5b513348ded814596dfe66d1ac",
-  "original_record_sha256": "7423fc991f51c0d0ff64bb03f963704d65ebdaf1829c31d2dda8b7100eb6edb3",
-  "recipe_sha256": "6b1df8efda7a806300b13de102dcd13acd15b91ecfd08eaf447422d9967590c4",
+  "original_record_sha256": "3dfcb7636e9e73a8f213ef557fd2972875083ba5efd9184901ccafd8ae95bfc2",
+  "recipe_sha256": "e54c2eee51e8fea66c0adeca9f8684176e3b6c385d6a39160895103cf22ba6b4",
   "repository": "yourmoodai/savior",
   "result": {
     "addon_sha256": "da79a8b6fc74146ec2b5ba5a20ba99c364e8b1a0c80b6c680ad7b22bc06506dd",
@@ -16,13 +16,13 @@
       "replayed_receipt",
       "foreign_target_inventory"
     ],
-    "cold_setup_ms": 486.26700100000005,
+    "cold_setup_ms": 547.011209,
     "downloads": 3,
     "scope": "copied plugin, compiled binaries, and synthetic signed inventory",
     "source": "checkout",
     "status": "passed",
     "target": "linux-x64",
-    "warm_offline_setup_ms": 212.35116700000003
+    "warm_offline_setup_ms": 242.1740420000001
   },
   "schema": 1
 }
