@@ -7,9 +7,10 @@ Date: 2026-10-20
 Accepted for release qualification and default promotion. This record does not
 promote a model, backend, or judge.
 
-[ADR 16](0016-prefer-omission-within-submission-deadline.md) proposes replacement
-and latency requirements for a future default. This record's existing promotion
-gates still apply; a proposal is not qualification evidence.
+[ADR 16](0016-local-emotional-privacy.md) defines the first-release emotional
+privacy contract and cold-inclusive p99 < 50 ms gate through 20,000 input tokens.
+This record's promotion gates apply independently; an accepted requirement is
+not implementation or qualification evidence.
 
 ## Context
 

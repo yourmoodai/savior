@@ -12,7 +12,7 @@ import ci_impact
 
 class ImpactTests(unittest.TestCase):
     def test_documentation_skips_native_without_hiding_unknown_inputs(self):
-        docs = ['README.md', 'docs/adr/0016-prefer-omission-within-submission-deadline.md',
+        docs = ['README.md', 'docs/adr/0016-local-emotional-privacy.md',
                 'CONTRIBUTING.md', 'SECURITY.md', '.github/pull_request_template.md', '.github/ISSUE_TEMPLATE/bug.yml']
         self.assertEqual(ci_impact.change_scope(docs), 'documentation-only')
         for path in ['docs/assets/savior.svg', 'crates/core/src/lib.rs', '.github/CODEOWNERS',

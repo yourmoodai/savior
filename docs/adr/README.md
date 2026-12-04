@@ -6,7 +6,7 @@ document or implementation does not by itself prove acceptance, qualification,
 release, or activation.
 
 Start with ADR 1 for the prompt boundary, ADR 2 for evidence, and ADR 4 for
-inspection and consent. ADR 16 owns practical replacement policy. The
+inspection and consent. ADR 16 owns emotional privacy and quality of service. The
 development reviewer is a separate system governed by ADR 6 and its follow-ups;
 its remote model calls do not authorize remote prompt processing.
 
@@ -27,13 +27,11 @@ its remote model calls do not authorize remote prompt processing.
 | [11. Runtime uncertainty](0011-disclose-runtime-review-uncertainty.md) | Proposed; implementation merged | Disclosure alternative to ADR 10's blanket dispatch abstention. |
 | [12. Approval before builds](0012-approve-before-building.md) | Accepted for implementation | Revision-bound source approval, downstream validation, and readiness. |
 | [14. Native addon handoff](0014-bind-native-addons-to-reviewed-source.md) | Proposed | Source review, native qualification, packaging, and loader provenance. |
-| [16. Practical replacement](0016-prefer-omission-within-submission-deadline.md) | Omission accepted for implementation; rewriting/deadline proposed | Omission default, explicit custom phrases, and proposed local rewriting and submission budget. |
+| [16. Emotional privacy](0016-local-emotional-privacy.md) | Accepted release contract; implementation and qualification required | Individual-word masking, contextual neutralization, and cold-inclusive p99 < 50 ms through 20,000 input tokens. |
 | [17. PR authorization](0017-authorize-costly-pr-validation.md) | Accepted for implementation; activation gated | Conditional human approval, required bot assessment, and trusted readiness. |
 
 Numbers are stable identifiers; gaps are not permission to renumber records.
-This index covers records on this branch's mainline base and the new proposal.
-Separate unmerged consent, dashboard, network, and pilot changes are not adopted
-by this documentation cleanup.
+Unmerged proposals do not change accepted boundaries or establish activation.
 
 ## Relationships and lifecycle
 
@@ -42,9 +40,9 @@ by this documentation cleanup.
 - ADRs 8 and 9 propose separate changes to ADR 6. ADR 11 proposes a narrow change
   to ADR 10. Keep these decisions independently reviewable; they have different
   evidence and acceptance conditions.
-- ADR 16 proposes replacement and latency requirements alongside ADR 1. It would
-  relax ADR 4's retained deterministic-replacement rule only for opt-in model
-  edits, preserving consent and protection. It does not promote a catalog model.
+- ADR 16 defines emotional-privacy edits and quality of service alongside ADR 1.
+  It preserves ADR 4's consent boundary and admits no generative model. Its
+  accepted requirements do not establish runtime support or release readiness.
 - Implementation-merge references in a Proposed record establish where code
   landed. They do not upgrade that record's status or prove live qualification.
   Historical reasoning remains available even when a later record changes policy.

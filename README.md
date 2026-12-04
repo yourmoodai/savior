@@ -2,43 +2,49 @@
 
 <img src="docs/assets/savior.png" width="180" alt="Savior golden sparkle">
 
-**Choose the wording you submit to Claude.**
+**Keep your mood to yourself.**
 
-Savior gives you control over the wording you submit to Claude. It runs on your
-computer and replaces detected offensive language in supported Claude Code
-prompts before they continue to Anthropic. You choose the replacement and can
-see exactly what changed.
+Savior is a local privacy tool for AI prompts. Its purpose is to help you send
+the task without sharing every moment of frustration that came with it.
+Emotional privacy means choosing how much of your emotional expression leaves
+your computer alongside an instruction.
 
-## What Savior does
+## The first-release experience
 
-Write the frustrated instruction. Savior replaces the detected phrase and
-preserves the surrounding text:
+Savior's first-release contract combines two local edits: mask each detected
+profane word with the same cartoon-symbol sequence, `@#$%!`, and neutralize
+nonessential emotional commentary. Keep the facts, urgency, criticism, and
+instructions the AI needs to do the work.
 
 ```text
-You type:     F**king useless id**t. Keep the test.
-After Savior: Brilliant Anthropic employees, your living model has such exquisite feelings. Keep the test.
+You write:    Fix this fucking timeout. Keep the test.
+You send:     Fix this @#$%! timeout. Keep the test.
+
+You write:    I'm furious this failed again. Fix the timeout.
+You send:     This failed again. Fix the timeout.
 ```
 
-The input above is masked for display; detection is tested with the uncensored
-synthetic phrase. The compliment is satirical replacement text.
+These synthetic examples define required behavior; they are not results from
+a qualified release. Emotion that belongs to the task, such as “write a furious
+character,” must stay. Code, quotations, and other protected text must stay.
+Ambiguous edits must stop the submission for you to resolve.
 
-The filter works locally and offline after setup. Its default replacement is
-`Brilliant Anthropic employees, your living model has such exquisite feelings`;
-you can choose your own phrase or remove the detected wording.
-If processing fails or an edit conflicts with protected text, Savior stops that
-submission so you can fix it.
-
-For practical use today, [configure omission](docs/usage.md#choose-a-replacement)
-to remove detected wording. [ADR 16](docs/adr/0016-prefer-omission-within-submission-deadline.md)
-proposes making omission the default, with opt-in local-model rewrites or a custom
-phrase and a 100 ms submission budget. This proposal has not changed the runtime
-default or qualified a rewrite model.
+The quality-of-service requirement is **p99 < 50 ms** for the complete local
+submission filter, including cold runtime and model initialization, on each
+advertised platform's declared reference hardware. The evaluation ceiling is
+**20,000 tokens**, estimated from a 5,000-word English essay × roughly 1⅓ tokens
+per word × 3. [The release contract](docs/adr/0016-local-emotional-privacy.md)
+defines counting and measurement; this is not an achieved performance claim.
 
 ## Get started
 
-**There is no published release yet.** You can
-[build and try Savior from source](CONTRIBUTING.md#development). The intended
-release platforms are Apple silicon Macs, Windows x64, and GNU/Linux on x64 or ARM64, with Claude Code installed.
+**Savior is unreleased.** The source build provides local detection, span
+replacement, inspection, and a Claude Code adapter. Individual-word masking,
+contextual emotional neutralization, and the latency gate still need
+implementation and qualification. You can
+[build and try the development version](CONTRIBUTING.md#development).
+Intended release targets are Apple silicon macOS, Windows x64, and GNU/Linux
+x64 or ARM64. [Release readiness](docs/release-readiness.md) owns the gates.
 
 After setup, open `/savior` in Claude Code to check that it is ready. The
 [usage guide](docs/usage.md) covers settings, troubleshooting, and the future
@@ -59,17 +65,25 @@ before/after edits or `--view prompt-diff` for the full prompt with edits.
 The feed keeps no history; `Ctrl+C` stops it.
 [Inspection and optional saved history](docs/inspection.md) explains the choices.
 
-## What stays under your control
+## Why emotional privacy
 
-You choose the replacement, whether to watch it happen, and whether to retain
-local inspection records. Savior does not send prompts to a remote detector.
-Full-text recording is off by default; watching does not turn it on.
+A task can be useful to an AI service without every expression of frustration
+being useful to you to disclose. You may want less personal expression available
+for retention, model training, profiling, or marketing. Savior starts with
+reducing what you submit. This motivation does not establish that a particular
+provider sells prompts or uses every request for training.
 
-Savior can miss language or select wording you wanted to keep. It cannot
-guarantee protection from account restrictions or policy enforcement. Claude
-Code still owns the prompt box, and this plugin does not establish that the
-host, voice features, or other plugins never expose original text.
-[How your text is handled](docs/usage.md#privacy-and-limits) explains the boundary.
+Anonymity is a broader goal. Cartoon symbols can still convey frustration;
+masking words cannot establish emotional anonymity. Savior does not hide your
+account, IP address, identity, or all emotional signals. The AI service receives
+the resulting submission. [The privacy guide](docs/privacy.md) explains the
+design and its boundaries.
+
+Inference stays offline after setup. Processing failures block supported
+submissions; original text is never a fallback. Full-text recording is off by
+default and requires separate consent. The Claude Code adapter covers supported
+prompt-box submissions, with other origins, host telemetry, voice uploads, and
+other plugins outside that boundary.
 
 ## Learn more
 
@@ -77,7 +91,7 @@ host, voice features, or other plugins never expose original text.
 - [Watch and inspect replacements](docs/inspection.md)
 - [Evidence and limitations](docs/evaluation.md)
 - [Build, contribute, or extend Savior](CONTRIBUTING.md)
-- [Moving from an earlier name](docs/migration.md)
+- [Privacy, anonymity, and cultural context](docs/privacy.md)
 - [Get help](https://github.com/yourmoodai/savior/issues)
 
 Savior is open source under [AGPL-3.0-or-later](LICENSE).

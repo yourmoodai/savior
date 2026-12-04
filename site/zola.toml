@@ -1,6 +1,6 @@
 base_url = "https://savior.yourmood.ai"
-title = "Savior — local prompt replacement for Claude Code"
-description = "Depersonalize supported Claude Code prompts with local, open source phrase replacement. Choose a replacement, inspect the changes, and keep control of your wording."
+title = "Savior — keep your mood to yourself"
+description = "A local emotional-privacy tool in development for Claude Code. Individual-word cartoon masking and contextual neutralization, with your task preserved."
 compile_sass = false
 build_search_index = false
 minify_html = false

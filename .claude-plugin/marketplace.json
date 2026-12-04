@@ -1,6 +1,6 @@
 {
   "name": "yourmood.ai",
-  "description": "Local-first Claude Code mods for keeping private drafts under user control.",
+  "description": "Local Claude Code tools for privacy and control over what you submit.",
   "owner": {
     "name": "yourmood.ai",
     "url": "https://github.com/yourmoodai"
@@ -9,7 +9,7 @@
     {
       "name": "savior",
       "source": "./",
-      "description": "A Claude Code mod for keeping a provider's tone policy out of your private draft."
+      "description": "A local Claude Code mod in development for emotional privacy in prompts."
     }
   ]
 }

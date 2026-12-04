@@ -1,9 +1,12 @@
 # First release readiness
 
-Savior's first release targets the Claude composer plugin with omission as its
-default. Qualification covers macOS ARM64, Windows x64, and Linux x64/ARM64.
-Network interception and model-assisted rewriting remain deferred. This guide
-separates repository controls from evidence about the installed product.
+Savior's first release targets emotional privacy in supported Claude Code
+prompt-box submissions. Its default must mask each detected profane word with
+`@#$%!` and neutralize nonessential emotional commentary while preserving facts,
+instructions, urgency, criticism, and task-relevant emotion. Qualification covers
+macOS ARM64, Windows x64, and Linux x64/ARM64 on declared reference hardware.
+Network interception remains proposed. This guide separates requirements,
+repository controls, and evidence about the installed product.
 
 ## Current evidence
 
@@ -19,13 +22,13 @@ caches restored successfully. These observations justify impact selection and
 stage measurements; they do not establish that cache misses caused the delay
 or predict a percentage improvement.
 
-Omission changes source behavior without qualifying the proposed 100 ms
-submission budget. Existing measured detector maxima already exceed it.
-The local omission implementation remains separate from deployable CI changes:
-its bridge changes currently fail offline source admission at the historical
-generated native loader. [ADR 14](adr/0014-bind-native-addons-to-reviewed-source.md)
-requires a reviewed loader handoff and native rehearsals; a policy document or
-mocked API result cannot supply that missing evidence.
+The source build establishes span-replacement interfaces, not individual-word
+selection or contextual emotional neutralization. Those operations and the
+cold-inclusive **p99 < 50 ms** gate through **20,000 input tokens** remain
+unimplemented or unqualified. Existing detector timings cannot qualify them.
+[ADR 14](adr/0014-bind-native-addons-to-reviewed-source.md) also requires a
+reviewed loader handoff and native rehearsals; a policy document or mocked API
+result cannot supply that evidence.
 No official release or final signed public-download qualification was present
 in the audited release inventory. Missing GitHub credentials do not prove that
 publisher accounts or certificates do not exist elsewhere.
@@ -61,10 +64,24 @@ actual supported host and receiver; handler mocks do not establish delivery or
 draft retention. Follow [release preparation](releases.md) for signing canaries,
 public-download checks, immutable publication, and separate promotion.
 
-The proposed submission deadline remains unresolved. Do not advertise a 100 ms
-budget or promote a candidate against it until complete-path measurements on
-supported hardware meet the adopted acceptance criteria. Changing the default
-does not resolve queueing, process startup, or detector latency.
+Qualify masking and neutralization separately using reviewed synthetic examples,
+including criticism, urgency, task-relevant emotion, dialects, quotations,
+protected content, and ambiguous cases. Preserve unmatched bytes exactly and
+require visible refusal where the edit cannot preserve task meaning. Do not
+promote a candidate that implements only the symbol marker.
+
+The complete local filter must achieve **p99 < 50 ms**, including cold runtime
+and model initialization. Evaluate up to **20,000 input tokens** using a pinned
+tokenizer and full coverage without truncation or bypass. On every advertised
+platform, publish declared hardware and separate cold/warm and size-class results,
+including ceiling-sized input, queueing, contention, failures, and refusals.
+Fast refusals do not qualify eligible valid inputs. Initial artifact downloads
+are setup; initialized model state is not a prerequisite for the cold cohort.
+[ADR 16](adr/0016-local-emotional-privacy.md#quality-of-service) owns the exact
+measurement contract. No current evidence establishes that gate.
+
+Anonymity and resistance to emotional inference need separate evaluations.
+Do not infer either from exact replacement or model agreement.
 
 ## Measurements and inventory
 
