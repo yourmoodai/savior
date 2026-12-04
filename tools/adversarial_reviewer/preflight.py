@@ -82,12 +82,14 @@ def main():
     sizing_file.unlink(missing_ok=True)
     reason, quote = None, None
     ledger = None
+    history_restored = False
     try:
         if os.environ.get('BEDROCK_REVIEW_ENABLED') != 'true':
             reason = 'disabled'
         else:
             ledger = restore()
             ledger.policy_budget()
+            history_restored = True
             summary = ledger.summary()
             if any(c['actual_usd'] is not None and c['actual_usd'] > c['reserved_usd'] for c in summary['calls']):
                 raise BudgetError('prior reservation overrun')
@@ -117,6 +119,7 @@ def main():
                            maximum_usd=available(quote['policy'])/1e9)
         (DIRECTORY/'reservation.json').write_text(json.dumps(reservation)+'\n')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+        output.write(f"history_restored={str(history_restored).lower()}\n")
         output.write(f"spend={str(reason is None).lower()}\n")
 
 
