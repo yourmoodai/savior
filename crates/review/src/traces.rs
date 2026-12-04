@@ -215,6 +215,29 @@ pub struct TraceStore {
 }
 impl TraceStore {
     pub fn open(directory: &Path) -> ReviewResult<Self> {
+        let store = Self::open_database(directory)?;
+        store.maintain()?;
+        Ok(store)
+    }
+    pub fn recording_settings(directory: &Path, preference: Option<bool>) -> ReviewResult<Value> {
+        let store = Self::open_database(directory)?;
+        if preference == Some(false) {
+            store.set_consent(false)?;
+        }
+        // Revocation must commit even if retained files need manual repair.
+        let cleanup = store.maintain().and_then(|()| store.prune(now_ms()));
+        if preference == Some(true) {
+            cleanup?;
+            store.set_consent(true)?;
+            return store.status();
+        }
+        let mut status = store.status()?;
+        if cleanup.is_err() {
+            status["cleanup_warning"] = "trace_cleanup_pending".into();
+        }
+        Ok(status)
+    }
+    fn open_database(directory: &Path) -> ReviewResult<Self> {
         private_directory(directory)?;
         let lock_path = directory.join("traces.lock");
         regular(&lock_path)?;
@@ -268,38 +291,49 @@ impl TraceStore {
             CREATE TRIGGER IF NOT EXISTS annotation_insert AFTER INSERT ON annotations BEGIN UPDATE projection_state SET revision=revision+1; END;
             CREATE TRIGGER IF NOT EXISTS annotation_update AFTER UPDATE ON annotations BEGIN UPDATE projection_state SET revision=revision+1; END;
             PRAGMA foreign_keys=ON;"))?;
-        let partial = directory.join("traces.parquet.partial");
+        Ok(Self {
+            directory: directory.into(),
+            connection,
+            _lock: lock,
+        })
+    }
+    fn maintain(&self) -> ReviewResult<()> {
+        let version: i64 = db(self
+            .connection
+            .pragma_query_value(None, "user_version", |r| r.get(0)))?;
+        if version == 0 {
+            let tx = db(self.connection.unchecked_transaction())?;
+            db(tx.execute("UPDATE traces SET outcome='cancelled' WHERE outcome<>'cancelled' AND json_extract(event,'$.outcome')='cancelled'", []))?;
+            db(tx.pragma_update(None, "user_version", 1))?;
+            db(tx.commit())?;
+        }
+        let partial = self.directory.join("traces.parquet.partial");
         regular(&partial)?;
         if partial.exists() {
             fs::remove_file(partial).map_err(|_| "trace_store_unavailable")?;
         }
-        let store = Self {
-            directory: directory.into(),
-            connection,
-            _lock: lock,
-        };
         // Opening for a consent check still expires previously retained text and its projection.
         let now = now_ms();
-        let expired: bool = db(store.connection.query_row(
+        let expired: bool = db(self.connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM traces WHERE timestamp_ms < ?1)",
             [now - RETENTION_MS],
             |row| row.get(0),
         ))?;
         if expired {
-            store.prune(now)?;
-        } else if store.directory.join("traces.parquet").exists() {
-            let revision: i64 = db(store.connection.query_row(
+            self.prune(now)?;
+        } else if self.directory.join("traces.parquet").exists() {
+            let revision: i64 = db(self.connection.query_row(
                 "SELECT revision FROM projection_state WHERE id=1",
                 [],
                 |row| row.get(0),
             ))?;
-            let marker = store.directory.join("traces.parquet.revision");
+            let marker = self.directory.join("traces.parquet.revision");
             regular(&marker)?;
             if fs::read_to_string(marker).ok().as_deref() != Some(&revision.to_string()) {
-                store.clear_parquet()?;
+                self.clear_parquet()?;
             }
         }
-        Ok(store)
+        Ok(())
     }
     pub fn consent(&self) -> ReviewResult<(bool, i64)> {
         db(self.connection.query_row(
@@ -355,8 +389,12 @@ impl TraceStore {
             value["outcome"] = "cancelled".into();
         }
         db(self.connection.execute(
-            "UPDATE traces SET event=?1 WHERE id=?2",
-            params![value.to_string(), id],
+            "UPDATE traces SET event=?1,outcome=?2 WHERE id=?3",
+            params![
+                value.to_string(),
+                value["outcome"].as_str().ok_or("invalid_trace")?,
+                id
+            ],
         ))?;
         Ok(())
     }

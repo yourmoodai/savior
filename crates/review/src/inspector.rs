@@ -189,7 +189,25 @@ pub fn command(args: &[String]) -> ReviewResult<()> {
         println!("{}", json!({"published":true}));
         return Ok(());
     }
-    let store = TraceStore::open(&state_directory()?)?;
+    let directory = state_directory()?;
+    if let [command] = args {
+        let preference = match command.as_str() {
+            "enable" => Some(true),
+            "disable" => Some(false),
+            "status" => None,
+            _ => return trace_command(&directory, args),
+        };
+        println!(
+            "{}",
+            TraceStore::recording_settings(&directory, preference)?
+        );
+        return Ok(());
+    }
+    trace_command(&directory, args)
+}
+
+fn trace_command(directory: &Path, args: &[String]) -> ReviewResult<()> {
+    let store = TraceStore::open(directory)?;
     store.prune(now_ms())?;
     let value = match args {
         [command, _, _] if command == "failure" => json!({"recorded":false}),
@@ -207,15 +225,6 @@ pub fn command(args: &[String]) -> ReviewResult<()> {
             };
             println!("{value}");
             return Ok(());
-        }
-        [command] if command == "status" => store.status()?,
-        [command] if command == "enable" => {
-            store.set_consent(true)?;
-            store.status()?
-        }
-        [command] if command == "disable" => {
-            store.set_consent(false)?;
-            store.status()?
         }
         [command] if command == "delete" => {
             store.delete()?;
@@ -391,10 +400,8 @@ pub fn serve() -> ReviewResult<()> {
             )
         } else {
             let response = (|| -> ReviewResult<Value> {
-                let store = TraceStore::open(&directory)?;
-                store.prune(now_ms())?;
                 if request.method() == &Method::Get && path == "/api/status" {
-                    return store.status();
+                    return TraceStore::recording_settings(&directory, None);
                 }
                 if request.method() != &Method::Post
                     || value_of("Origin").as_deref() != Some(&origin)
@@ -415,6 +422,12 @@ pub fn serve() -> ReviewResult<()> {
                     return Err("invalid_request".into());
                 }
                 let input: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid_request")?;
+                if path == "/api/consent" {
+                    let enabled = input["enabled"].as_bool().ok_or("invalid_request")?;
+                    return TraceStore::recording_settings(&directory, Some(enabled));
+                }
+                let store = TraceStore::open(&directory)?;
+                store.prune(now_ms())?;
                 match path.as_str() {
                     "/api/events" => Ok(json!(parquet_page(
                         &store,
@@ -428,10 +441,6 @@ pub fn serve() -> ReviewResult<()> {
                             input["annotation"].clone(),
                         )?;
                         Ok(json!({"saved":true}))
-                    }
-                    "/api/consent" => {
-                        store.set_consent(input["enabled"].as_bool().ok_or("invalid_request")?)?;
-                        store.status()
                     }
                     "/api/delete" if input["confirm"] == true => {
                         store.delete()?;

@@ -1,3 +1,4 @@
+import {recover_submission} from '../hooks/register';
 import {Runtime} from '../hooks/runtime';
 import {read_result} from '../src/protocol';
 import { test as engine_test, expect, mock, type TestBody } from 'claude-code/testing';
@@ -46,6 +47,24 @@ test('only replacement text reaches downstream', async ($, on) => {
   on('prompt.submit', ($, e) => { forwarded = e.text; return { text: e.text }; });
   await $.prompt.submit(prompt);
   expect(forwarded).toBe(replacement);
+});
+
+test('recovery returns the settled submission after a post-delivery timeout', async ($, on) => {
+  let deliveries = 0, replays = 0;
+  on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:0,stdout:JSON.stringify({version:1,status:'rewritten',text:replacement}),stderr:''}}));
+  on('ui.invalidate', () => ({value:undefined}));
+  on('prompt.submit', async (host, event, next) => {
+    deliveries++;
+    const accepted = {text:event.text};
+    const settled = Object.assign(async () => { replays++; return accepted; }, next, {
+      called:true, error:{kind:'timeout' as const, budget:1000},
+    });
+    return await recover_submission(host, event, settled) ?? {drop:'missing recovery result'};
+  });
+  const result = await $.prompt.submit(prompt);
+  expect(result.text).toBe(replacement);
+  expect(deliveries).toBe(1);
+  expect(replays).toBe(1);
 });
 
 test('live delivery survives trace failure and cannot block forwarding', async ($, on) => {

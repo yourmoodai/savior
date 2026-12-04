@@ -1,8 +1,13 @@
-import type { On } from 'claude-code';
+import type { CatchHandler, Hook, On } from 'claude-code';
 import { read_result, max_text_bytes, max_output_bytes } from '../src/protocol';
 import { PersonalReview } from './review';
 import { Runtime } from './runtime';
 import { ClientCompatibility } from './compatibility';
+
+export const recover_submission: CatchHandler<Hook<'prompt.submit'>> = async (_host, event, next) => {
+  if (next.called) return next(event);
+  return { drop: 'local replacement failed; check the draft and retry' };
+};
 
 export function register(on: On) {
   const review = new PersonalReview();
@@ -126,9 +131,7 @@ export function register(on: On) {
     } catch {
       return drop('local replacement failed; check the draft and retry');
     }
-  }).catch(async () => {
-    return { drop: 'local replacement failed; check the draft and retry' };
-  });
+  }).catch(recover_submission);
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
     const host = {
       run: (request: unknown) => $.process.run([runtime.node, $.plugin.root + '/bridge/review.mjs'], {env: runtime.env, stdin: JSON.stringify(request), timeoutMs: (request as {command?: string}).command === 'scan' ? 600000 : 15000}),

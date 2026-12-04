@@ -108,6 +108,30 @@ fn opening_a_revoked_store_expires_records_and_their_projection() {
 }
 
 #[test]
+fn cancelled_dispositions_remain_filterable_after_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().canonicalize().unwrap();
+    let mut store = TraceStore::open(&path).unwrap();
+    store.set_consent(true).unwrap();
+    let trace = event();
+    let id = trace.id.clone();
+    store.record(trace, store.consent().unwrap().1).unwrap();
+    store.disposition(&id, "cancelled").unwrap();
+    assert_eq!(store.list(i64::MAX, "cancelled", 1).unwrap().len(), 1);
+    drop(store);
+    // The earlier writer changed the payload without updating the filter column.
+    let legacy = rusqlite::Connection::open(path.join("traces.sqlite3")).unwrap();
+    legacy
+        .execute("UPDATE traces SET outcome='rewritten' WHERE id=?1", [&id])
+        .unwrap();
+    legacy.pragma_update(None, "user_version", 0).unwrap();
+    drop(legacy);
+    let store = TraceStore::open(&path).unwrap();
+    assert_eq!(store.list(i64::MAX, "cancelled", 1).unwrap()[0]["id"], id);
+    assert!(store.list(i64::MAX, "rewritten", 1).unwrap().is_empty());
+}
+
+#[test]
 fn history_preference_defaults_no_and_survives_reopening() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().canonicalize().unwrap();

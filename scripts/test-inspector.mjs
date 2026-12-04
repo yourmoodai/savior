@@ -1,6 +1,6 @@
 import {chromium, expect} from '@playwright/test';
 import {spawn, spawnSync} from 'node:child_process';
-import {mkdtemp, mkdir, realpath, rm, readFile, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, realpath, rm, readFile, readdir, rmdir, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join, resolve, dirname} from 'node:path';
@@ -128,6 +128,24 @@ try {
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', {name: 'Export Parquet', exact: true}).click(); const download = await downloaded;
   assert.equal(download.suggestedFilename(), 'savior-replacements.parquet'); assert.equal((await readFile(await download.path())).subarray(0, 4).toString(), 'PAR1');
+  const profiles = join(temporary, 'savior', ...(process.platform === 'win32' ? ['state'] : []), 'profiles');
+  const profile_ids = await readdir(profiles);
+  assert.equal(profile_ids.length, 1);
+  const marker = join(profiles, profile_ids[0], 'traces.parquet.revision');
+  await rm(marker);
+  await mkdir(marker);
+  await page.locator('#disable').click();
+  await expect(page.locator('#status')).toContainText('recording off');
+  await expect(page.locator('#status')).toContainText('saved history needs repair');
+  await rmdir(marker);
+  assert.equal(command('status').full_text, false);
+  assert.equal(command('enable').full_text, true);
+  command('export', join(temporary, 'second-export.parquet'));
+  await rm(marker);
+  await mkdir(marker);
+  assert.equal(command('disable').full_text, false);
+  await rmdir(marker);
+  assert.equal(command('status').full_text, false);
   await page.getByRole('button', {name: 'Delete records', exact: true}).click(); await expect(page.locator('#status')).toContainText('0 saved events');
   await page.getByRole('button', {name: 'History', exact: true}).click(); await expect(page.locator('.activity')).toHaveCount(0); assert.ok((await readFile(exported)).length > 0);
 
@@ -142,7 +160,7 @@ try {
   assert.equal(await page.locator('#connection').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
   assert.ok(requests.every(url => url.startsWith(origin + '/'))); assert.deepEqual(errors, []);
 
-  const report = {schema: 2, status: 'passed', timestamp: new Date().toISOString(), platform: process.platform, arch: process.arch, checks: ['live_without_recording', 'onboarding_default_no', 'persisted_preference', 'refresh_reconnect', 'stages', 'session_statistics', 'delivery', 'cancellation', 'stable_selection', 'selected_history_delivery', 'stale_history_response', 'pause_resume', 'unicode_diff', 'annotation', 'xss_literal', 'authentication', 'origin', 'host', 'parquet_export', 'delete', 'no_external_browser_requests', 'recording_failure_live_delivery', 'mobile_layout', 'dark_theme', 'reduced_motion'], identity: {}};
+  const report = {schema: 2, status: 'passed', timestamp: new Date().toISOString(), platform: process.platform, arch: process.arch, checks: ['live_without_recording', 'onboarding_default_no', 'persisted_preference', 'refresh_reconnect', 'stages', 'session_statistics', 'delivery', 'cancellation', 'stable_selection', 'selected_history_delivery', 'stale_history_response', 'pause_resume', 'unicode_diff', 'annotation', 'xss_literal', 'authentication', 'origin', 'host', 'parquet_export', 'revoke_with_damaged_marker', 'delete', 'no_external_browser_requests', 'recording_failure_live_delivery', 'mobile_layout', 'dark_theme', 'reduced_motion'], identity: {}};
   for (const file of ['crates/review/src/observation.rs', 'crates/review/src/traces.rs', 'crates/review/src/inspector.rs', 'inspector/app.js', 'inspector/theme.css', 'scripts/test-inspector.mjs']) report.identity[file] = createHash('sha256').update(await readFile(file)).digest('hex');
   const json = JSON.stringify(report, null, 2) + '\n'; if (process.argv[2]) {const output = resolve(process.argv[2]); await mkdir(dirname(output), {recursive: true}); await writeFile(output, json, {flag: 'wx', mode: 0o600});} process.stdout.write(json);
 } finally {
