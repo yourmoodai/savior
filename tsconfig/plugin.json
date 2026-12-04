@@ -17,10 +17,9 @@
     "jsxFragmentFactory": "Fragment",
     "allowJs": true
   },
-  "files": [".cache/host-types/composer_2_1_322/claude-code.d.ts"],
   "include": [
-    "hooks/register.tsx",
-    "src/protocol.ts",
-    "tests/plugin.test.ts"
+    "../hooks/register.tsx",
+    "../src/protocol.ts",
+    "../tests/plugin.test.ts"
   ]
 }
