@@ -69,8 +69,11 @@ its standalone installer format and native routing support are open.
   requests native installation or activation. Decline and removal preserve the
   other channel's installation. Recording prompt history still requires its
   own consent. [Trace consent](0013-require-consent-for-all-trace-history.md).
-- Qualify coexistence by verifying that each supported submission is edited
-  once when both channels are active.
+- When both channels are active, give each supported submission one owner for
+  prompt processing. In a joint rehearsal, count transformation calls across
+  the plugin and proxy. Require one call for each synthetic submission. Check
+  the receiver separately for the rewritten text, the exact unchanged text,
+  and no request after refusal.
 
 ## Consequences
 
