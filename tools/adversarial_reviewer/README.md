@@ -13,7 +13,7 @@ trusted-base workflow → separate reviews → fresh verification → combined f
 ```
 
 The workflow applies spending and evidence checks before it can call models or
-approve a change. For a blocked PR, start with [cost and waivers](#review-cost-and-admin-waivers).
+approve a change. For a blocked PR, start with [cost and required assessment](#review-cost-and-required-assessment).
 For configuration changes, follow [model onboarding](#model-onboarding) and
 [activation](#review-contexts-and-activation). [Offline checks](#offline-planning-and-verification)
 exercise the implementation without establishing live provider access.
@@ -28,7 +28,7 @@ SigV4-signed Chat Completions for compatible AWS models in `us-east-1`.
 Install the signing dependency with
 `python3 -m pip install -r tools/adversarial_reviewer/requirements.txt`.
 
-## Review cost and admin waivers
+## Review cost and required assessment
 
 The bot's PR comment explains why a review has not run: a draft PR, an ineligible
 author, a disabled reviewer, insufficient budget, missing spending evidence,
@@ -53,35 +53,15 @@ A cost block shows the next-call reservation, the informational whole-plan
 projection, and the two remaining balances. Usage-priced cost and outstanding
 reservations are reported separately; pricing usage does not reconcile an invoice.
 It notifies matching owners from the trusted base's `CODEOWNERS` once per blocked
-revision. Only a repository **admin**, including an admin who authored the PR,
-can waive automated review with a newly created, unedited human comment:
+revision. An allowance stop never substitutes for assessment. A maintainer can
+operate the local review fallback from trusted main; contributors do not need
+an installed agent, App credentials, or a cloud account. The required successful
+bot assessment still binds the exact current head and base.
 
-```text
-/savior review skip <full-head-sha>
-```
-
-The waiver requires a recorded cost block from a trusted workflow for the exact
-current head and base, with evidence no older than 24 hours. It rechecks admin
-permissions, comment integrity, PR readiness, and outstanding requests for
-changes before submitting one GitHub `APPROVE` review. That review records the
-admin, authorizing comment, revision, reservation, and balances, and explicitly
-states that no automated code-review pass is asserted. CODEOWNER status alone
-does not grant waiver authority. The old `approve … max-usd=…` command is rejected.
-
-A waiver makes no model calls and changes no budget. It cannot resolve missing
-spending evidence, qualification failures, outstanding requests for changes, or
-other required checks. Keep stale-approval dismissal enabled in branch protection:
-a changed head needs fresh evidence and a new command. PR size grants no approval.
-The daily reset neither retries a review nor approves a PR automatically.
-
-The comment handler becomes available after this workflow is merged into the
-default branch, as required by GitHub's
-[`issue_comment` event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment).
-Deploy through the existing trusted-base review process; this waiver cannot
-authorize its own unmerged implementation. After merging, dispatch a review for
-a ready PR to obtain current cost evidence. In-budget reviews may proceed to
-inference; over-budget reviews stop before AWS credentials are obtained. Offline
-tests do not verify the deployed OIDC, Bedrock, or GitHub approval path.
+The hosted workflow no longer listens for `/savior review skip` comments.
+Historical cost-waiver reviews cannot establish `pr readiness`. Comments cannot
+increase spending limits or resolve missing spending evidence, failed
+qualification, incomplete coverage, or outstanding requests for changes.
 
 ## Spending ledger and configuration
 
@@ -111,7 +91,7 @@ interrupted calls retain the maximum. Prices cover modeled inference only, not
 taxes or unrelated AWS charges. The historical pilot balance remains evidence,
 not an additional allowance.
 
-CI serializes review and waiver workflows across PRs. The original `haiku45-pilot-20261015`
+CI serializes model-review spending across PRs. The original `haiku45-pilot-20261015`
 artifact namespace is retained so changing models cannot reset spending history.
 The ledger also retains $0.03 reserved for the earlier account-access probes. It uploads a reservation before inference and
 reconciles it with a durable ledger afterward. Resumed runs restore that ledger;
@@ -142,22 +122,29 @@ change, never a comment-based budget override. A changed row, conflicting owner,
 or incomplete attribution group fails closed; applying the same evidence twice
 does not change costs.
 
-## Approval before builds
+## Authorization and readiness
 
-`pr-validation.yml` runs the trusted source review before admitting PR builds.
-A complete assessment and its formal approval must match the head, base, workflow
-run, and attempt. Cost waivers do not unlock this pipeline. The gate checks the
-merge commit's parents before passing its immutable SHA to validation workflows.
+Read-only PR checks give inexpensive feedback before human review. The trusted
+`pr controller` reads current GitHub state and dispatches main-owned validation.
+Human Maintain/Admin authors authorize costly checks automatically. Every other
+author, including dependency bots, needs current-head approval from an applicable
+human maintainer. Write access and author associations do not grant authority.
 
-Failed review skips build work and fails the aggregate PR statuses. Applicable
-verification, qualification, site, and commit checks must pass before
-`pr readiness` succeeds. Website-only changes skip native qualification; unrelated
-changes skip site builds. A changed base or dismissed approval invalidates readiness.
-Source review does not claim that downstream runtime tests have passed.
+After the inexpensive checks pass and authorization is revalidated, native CI
+and source assessment run concurrently. Final `pr readiness` requires every
+applicable check and a qualified bot approval bound to head, base, run, and
+attempt. Outside authors also need human ownership approval; maintainer authors
+need no additional human review. A budget stop leaves readiness pending.
 
-After merging these workflows, verify both rejected and approved test PRs, then
-add `pr readiness` as a required status check without changing review requirements
-or administrator enforcement. See [ADR 12](../../docs/adr/0012-approve-before-building.md).
+Changed revisions, dismissed approval, and requests for changes invalidate
+readiness. Completed failures require explicit retry through `pr controller`
+with the PR number or a fresh human approval. Scheduled reconciliation must not
+create a spending loop.
+A local fallback's App check is separately validated and cannot waive assessment.
+
+Deploy and test the actual GitHub paths before enforcing `pr readiness` with
+native minimum one approval. See [ADR 17](../../docs/adr/0017-authorize-costly-pr-validation.md)
+and [first-release evidence](../../docs/release-readiness.md).
 
 ## Offline planning and verification
 
@@ -290,8 +277,8 @@ formal GitHub approval. Independent verification, commit-message, and release ch
 must also pass before the PR is ready to merge. Validated findings submit `REQUEST_CHANGES`; infrastructure
 failures fail the check without submitting a defect review. Repeated publication
 updates the same comment and does not duplicate an unchanged formal verdict.
-An admin cost waiver is explicitly separate from that assessment. Branch
-protection and other required reviews remain unchanged.
+Historical admin cost waivers cannot replace that assessment. The conditional
+approval requirements are defined in [ADR 17](../../docs/adr/0017-authorize-costly-pr-validation.md).
 
 Non-executable PNG/JPEG/WebP files under `docs/assets` are excluded from code-review
 coverage and listed as unreviewed assets. Other binary changes remain unresolved

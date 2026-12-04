@@ -1,8 +1,13 @@
 """Closure tests for platform-specific and frozen file dependencies."""
+import base64
+import json
 import unittest
 
 from source_graph import Graph
 from test_source_graph import sources
+
+
+CRATE_MANIFEST = {'crate/Cargo.toml': '[package]\nname="demo"\nversion="0.1.0"\n'}
 
 
 class PlatformEvidenceTests(unittest.TestCase):
@@ -11,6 +16,132 @@ class PlatformEvidenceTests(unittest.TestCase):
         root = next(n for n in graph.module('new', path) if name in graph.nodes[n].names)
         nodes, issues = graph.closure([root])
         return [graph.nodes[n] for n in nodes], issues
+
+    def test_cc_builder_includes_the_frozen_compiler_input(self):
+        path = 'crate/build.rs'
+        native = 'crate/src/bridge.m'
+        compile_call = 'fn main() { cc::Build::new().file(%s).compile("bridge"); }'
+        source = '#import <CoreML/CoreML.h>\nint bridge_version(void) { return 1; }\n'
+        nodes, issues = self.graph({**CRATE_MANIFEST, path:compile_call % '"src/bridge.m"', native:source}, path, 'main')
+        self.assertFalse(issues)
+        self.assertEqual([node.text for node in nodes if node.path == native], [source])
+        for value in ('"missing.m"', '"../outside.m"', 'env!("BRIDGE_FILE")'):
+            with self.subTest(value=value):
+                _, issues = self.graph({**CRATE_MANIFEST, path:compile_call % value, 'outside.m':source}, path, 'main')
+                self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
+
+    def test_cc_builder_retains_transitive_headers_from_each_including_directory(self):
+        path = 'crate/build.rs'
+        files = {**CRATE_MANIFEST, path: 'fn main() { cc::Build::new().file("src/bridge.c").compile("demo"); }',
+                 'crate/src/bridge.c': '#include "detail/bridge.h"\nint version(void) { return VERSION; }',
+                 'crate/src/detail/bridge.h': '#pragma once\n#include "version.h"\n',
+                 'crate/src/detail/version.h': '#define VERSION 17\n',
+                 'crate/src/version.h': '#define VERSION 99\n'}
+        nodes, issues = self.graph(files, path, 'main')
+        self.assertFalse(issues)
+        expected = {name: text for name, text in files.items() if name not in (path, 'crate/src/version.h')}
+        self.assertEqual({node.path: node.text for node in nodes if node.path != path}, expected)
+        del files['crate/src/detail/version.h']
+        self.assertTrue(self.graph(files, path, 'main')[1])
+
+    def test_cc_builder_blocks_unresolved_preprocessor_inputs(self):
+        path = 'crate/build.rs'
+        files = {**CRATE_MANIFEST, path: 'fn main() { cc::Build::new().file("src/bridge.c").compile("demo"); }'}
+        for source in ('#include HEADER\n', '#include <vendor.h>\n', '#include_next "bridge.h"\n',
+                       '#embed "data.bin"\n', '#if __has_include("optional.h")\n#endif\n',
+                       '@import OtherKit;\n', '#pragma clang module import OtherKit\n'):
+            with self.subTest(source=source):
+                _, issues = self.graph({**files, 'crate/src/bridge.c': source}, path, 'main')
+                self.assertTrue(issues)
+
+    def test_cc_builder_preserves_every_chained_compiler_input(self):
+        path = 'crate/build.rs'
+        files = {**CRATE_MANIFEST, 'crate/a.c':'int a;', 'crate/b.c':'int b;', 'crate/c.c':'int c;'}
+        for expression in ('cc::Build::new().file("a.c").file("b.c").file("c.c")',
+                           'cc :: Build :: default().files(["a.c","b.c"]).flag("-fobjc-arc").file("c.c")',
+                           '::cc::Build::new().files(&["a.c","b.c","c.c"])'):
+            with self.subTest(expression=expression):
+                nodes, issues = self.graph({**files, path:'fn main() {'+expression+'.compile("demo");}'}, path, 'main')
+                self.assertFalse(issues)
+                self.assertEqual({n.path:n.text for n in nodes if n.path != path}, files)
+
+    def test_cc_inputs_use_the_package_root_for_custom_build_scripts(self):
+        for script in ('scripts/build.rs', 'scripts/compile.rs'):
+            with self.subTest(script=script):
+                path = 'crate/' + script
+                manifest = 'crate/Cargo.toml'
+                native = 'crate/src/bridge.c'
+                decoy = 'crate/scripts/src/bridge.c'
+                files = {manifest: f'[package]\nname="demo"\nversion="0.1.0"\nbuild="{script}"\n',
+                         path: 'fn main() { cc::Build::new().file("src/bridge.c").compile("bridge"); }',
+                         native: 'int compiled;', decoy: 'int unused;'}
+                nodes, issues = self.graph(files, path, 'main')
+                self.assertFalse(issues)
+                paths = {node.path for node in nodes}
+                self.assertIn(native, paths)
+                self.assertIn(manifest, paths)
+                self.assertNotIn(decoy, paths)
+                del files[native]
+                _, issues = self.graph(files, path, 'main')
+                self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
+
+    def test_cc_builder_requires_one_owning_package(self):
+        path = 'crate/build.rs'
+        files = {path: 'fn main() { cc::Build::default().file("x.c").compile("x"); }', 'crate/x.c': 'int x;'}
+        for manifests in ({}, {'crate/Cargo.toml': CRATE_MANIFEST['crate/Cargo.toml'] + 'build=false\n'},
+                          {**CRATE_MANIFEST, 'peer/Cargo.toml': '[package]\nname="peer"\nbuild="../crate/build.rs"\n'}):
+            with self.subTest(manifests=manifests):
+                _, issues = self.graph({**files, **manifests}, path, 'main')
+                self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
+
+    def test_cc_builder_rejects_partial_or_unresolved_input_lists(self):
+        path = 'crate/build.rs'
+        for expression in ('cc::Build::new().file("a.c").file("missing.c").compile("a")',
+                           'cc::Build::new().file("a.c").file(source).compile("a")',
+                           'cc::Build::new().files(sources).compile("a")',
+                           'cc::Build::new().file("a.c").object("other.o").compile("a")',
+                           'cc::Build::new().file("a.c").flag("-include").compile("a")',
+                           'let mut build = cc::Build::new(); build.file("a.c"); build.compile("a")'):
+            with self.subTest(expression=expression):
+                _, issues = self.graph({**CRATE_MANIFEST, path:'fn main() {'+expression+';}', 'crate/a.c':'int a;'}, path, 'main')
+                self.assertTrue(any('unresolved dynamic dependency' in issue for issue in issues))
+
+    def test_deferred_registry_import_retains_the_manifest_and_exact_lock_record(self):
+        name = '@example/sdk'
+        path = 'bridge/review.mjs'
+        manifest = {'name': 'client', 'dependencies': {name: '1.2.3'}}
+        entry = {'version': '1.2.3', 'resolved': 'https://registry.npmjs.org/@example/sdk/-/sdk-1.2.3.tgz',
+                 'integrity': 'sha512-'+base64.b64encode(bytes(range(64))).decode()}
+        key = 'node_modules/'+name
+        lock = {'lockfileVersion': 3, 'packages': {'': manifest, key: entry, 'node_modules/other': {}}}
+        files = {path: 'export async function load() { return import("@example/sdk"); }',
+                 'package.json': json.dumps(manifest), 'package-lock.json': json.dumps(lock, indent=2)}
+        graph = Graph(sources({}, files))
+        root = next(n for n in graph.module('new', path) if 'load' in graph.nodes[n].names)
+        nodes, issues = graph.closure([root])
+        self.assertFalse(issues)
+        self.assertIn(name+'@1.2.3', graph.external_imports)
+        support = '\n'.join(graph.nodes[n].text for n in nodes)
+        for value in (files['package.json'], entry['integrity'], entry['resolved'], '"lockfileVersion": 3'):
+            self.assertIn(value, support)
+        self.assertNotIn('node_modules/other', support)
+        for field, value in [('version', '^1.2.3'), ('integrity', 'sha512-AQ=='), ('link', True),
+                             ('resolved', 'file:local-sdk'), ('name', '@example/other')]:
+            changed = {**lock, 'packages': {**lock['packages'], key: {**entry, field: value}}}
+            with self.subTest(field=field):
+                self.assertTrue(self.graph({**files, 'package-lock.json': json.dumps(changed)}, path, 'load')[1])
+        controls = [{'bridge/package.json': '{}'}, {'bridge/node_modules/@example/sdk/index.js': ''},
+                    {'package.json': json.dumps({**manifest, 'name': name})},
+                    {'package.json': json.dumps({**manifest, 'dependencies': {name: '^1.2.3'}})},
+                    {'npm-shrinkwrap.json': '{}'}, {'package-lock.json': '{}'},
+                    {path: files[path].replace('"@example/sdk"', 'process.env.SDK')}]
+        for changed in controls:
+            with self.subTest(changed=list(changed)):
+                self.assertTrue(self.graph({**files, **changed}, path, 'load')[1])
+        snapshot = sources({}, files)
+        snapshot['new'].excluded = {'bridge/node_modules'}
+        graph = Graph(snapshot)
+        self.assertTrue(graph.closure(graph.module('new', path))[1])
 
     def test_platform_alias_keeps_both_nested_modules(self):
         files = {
@@ -65,6 +196,33 @@ class PlatformEvidenceTests(unittest.TestCase):
                  'a.mjs': 'const startup = import("./loaded.js");\nexport function use() { return 1; }',
                  'loaded.js': 'export function opaque() { return eval("dynamic"); }'}
         self.assertTrue(self.graph(files, 'main.mjs', 'run')[1])
+
+    def test_unresolved_calls_identify_the_side_and_column_without_hiding_other_dependencies(self):
+        source = ('export function run(name) {\n'
+                  '  require(name); import(name);\n'
+                  '  eval(name);\n'
+                  '}')
+        graph = Graph(sources({'a.mjs':source}, {'a.mjs':'\n'+source}))
+        for side, row in (('old', 2), ('new', 3)):
+            root = next(n for n in graph.module(side, 'a.mjs') if 'run' in graph.nodes[n].names)
+            _, issues = graph.closure([root])
+            self.assertIn(f'unresolved dynamic dependency: {side} a.mjs:{row}:3', issues)
+            self.assertIn(f'unresolved dynamic dependency: {side} a.mjs:{row}:18', issues)
+            self.assertIn(f'unresolved dynamic dependency: a.mjs:{row-1}', issues)
+
+    def test_importing_a_function_checks_its_default_but_defers_the_body(self):
+        files = {'a.mjs': 'export function run(value = require(path)) {\n  import(other);\n}\nexport const x = 1;',
+                 'main.mjs': 'import {x} from "./a.mjs";\nexport function read() { return x; }'}
+        _, issues = self.graph(files, 'main.mjs', 'read')
+        self.assertIn('unresolved dynamic dependency: new a.mjs:1:29', issues)
+        self.assertFalse(any('a.mjs:2:' in issue for issue in issues))
+
+    def test_missing_static_require_retains_each_call_site(self):
+        source = 'export function run() {\n  require("./absent.cjs"); require("./absent.cjs");\n}'
+        _, issues = self.graph({'dir/a.mjs': source}, 'dir/a.mjs', 'run')
+        self.assertEqual(set(issues), {'unresolved local import: dir/absent.cjs',
+                                      'unresolved require: new dir/a.mjs:2:28 -> dir/absent.cjs',
+                                      'unresolved require: new dir/a.mjs:2:3 -> dir/absent.cjs'})
 
     def test_included_bytes_preserve_delimiters_and_block_missing_input(self):
         files = {'src/lib.rs': 'const RULES: &[u8] = include_bytes!("../rules.json");',

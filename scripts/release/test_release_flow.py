@@ -143,6 +143,9 @@ class ContextTests(unittest.TestCase):
             for key, value in (('sha', 'd' * 40), ('repo', {'full_name': 'other/project'})):
                 stale = copy.deepcopy(pr)
                 stale[boundary][key] = value
+                if boundary == 'head' and key == 'repo':
+                    validation_context(stale, 'example/project', '7', head, base, merge, merge, [base, head])
+                    continue
                 with self.assertRaises(ValueError):
                     validation_context(stale, 'example/project', '7', head, base,
                                        merge, merge, [base, head])
@@ -155,6 +158,9 @@ class ContextTests(unittest.TestCase):
         for boundary in ("head", "base"):
             invalid = copy.deepcopy(pr)
             invalid[boundary]["repo"]["full_name"] = "other/project"
+            if boundary == 'head':
+                self.assertEqual(resolve_context(event, 'example/project', 'a' * 40, lambda _: invalid)['head'], 'a' * 40)
+                continue
             with self.assertRaises(ValueError):
                 resolve_context(event, "example/project", "a" * 40, lambda _: invalid)
         for field, value in (("state", "closed"), ("head", {**pr["head"], "sha": "c" * 40}),

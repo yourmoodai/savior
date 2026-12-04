@@ -3,12 +3,18 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 const require=createRequire(import.meta.url);
-const {assert_approval,assert_target,execute}=require('../tools/ci/pr_validation.cjs');
+const {assert_approval,assert_target,execute:validate}=require('../tools/ci/pr_validation.cjs');
 const yaml=require('js-yaml');
 const context={repo:{owner:'owner',repo:'repo'},payload:{},serverUrl:'https://github.com',runId:42};
 const binding={pr:'21',head:'head',base:'base',run:42,attempt:'1'};
 const approval={id:1,user:{login:'github-actions[bot]',type:'Bot'},state:'APPROVED',commit_id:'head',body:'<!-- savior-assessment:head:base:42:1 -->'};
-const pr={state:'open',draft:false,head:{sha:'head'},base:{sha:'base',ref:'main'},merge_commit_sha:'merge'};
+const pr={state:'open',draft:false,user:{type:'User',login:'maintainer'},head:{sha:'head'},base:{sha:'base',ref:'main',repo:{full_name:'owner/repo'}},merge_commit_sha:'merge'};
+async function execute(args) {
+  args.github.rest.repos ||= {};
+  args.github.rest.repos.getCollaboratorPermissionLevel ||= async()=>({data:{role_name:'maintain'}});
+  args.github.paginate ||= async()=>[];
+  return validate(args);
+}
 test('a queued run for a closed PR leaves its last readiness status intact',async()=>{
   const github={rest:{pulls:{get:async()=>({data:{...pr,state:'closed'}})}}};
   for (const phase of ['start','finish']) {
@@ -48,10 +54,11 @@ test('failed and skipped required validation never establish readiness',async()=
 });
 test('PR builds have explicit admission dependencies and read-only tokens',()=>{
   const workflow=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
-  for(const name of ['commits','verify','qualification','site']) {
+  for(const name of ['verify','qualification','site']) {
     assert.ok(workflow.jobs[name].needs.includes('admission'));
     assert.ok(Object.values(workflow.jobs[name].permissions).every(p=>p==='read'));
   }
+  assert.ok(workflow.jobs.admission.needs.includes('commits'));
   for(const name of ['verify','qualification','site','commit-messages']) {
     const doc=yaml.load(readFileSync(`.github/workflows/${name}.yml`,'utf8'));
     assert.ok(!Object.hasOwn(doc.on,'pull_request'));
@@ -60,19 +67,19 @@ test('PR builds have explicit admission dependencies and read-only tokens',()=>{
 });
 
 test('every main push supersedes its previous build, and closing a PR retires its runs', () => {
-  for (const file of ['verify', 'qualification', 'invalidate-validation', 'site-publish']) {
+  for (const file of ['verify', 'qualification', 'site-publish']) {
     const workflow = yaml.load(readFileSync(`.github/workflows/${file}.yml`, 'utf8'));
     assert.deepEqual(workflow.on.push, {branches:['main']});
     assert.equal(workflow.concurrency['cancel-in-progress'], true);
     assert.doesNotMatch(workflow.concurrency.group, /github\.sha/);
   }
-  for (const [file, trigger, first] of [['pr-validation','pull_request_target','start'], ['dependabot-build','pull_request','candidate']]) {
-    const workflow = yaml.load(readFileSync(`.github/workflows/${file}.yml`, 'utf8'));
-    assert.ok(workflow.on[trigger].types.includes('closed'));
-    assert.equal(workflow.concurrency['cancel-in-progress'], true);
-    assert.match(workflow.concurrency.group, /pull_request.number/);
-    assert.match(workflow.jobs[first].if, /event.action != 'closed'/);
-  }
+  const workflow=yaml.load(readFileSync('.github/workflows/pr-preflight.yml','utf8'));
+  assert.ok(workflow.on.pull_request.types.includes('closed'));
+  assert.equal(workflow.concurrency['cancel-in-progress'],true);
+  assert.match(workflow.concurrency.group,/pull_request.number/);
+  assert.match(workflow.jobs.preflight.if,/event.action != 'closed'/);
+  const validation=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
+  assert.deepEqual(Object.keys(validation.on),['workflow_dispatch']);
 });
 
 test('admission verifies merge parents and detects a concurrent head change',async()=>{

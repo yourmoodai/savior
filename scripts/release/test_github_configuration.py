@@ -91,9 +91,10 @@ class ConfigurationTests(unittest.TestCase):
         rules=[payload for endpoint,method,payload in changes if endpoint.endswith('/rulesets')]
         required=next(r for r in rules if r['name']=='required release qualification')
         checks=required['rules'][0]['parameters']['required_status_checks']
-        self.assertEqual({c['context'] for c in checks},{'verification','qualification','check'})
+        self.assertEqual({c['context'] for c in checks},{'pr readiness'})
         self.assertTrue(all(c['integration_id']==15368 for c in checks))
-        self.assertTrue(required['rules'][1]['parameters']['require_code_owner_review'])
+        self.assertFalse(required['rules'][1]['parameters']['require_code_owner_review'])
+        self.assertEqual(required['rules'][1]['parameters']['required_approving_review_count'], 1)
         promotion=next(p for e,_,p in changes if e.endswith('/environments/marketplace'))
         self.assertEqual(promotion['reviewers'],[{'type':'User','id':321}])
         self.assertTrue(any(e.endswith('/immutable-releases') and m=='PUT' for e,m,_ in changes))

@@ -1,0 +1,20 @@
+name: Bug report
+description: Report unexpected behavior with a synthetic reproduction
+body:
+  - type: markdown
+    attributes:
+      value: Report security vulnerabilities privately through the Security tab. Do not include private prompts, credentials, or trace exports.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Versions and platform
+      description: Savior revision or release, Claude version, operating system, architecture, and installation method.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Synthetic reproduction
+      description: Steps, expected behavior, actual behavior, and any content-free failure code. Replace private material with synthetic text.
+    validations:
+      required: true

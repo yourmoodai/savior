@@ -30,11 +30,15 @@ runs:
         enable-cache: false
         activate-environment: true
         venv-path: ${{ runner.temp }}/savior-python
-    - run: npm ci --prefer-offline --no-audit --no-fund
+    - name: install node dependencies
+      run: python scripts/release/measure.py run install_dependencies npm ci --prefer-offline --no-audit --no-fund
       shell: bash
     - if: runner.os == 'Windows'
       shell: pwsh
       run: '"RUSTFLAGS=-C target-feature=+crt-static" | Out-File -FilePath $env:GITHUB_ENV -Append'
+    - name: start rust cache measurement
+      run: python scripts/release/measure.py begin rust_restore
+      shell: bash
     - name: restore rust dependencies
       id: rust_cache
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -42,25 +46,43 @@ runs:
         shared-key: native-${{ inputs.runner_label }}-${{ runner.arch }}
         save-if: ${{ env.VALIDATION_TEST == '' && github.workflow != 'pr validation' }}
         cache-on-failure: true
+    - name: finish rust cache measurement
+      run: python scripts/release/measure.py end rust_restore
+      shell: bash
     - name: native build
       shell: bash
-      run: npm run build
-    - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      run: python scripts/release/measure.py run native_build npm run build
+    - name: native release lint
+      run: python scripts/release/measure.py run release_lint cargo clippy --locked --release --workspace --features savior-review/judge,savior-review/inspector --all-targets -- -D warnings
       shell: bash
-    - run: cargo fmt --all --check
+    - name: shared formatting checks
+      if: inputs.runner_label == 'ubuntu-24.04'
+      run: python scripts/release/measure.py run formatting cargo fmt --all --check
       shell: bash
-    - run: npm run check
+    - name: shared type checks
+      if: inputs.runner_label == 'ubuntu-24.04'
+      run: python scripts/release/measure.py run type_checks npm run check
+      shell: bash
+    - name: start detector cache measurement
+      run: python scripts/release/measure.py begin detector_cache
       shell: bash
     - uses: ./.github/actions/model-cache
-    - run: npm test
+    - name: finish detector cache measurement
+      run: python scripts/release/measure.py end detector_cache
+      shell: bash
+    - name: native release tests
+      run: |
+        python scripts/release/measure.py run test_runners npm run build:test-runners
+        python scripts/release/measure.py run rust_tests cargo test --locked --release --workspace --features savior-review/judge,savior-review/inspector
+        python scripts/release/measure.py run node_tests node --test tests/*.spec.mjs
       env:
         SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
       shell: bash
-    - run: >-
-        cargo clippy --locked --release -p savior-review --features judge,inspector --all-targets -- -D warnings
-        && cargo test --locked --release -p savior-review --features judge,inspector --test traces
+    - name: bootstrap runtime tests
+      run: python scripts/release/measure.py run bootstrap_tests node scripts/test-bootstrap-runtime.mjs
       shell: bash
-    - run: npm run eval:local
+    - name: detector evaluation
+      run: python scripts/release/measure.py run detector_evaluation npm run eval:local
       shell: bash
     - name: restore pinned node runtime archive
       id: node_archive
@@ -70,14 +92,14 @@ runs:
           .cache/node-v*.tar.gz
           .cache/node-v*.zip
         key: release-node-v1-${{ inputs.target }}-${{ hashFiles('scripts/release/package.py') }}
-    - if: runner.os != 'Windows'
+    - if: inputs.runner_label == 'ubuntu-24.04'
       run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
       shell: bash
     - name: standalone local inspector browser checks
-      if: runner.os != 'Windows'
+      if: inputs.runner_label == 'ubuntu-24.04'
       env:
         SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
-      run: npm run inspect:e2e
+      run: python scripts/release/measure.py run browser_tests npm run inspect:e2e
       shell: bash
     - name: real model training and reload parity
       if: inputs.run_training == 'true' && runner.os != 'Windows'
@@ -89,7 +111,7 @@ runs:
       shell: bash
       env:
         RELEASE_TARGET: ${{ inputs.target }}
-      run: python scripts/release/package.py stage "$RELEASE_TARGET" .cache/part
+      run: python scripts/release/measure.py run packaging python scripts/release/package.py stage "$RELEASE_TARGET" .cache/part
     - name: exercise the staged addon through the bridge
       shell: bash
       run: node scripts/test-bootstrap-runtime.mjs --stage

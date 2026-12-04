@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import reconcile from '../tools/ci/pr_controller.cjs';
+
+function fixture() {
+  const pr = {number:1, state:'open', draft:false, changed_files:1, user:{id:1, login:'maintainer', type:'User'},
+    head:{sha:'a'.repeat(40)}, base:{sha:'b'.repeat(40), ref:'main', repo:{full_name:'org/repo'}}};
+  const reviews = [], runs = [], statuses = [], dispatches = [], cancelled = [];
+  const context = {repo:{owner:'org', repo:'repo'}, payload:{}, serverUrl:'https://github.com'};
+  const github = {rest:{pulls:{get:async()=>({data:structuredClone(pr)}), list:'pulls', listReviews:'reviews'},
+    repos:{getCollaboratorPermissionLevel:async()=>({data:{role_name:'maintain'}}),
+      getCombinedStatusForRef:async()=>({data:{statuses:statuses.slice().reverse()}}),
+      createCommitStatus:async row=>statuses.push(row)}, actions:{listWorkflowRuns:'runs',
+      cancelWorkflowRun:async row=>cancelled.push(row.run_id), createWorkflowDispatch:async row=>dispatches.push(row)}},
+    paginate:async method=>method==='pulls' ? [pr] : method==='runs' ? runs : reviews};
+  return {pr, reviews, runs, statuses, dispatches, cancelled, github, context, core:{notice(){}}};
+}
+
+test('maintainer authorization dispatches only the current immutable revision on main', async()=>{
+  const f=fixture();
+  await reconcile(f);
+  assert.deepEqual(f.dispatches, [{owner:'org',repo:'repo',workflow_id:'pr-validation.yml',ref:'main',
+    inputs:{pr_number:'1',head_sha:f.pr.head.sha,base_sha:f.pr.base.sha}}]);
+});
+
+test('contributor waits without dispatch; a stale run is cancelled', async()=>{
+  const f=fixture();
+  f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'write'}});
+  f.runs.push({id:12, display_title:'pr validation #1 obsolete',status:'in_progress'});
+  await reconcile(f);
+  assert.equal(f.dispatches.length,0);
+  assert.deepEqual(f.cancelled,[12]);
+  assert.match(f.statuses.at(-1).description,/awaiting maintainer approval/);
+});
+
+test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{
+  for (const status of ['in_progress','completed']) {
+    const f=fixture();
+    f.runs.push({id:12, run_attempt:1, head_sha:f.pr.base.sha, display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`,status,conclusion:'failure'});
+    await reconcile(f);
+    assert.equal(f.dispatches.length,0);
+    f.context.payload.inputs={pr_number:'1'};
+    await reconcile(f);
+    assert.equal(f.dispatches.length,status==='completed' ? 1 : 0);
+  }
+});
+
+test('changed permissions and changed heads cannot authorize a queued dispatch', async()=>{
+  for (const scenario of ['permission','head']) {
+    const f=fixture(); let reads=0;
+    if (scenario==='permission') f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:++reads===1?'maintain':'write'}});
+    else f.github.rest.pulls.get=async()=>({data:{...f.pr,head:{sha:++reads===1?f.pr.head.sha:'new'}}});
+    await reconcile(f);
+    assert.equal(f.dispatches.length,0);
+  }
+});
+
+test('new change requests invalidate a previously green revision without a spending loop', async()=>{
+  const f=fixture();
+  f.runs.push({id:12, run_attempt:1, head_sha:f.pr.base.sha, display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`,status:'completed'});
+  f.statuses.push({context:'pr readiness',state:'success',target_url:'https://github.com/org/repo/actions/runs/12/attempts/1'});
+  f.reviews.push({id:1,user:{id:2,login:'github-actions[bot]',type:'Bot'},state:'CHANGES_REQUESTED'});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'pending');
+  assert.equal(f.dispatches.length,0);
+});
+
+test('a pending bot change request preserves the authorized replacement run until it finishes', async()=>{
+  const f=fixture();
+  const url='https://github.com/org/repo/actions/runs/12/attempts/2';
+  f.runs.push({id:12, run_attempt:2, head_sha:f.pr.base.sha, status:'in_progress',
+    display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`});
+  f.statuses.push({context:'pr readiness',state:'pending',target_url:url});
+  f.reviews.push({id:1,user:{id:2,login:'github-actions[bot]',type:'Bot'},state:'CHANGES_REQUESTED'});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).target_url,url);
+  assert.equal(f.statuses.at(-1).state,'pending');
+  assert.deepEqual(f.cancelled,[]);
+  assert.deepEqual(f.dispatches,[]);
+
+  f.pr.draft=true;
+  await reconcile(f);
+  assert.deepEqual(f.cancelled,[12]);
+  assert.equal(f.statuses.at(-1).target_url,'https://github.com/org/repo/pull/1');
+});
+
+test('the notification payload and its artifacts cannot authorize a PR', async()=>{
+  const f=fixture();
+  f.context.payload.workflow_run={pull_requests:[{...f.pr,user:{type:'User',login:'fake-admin'}}],conclusion:'success'};
+  f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'write'}});
+  await reconcile(f);
+  assert.equal(f.dispatches.length,0);
+});
+
+test('polling a draft preserves the existing pending status', async()=>{
+  const f=fixture();
+  f.pr.draft=true;
+  await reconcile(f);
+  await reconcile(f);
+  assert.equal(f.statuses.length,1);
+  assert.equal(f.statuses[0].state,'pending');
+  assert.deepEqual(f.dispatches,[]);
+});
+
+test('dismissing bot approval revokes an already green readiness status',async()=>{
+  const f=fixture();
+  f.runs.push({id:12,run_attempt:1,head_sha:f.pr.base.sha,display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`,status:'completed'});
+  f.statuses.push({context:'pr readiness',state:'success',target_url:'https://github.com/org/repo/actions/runs/12/attempts/1'});
+  f.reviews.push({id:1,user:{id:3,type:'Bot',login:'github-actions[bot]'},commit_id:f.pr.head.sha,state:'DISMISSED'});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'pending');
+  assert.match(f.statuses.at(-1).description,/bot approval/);
+  assert.equal(f.dispatches.length,0);
+});
+
+test('only the bot assessment bound to the completed run preserves green readiness',async()=>{
+  for (const body of ['waived', '<!-- savior-assessment:'+ 'a'.repeat(40)+':'+ 'b'.repeat(40)+':12:1 -->']) {
+    const f=fixture();
+    f.runs.push({id:12,run_attempt:1,head_sha:f.pr.base.sha,display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`,status:'completed'});
+    f.statuses.push({context:'pr readiness',state:'success',target_url:'https://github.com/org/repo/actions/runs/12/attempts/1'});
+    f.reviews.push({id:1,user:{id:3,type:'Bot',login:'github-actions[bot]'},commit_id:f.pr.head.sha,state:'APPROVED',body});
+    await reconcile(f);
+    assert.equal(f.statuses.at(-1).state,body==='waived'?'pending':'success');
+  }
+});
+
+test('unavailable permission evidence revokes green readiness and spends nothing',async()=>{
+  const f=fixture();
+  f.statuses.push({context:'pr readiness',state:'success'});
+  f.github.rest.repos.getCollaboratorPermissionLevel=async()=>{throw Error('unavailable');};
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'pending');
+  assert.match(f.statuses.at(-1).description,/unable to verify/);
+  assert.equal(f.dispatches.length,0);
+});
+
+test('a fresh human approval resumes the same contributor revision without a command',async()=>{
+  const f=fixture();
+  f.pr.user={id:1,login:'contributor',type:'User'};
+  f.github.rest.repos.getCollaboratorPermissionLevel=async({username})=>({data:{role_name:username==='reviewer'?'maintain':'read'}});
+  f.github.rest.repos.getContent=async()=>({data:{type:'file',encoding:'base64',content:Buffer.from('* @reviewer').toString('base64')}});
+  f.github.rest.pulls.listFiles='files';
+  const paginate=f.github.paginate;
+  f.github.paginate=async method=>method==='files'?[{filename:'README.md'}]:paginate(method);
+  f.runs.push({id:12,created_at:'2026-12-03T10:00:00Z',run_attempt:1,head_sha:f.pr.base.sha,
+    display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`,status:'completed',conclusion:'failure'});
+  f.reviews.push({id:1,commit_id:f.pr.head.sha,state:'APPROVED',submitted_at:'2026-12-03T10:01:00Z',user:{id:2,type:'User',login:'reviewer'}});
+  await reconcile(f);
+  assert.equal(f.dispatches.length,1);
+  f.runs.push({...f.runs[0],id:13,created_at:'2026-12-03T10:02:00Z'});
+  await reconcile(f);
+  assert.equal(f.dispatches.length,1);
+});
+
+test('an admitted local bot assessment is preserved without cancelling its run',async()=>{
+  const f=fixture();
+  f.runs.push({id:12,run_attempt:1,head_sha:f.pr.base.sha,display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha} local 77`,status:'completed'});
+  f.statuses.push({context:'pr readiness',state:'success',target_url:'https://github.com/org/repo/actions/runs/12/attempts/1'});
+  f.reviews.push({id:1,user:{id:360859138,type:'Bot',login:'local-review[bot]'},commit_id:f.pr.head.sha,state:'APPROVED',body:'<!-- savior-local-review:77:digest -->'});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'success');
+  assert.deepEqual(f.cancelled,[]);
+  assert.deepEqual(f.dispatches,[]);
+});

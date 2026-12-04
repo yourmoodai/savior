@@ -35,6 +35,9 @@ jobs:
   build:
     needs: changes
     if: needs.changes.outputs.publish == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/site.yml
     with:
       test_sha: ${{ github.sha }}

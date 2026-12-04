@@ -38,10 +38,9 @@ async function execute({github,context,core,phase,binding,results}) {
         target_url:run_url});
   }
   if (phase==='start') {
-    if (require('./dependabot.cjs').is_dependabot(pr, context.payload.repository?.full_name)) {
-      core.setOutput('dependabot', 'true');
-      return;
-    }
+    if (context.eventName !== 'workflow_dispatch' || context.ref !== 'refs/heads/main' ||
+        context.payload.inputs.head_sha !== pr.head.sha || context.payload.inputs.base_sha !== pr.base.sha)
+      throw Error('validation dispatch is stale or untrusted');
     const id = context.payload.inputs?.local_check_id;
     if (id) {
       if (context.eventName !== 'workflow_dispatch' || context.ref !== 'refs/heads/main' || !/^[1-9]\d*$/.test(id))
@@ -49,11 +48,22 @@ async function execute({github,context,core,phase,binding,results}) {
       core.setOutput('local_check',id);
     }
     for (const [key,value] of Object.entries(target)) core.setOutput(key,value);
-    await status('pending','waiting for adversarial approval and validation');
+    await status('pending','checking current maintainer authorization');
+    const policy = await require('./review_policy.cjs').authorization({github,context},pr);
+    core.setOutput('authorized',String(policy.authorized));
+    await status('pending',policy.authorized ? 'authorized; awaiting bot approval and validation' : policy.reason);
+    if (policy.authorized) {
+      const {data:merge} = await github.rest.git.getCommit({...context.repo,commit_sha:pr.merge_commit_sha});
+      if (merge.parents.length !== 2 || merge.parents[0].sha !== pr.base.sha || merge.parents[1].sha !== pr.head.sha)
+        throw Error('preflight merge revision changed');
+      core.setOutput('cheap_sha',merge.sha);
+    }
     return;
   }
   try {
     assert_target(pr,target);
+    if (!(await require('./review_policy.cjs').authorization({github,context},pr)).authorized)
+      throw Error('current maintainer authorization required');
     const local = target.local_check;
     const local_marker = local && await require('../local_review/receipt.cjs').validate_check({github,context,pr,id:local});
     async function approval() {
@@ -68,6 +78,10 @@ async function execute({github,context,core,phase,binding,results}) {
           results.site?.result !== (results.admission.outputs.site_required==='true' ? 'success' : 'skipped'))
         throw Error('review or downstream validation failed');
       assert_target((await github.rest.pulls.get(args)).data,target);
+      if (!local && results.review.outputs?.awaiting_local_review === 'true') {
+        await status('pending','checks passed; awaiting a complete bot assessment');
+        return;
+      }
       await approval();
       await status('success','approved revision passed all applicable validation');
       return;
@@ -81,7 +95,6 @@ async function execute({github,context,core,phase,binding,results}) {
       ['scripts/site.py','scripts/test-site.mjs','docs/assets/savior.svg','docs/assets/social-preview.png','.github/workflows/site.yml'].includes(p);
     core.setOutput('site_required',String(files.length>=3000 || files.some(f=>site_path(f.filename) || (f.previous_filename && site_path(f.previous_filename)))));
     assert_target((await github.rest.pulls.get(args)).data,target);
-    await approval();
     core.setOutput('test_sha',merge.sha);
   } catch(error) {
     if (phase==='finish') await status('failure',String(error.message).slice(0,140));

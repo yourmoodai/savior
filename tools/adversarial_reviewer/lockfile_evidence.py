@@ -1,6 +1,56 @@
 """Exact npm lock records with shared structural metadata, never executed."""
+import base64
 import json
 from pathlib import PurePosixPath
+import re
+
+
+def unique_members(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate json member')
+        result[key] = value
+    return result
+
+
+def scoped_registry_pin(source, importer, name):
+    """Identify a direct scoped dependency of a standalone npm root."""
+    if not isinstance(name, str) or not re.fullmatch(r'@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*', name):
+        return None
+    paths = source.files.keys() | source.excluded
+    parents = PurePosixPath(importer).parents
+    if any(str(parent/file) in paths for parent in parents for file in
+           ('.npmrc', 'npm-shrinkwrap.json', '.pnp.cjs', '.pnp.loader.mjs', 'node_modules')):
+        return None
+    if any('node_modules' in PurePosixPath(path).parts for path in paths):
+        return None
+    if any(str(parent/'package.json') in paths for parent in parents if parent != PurePosixPath('.')):
+        return None
+    try:
+        manifest = json.loads(source.read('package.json'), object_pairs_hook=unique_members)
+        lock = json.loads(source.read('package-lock.json'), object_pairs_hook=unique_members)
+        root = lock['packages']['']
+        if (lock['lockfileVersion'] != 3 or manifest['name'] != root['name'] or manifest['name'] == name
+                or any(key in doc for doc in (manifest, root) for key in
+                       ('workspaces', 'overrides', 'bundleDependencies', 'bundledDependencies'))
+                or any(name in doc.get('optionalDependencies', {}) for doc in (manifest, root))
+                or any(str(parent/'node_modules'/name) in lock['packages']
+                       for parent in parents if parent != PurePosixPath('.'))):
+            return None
+        version = manifest['dependencies'][name]
+        entry = lock['packages']['node_modules/'+name]
+        if (not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', version)
+                or root['dependencies'][name] != version or entry['version'] != version
+                or entry.get('link') or entry.get('inBundle') or entry.get('name', name) != name
+                or entry['resolved'] != f'https://registry.npmjs.org/{name}/-/{name.split("/")[1]}-{version}.tgz'):
+            return None
+        algorithm, digest = entry['integrity'].split('-', 1)
+        if algorithm == 'sha512' and len(base64.b64decode(digest, validate=True)) == 64:
+            return version
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return None
 
 
 def object_members(source, start):
@@ -34,14 +84,6 @@ def object_members(source, start):
 def npm_records(path, source):
     if PurePosixPath(path).name != 'package-lock.json':
         return None
-
-    def unique_members(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError('duplicate json member')
-            result[key] = value
-        return result
 
     try:
         parsed = json.loads(source, object_pairs_hook=unique_members)

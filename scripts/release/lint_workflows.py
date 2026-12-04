@@ -3,8 +3,10 @@
 import hashlib
 from pathlib import Path
 import platform
+import re
 import subprocess
 import tarfile
+import tempfile
 import urllib.request
 
 
@@ -33,8 +35,17 @@ def main():
     binary.chmod(0o755)
     workflows = sorted([*(ROOT / ".github/workflows").glob("*.yml"),
                         *(ROOT / ".github/workflows").glob("*.yaml")])
-    subprocess.run([str(binary), *map(str, workflows)], cwd=ROOT, check=True)
     subprocess.run(["node", "scripts/release/workflow-policy.cjs"], cwd=ROOT, check=True)
+    # GitHub supports cache-mode before actionlint 1.7.12 does. Its static values
+    # are checked by workflow-policy; preserve every other line for actionlint.
+    with tempfile.TemporaryDirectory(prefix='savior-actionlint-') as directory:
+        inputs = []
+        for workflow in workflows:
+            target = Path(directory) / workflow.name
+            target.write_text(re.sub(r'^(?: {4})?cache-mode: (?:read|none|write|write-only)[ \t]*$',
+                                     '', workflow.read_text(), flags=re.MULTILINE))
+            inputs.append(str(target))
+        subprocess.run([str(binary), *inputs], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

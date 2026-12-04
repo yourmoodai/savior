@@ -27,6 +27,25 @@ const clean={verdict:'approve',coverage:[{path:'add.js',reason:'verified the ret
 const defect={verdict:'changes_requested',coverage:clean.coverage,prior:[{...clean.prior[0],status:'confirmed'}],
   findings:[{path:'add.js',prior_ids:[1],line:1,side:'new',evidence:'return a-b;',reason:'addition now subtracts'}]};
 
+test('local migration review receives both bridge files and frozen native source', async () => {
+  const bridge = 'bridge/cli.mjs', rust = 'crates/node/src/lib.rs';
+  const tree = {paths:[bridge],available:[bridge,rust],patch:'fixture',
+    read:(path,side)=>path===bridge ? side+' bridge' : (path===rust && side==='new' ? 'fn native() {}' : null)};
+  const migration = {contract:{historical_runtime_bytes:'unknown'},sources:[['old',bridge],['new',bridge],['new',rust]]};
+  await assert.rejects(assess({...tree,migration:{blocked:'unrehearsed migration'}},[],
+    ()=>assert.fail('unexpected inference')),/unrehearsed migration/);
+  await assess({...tree,migration},[],input=>{
+    const packet = JSON.parse(input.split('\n').at(-1));
+    assert.deepEqual(packet.native_loader_migration,migration.contract);
+    assert.deepEqual(packet.files,[{path:bridge,side:'new',text:'1\tnew bridge'}]);
+    assert.deepEqual(packet.extra,[{path:bridge,side:'old',text:'1\told bridge'},
+      {path:rust,side:'new',text:'1\tfn native() {}'}]);
+    return {verdict:'approve',coverage:[{path:bridge,reason:'checked the fixture source'}],prior:[],findings:[]};
+  });
+  await assert.rejects(assess({...tree,migration:{...migration,sources:[['old',rust]]}},[],
+    ()=>assert.fail('unexpected inference')),/missing native review source/);
+});
+
 test('AGY retains complete UTF-8 evidence and checks every turn receipt', () => {
   const instructions = 'Review the supplied evidence.';
   const evidence = 'x'.repeat(96 * 1024 - 1) + '🌱' + 'é'.repeat(60_000);
@@ -289,4 +308,11 @@ test('snapshot refuses binary evidence on either side of a change',()=>{
     process.chdir(original);
     rmSync(directory, {recursive:true, force:true});
   }
+});
+
+test('historical dispatch titles bind the base used for that run',()=>{
+  const priorBase='c'.repeat(40);
+  const historical={...run,head_sha:priorBase,display_title:`pr validation #42 ${pr.head.sha} ${priorBase}`};
+  assert.equal(receipt.cost_run(artifact,historical,pr),priorBase);
+  assert.throws(()=>receipt.cost_run(artifact,{...historical,head_sha:pr.base.sha},pr));
 });

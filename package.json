@@ -40,6 +40,7 @@
     "network:pilot:stage": "python3 scripts/package-moodring.py",
     "network:macos:test": "python3 scripts/build-network-macos.py --test",
     "network:profile": "cargo build --locked --profile profiling -p savior-network && node scripts/profile-network.mjs",
+    "test:contributor": "node --test tests/review-author-gate.spec.mjs tests/authorize-validation.spec.mjs tests/pr-controller.spec.mjs tests/pr-validation.spec.mjs tests/workflow-policy.spec.mjs tests/review-status.spec.mjs && python3 -m unittest discover -s scripts/release -p test_ci_impact.py",
     "review:local": "node tools/local_review/run.mjs",
     "reviewer:cpu": "python3 tools/review_routing_research/run.py",
     "reviewer:cpu:test": "python3 -m unittest discover -s tools/review_routing_research",
