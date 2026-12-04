@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">Savior — keep your mood to yourself</title>
+  <desc id="desc">Local emotional privacy for AI prompts. In development.</desc>
+  <rect width="1200" height="630" fill="#f4f1e8"/>
+  <circle cx="1060" cy="180" r="220" fill="none" stroke="#c6c8bb" stroke-width="2"/>
+  <circle cx="1060" cy="180" r="155" fill="#e8c84e"/>
+  <path d="M1008 180h104M1060 128v104" stroke="#252923" stroke-width="3"/>
+  <g fill="#252923">
+    <text x="70" y="83" font-family="DejaVu Sans" font-size="30" font-weight="bold">savior.</text>
+    <text x="70" y="250" font-family="DejaVu Serif" font-size="86">Keep your mood</text>
+    <text x="70" y="355" font-family="DejaVu Serif" font-size="86">to yourself.</text>
+    <text x="74" y="443" font-family="DejaVu Sans" font-size="28">Local emotional privacy for AI prompts.</text>
+  </g>
+  <path d="M70 510h1060" stroke="#c6c8bb" stroke-width="2"/>
+  <text x="74" y="563" fill="#62665b" font-family="DejaVu Sans" font-size="21">OFFLINE AFTER SETUP · OPEN SOURCE · IN DEVELOPMENT</text>
+</svg>

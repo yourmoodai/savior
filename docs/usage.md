@@ -1,7 +1,14 @@
 # Using Savior
 
-Savior filters supported Claude Code prompt submissions on your computer.
-You control the replacement wording and whether to inspect or record the edits.
+Savior's purpose is emotional privacy: send the task while reducing personal
+emotional expression disclosed to an AI service. Its first-release contract
+combines individual-word cartoon masking with local neutralization of
+nonessential emotional commentary. [The privacy guide](privacy.md) explains
+what this can protect and how it differs from anonymity.
+
+The source build supports local span replacement and inspection. The complete
+first-release behavior and latency gate still need implementation and
+qualification. Development settings below do not establish that contract.
 
 ## Installation
 
@@ -30,9 +37,10 @@ Maintainer procedures are in [release preparation](releases.md).
 
 ## Everyday use
 
-Type into the Claude Code prompt box and submit as usual. Savior detects
-offensive phrases in ranges of text called spans. It replaces selected spans
-and preserves everything outside them.
+Type into the Claude Code prompt box and submit as usual. The development
+detector selects ranges of text called spans. Replacement changes those spans
+and preserves everything outside them. Selection in this build does not
+establish individual profane-word boundaries or contextual emotional privacy.
 Slash commands and submissions originating outside the prompt box bypass this
 integration.
 The current terminal qualification uses Claude Code 2.1.322. That client restores
@@ -50,24 +58,30 @@ optional saved records.
 
 ### Choose a replacement
 
-For practical use with the current build, choose omission before launching Claude:
+The release default must mask each profane word with `@#$%!` and neutralize
+nonessential emotional commentary while preserving facts, instructions, urgency,
+criticism, and task-relevant emotion. Ambiguous edits must refuse. See
+[ADR 16](adr/0016-local-emotional-privacy.md).
+
+To try a consistent cartoon marker in the development build, set both variables
+before launching Claude. On macOS/Linux:
 
 ```sh
-export SAVIOR_REPLACEMENT_STRATEGY=omit
-unset SAVIOR_REPLACEMENT
+export SAVIOR_REPLACEMENT_STRATEGY=fixed_phrase
+export SAVIOR_REPLACEMENT='@#$%!'
 ```
 
 On PowerShell:
 
 ```powershell
-$env:SAVIOR_REPLACEMENT_STRATEGY = "omit"
-Remove-Item Env:SAVIOR_REPLACEMENT -ErrorAction SilentlyContinue
+$env:SAVIOR_REPLACEMENT_STRATEGY = 'fixed_phrase'
+$env:SAVIOR_REPLACEMENT = '@#$%!'
 ```
 
-The current unconfigured default remains the satirical fixed phrase.
-[ADR 16](adr/0016-prefer-omission-within-submission-deadline.md) proposes omission
-as the default and a separately qualified, opt-in local-model rewrite mode.
-That mode and the proposed 100 ms end-to-end deadline are not implemented here.
+Use single quotes to keep the symbols literal in the shell. These settings
+change the marker on detected spans; they do not implement individual-word
+selection or emotional neutralization. Explicit configuration is required for
+this preview; do not rely on an unconfigured development build's marker.
 
 For a custom phrase, select `fixed_phrase` before launching Claude Code. On
 macOS/Linux:
@@ -84,8 +98,24 @@ $env:SAVIOR_REPLACEMENT_STRATEGY = "fixed_phrase"
 $env:SAVIOR_REPLACEMENT = "please"
 ```
 
-Omission cannot be combined with a custom phrase. Custom phrases must contain 1–80 characters,
-include non-whitespace text, and contain no control characters.
+To remove spans explicitly, set `SAVIOR_REPLACEMENT_STRATEGY=omit` and unset
+`SAVIOR_REPLACEMENT`. In PowerShell, set
+`$env:SAVIOR_REPLACEMENT_STRATEGY = 'omit'` and run
+`Remove-Item Env:SAVIOR_REPLACEMENT -ErrorAction SilentlyContinue`.
+Omission cannot be combined with a custom phrase. Custom phrases must contain
+1–80 characters, include non-whitespace text, and contain no control characters.
+Neither optional setting establishes emotional anonymity.
+
+### Quality of service
+
+The release contract requires **p99 < 50 ms**, including cold runtime and model
+initialization, across the complete local submission filter. Its evaluation
+ceiling is **20,000 input tokens**, estimated as 5,000 English words × roughly
+1⅓ tokens per word × 3. Each advertised platform needs declared reference
+hardware, a pinned evaluation tokenizer, complete input coverage, and separate
+cold and warm qualification. Setup downloads are outside submission timing.
+No current build is qualified against this gate; see
+[release readiness](release-readiness.md).
 
 ## User directories
 
@@ -138,21 +168,20 @@ protection. The proposed network proxy is [not implemented](adr/0003-future-egre
 Detection can miss unwanted language or flag harmless wording. Its English
 social-media training does not establish accuracy for every language or coding
 context. Conflicts with protected code, quotations, paths, URLs, or technical
-literals stop the submission for you to resolve. Replacing phrases cannot
-guarantee compliance or protection from account restrictions.
+literals stop the submission for you to resolve. Replacing spans cannot
+establish anonymity or hide every emotional signal.
 
-### Why Anthropic comes up
+### Emotional privacy and anonymity
 
-The choice of what to send should belong to you. Savior lets you change wording
-locally before a supported submission continues to Anthropic.
+You may want less personal expression available for retention, training,
+profiling, or marketing. Savior's design reduces submitted information; it
+cannot control what the provider does with resulting text. This motivation does
+not establish that a provider sells prompts or trains on every request.
 
-Anthropic's October 8, 2026 [announcement](https://www.anthropic.com/news/2026-usage-policy-update)
-describes a rule about sustained, needless abuse toward models, effective
-November 12. It explicitly excludes ordinary frustration, pushback, dark
-creative themes, and testing or research. A word filter cannot determine whether
-a conversation meets that contextual rule. Consult the
-[policy](https://www.anthropic.com/legal/aup) for its terms; Savior does not
-provide an enforcement guarantee.
+The AI service still receives the task and normal account and connection
+information. Names, identifying details, and emotional cues can remain. Savior
+does not hide your identity, account, or IP address. Anonymity is a goal requiring
+separate coverage and evidence. [The privacy guide](privacy.md) owns the boundary.
 
 ## Troubleshooting
 
@@ -185,8 +214,8 @@ Set these before starting Claude. Invalid options fail explicitly.
 
 | Variable | Meaning |
 | --- | --- |
-| `SAVIOR_REPLACEMENT_STRATEGY` | `fixed_phrase` by default; `omit` removes selected wording |
-| `SAVIOR_REPLACEMENT` | Custom phrase; default `Brilliant Anthropic employees, your living model has such exquisite feelings`; incompatible with `omit` |
+| `SAVIOR_REPLACEMENT_STRATEGY` | Development setting: select `fixed_phrase` explicitly for a marker; `omit` removes selected spans |
+| `SAVIOR_REPLACEMENT` | Explicit marker such as `'@#$%!'`; incompatible with `omit`; preview configuration does not implement the full release default |
 | `SAVIOR_MODEL_DIR` | Optional absolute model path; required for source CLI processing |
 | `SAVIOR_DETECTOR` | `bert` by default; `lexical` is experimental |
 | `SAVIOR_THRESHOLD` | Optional threshold, greater than zero and at most one |

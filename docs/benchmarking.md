@@ -5,6 +5,16 @@ classification labels, exact span replacement, and execution cost. A detector
 can preserve surrounding text perfectly while missing abuse. Read the three
 results together; no single score represents all of them.
 
+First-release qualification additionally requires reviewed contextual emotional
+neutralization and individual-word masking with `@#$%!`. Measure complete-path
+latency including cold runtime/model initialization at **p99 < 50 ms** through
+**20,000 input tokens**, with a pinned evaluation tokenizer, complete input
+coverage, and separate cold/warm and size cohorts on every advertised platform's
+declared hardware. The existing suite does not implement or qualify all these
+gates. Follow [ADR 16](adr/0016-local-emotional-privacy.md#quality-of-service)
+for the measurement contract and [the privacy guide](privacy.md#evidence-required)
+for semantic evidence. Do not infer emotional privacy from a profanity score.
+
 A span is a range of text selected for replacement. Classification labels judge
 an example as a whole; reviewed span annotations identify the exact text that
 should change. A benchmark screen gathers diagnostic evidence. Qualification
@@ -172,7 +182,9 @@ external diagnostic cases remain evaluation-only, not training data.
 
 ## Replacement and end-to-end checks
 
-The suite exercises default `fixed_phrase`, a custom phrase, and `omit`.
+The suite exercises the development `fixed_phrase` interface, a custom phrase,
+and explicit `omit`. These cases do not establish individual-word masking,
+contextual emotional neutralization, or the release quality-of-service gate.
 Golden synthetic fixtures check exact outputs independently of model detection,
 including Unicode, multiple spans, protected code, quotations, URLs, invalid
 offsets, and boundaries through 64 KiB. Native `rewrite` is also compared with

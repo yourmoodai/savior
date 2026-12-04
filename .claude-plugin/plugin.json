@@ -2,7 +2,7 @@
   "name": "savior",
   "displayName": "Savior",
   "version": "0.1.0-dev.1",
-  "description": "A local Claude Code mod that keeps a provider's tone policy out of your private draft.",
+  "description": "A local emotional-privacy tool in development for Claude Code prompts.",
   "author": {
     "name": "Adam Williams",
     "url": "https://github.com/yourmoodai"

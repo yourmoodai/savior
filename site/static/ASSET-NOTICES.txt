@@ -9,4 +9,5 @@ identity. GitHub's marks are not covered by Savior's AGPL license.
 
 social-preview.png
 Original Savior typographic artwork using the site's headline and palette.
+Editable source: docs/assets/social-preview.svg.
 Contains no third-party brand artwork.
