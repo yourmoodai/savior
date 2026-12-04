@@ -12,28 +12,48 @@ qualification. Development settings below do not establish that contract.
 
 ## Installation
 
-**No release is published yet.** Follow the
-[source setup](../CONTRIBUTING.md#development) to try the current build.
-Use one Savior instance per session.
+**Savior is in development.** To use it today, follow the
+[source setup](../CONTRIBUTING.md#development). The walkthrough below describes
+the planned production channels. Public plugin and wizard downloads are pending.
 
-### Future mod installation
+### Start in Claude Code
 
-Claude packages mods as plugins, so the installation commands use `plugin`.
+1. Once the stable marketplace release is available, add its feed and install
+   the plugin in the Claude profile you normally use.
 
-The commands below are for a future published release and are not currently
-usable. The intended platforms are Apple silicon Macs and Intel/AMD 64-bit
-Windows or Linux computers with Claude Code installed.
+   ```sh
+   claude plugin marketplace add https://raw.githubusercontent.com/yourmoodai/savior/marketplace/marketplace.json
+   claude plugin install savior@yourmood.ai
+   ```
 
-```sh
-claude plugin marketplace add https://raw.githubusercontent.com/yourmoodai/savior/marketplace/marketplace.json
-claude plugin install savior@yourmood.ai
-```
+2. Open `/savior`. First activation sets up ordinary per-user files, downloads
+   the matching runtime and model, verifies the signed inventory, and checks
+   readiness. When the local filter is ready, you can use it in the prompt box.
+   If setup fails, reopen `/savior` to retry.
+3. Choose whether to add the standalone monitor and proxy. You can skip this
+   step and keep using the plugin. When a compatible native installer is
+   available, choosing it opens the same installation wizard described below.
+   You can also download it later.
 
-For that release path, first activation downloads the matching runtime and model
-(about 431 MB). The plugin verifies a signed manifest and artifact hashes before
-running downloaded code; its bundled Node runtime avoids a separate developer
-toolchain. Open `/savior`, wait for readiness, and retry setup there if it fails.
-Maintainer procedures are in [release preparation](releases.md).
+### Install the standalone software
+
+1. When your platform is supported, choose the installer for your OS and
+   architecture from the versioned [GitHub Releases](https://github.com/yourmoodai/savior/releases)
+   page. You can start here independently of Claude Code.
+2. On macOS, open the signed and notarized `.pkg`, opening its `.dmg` first
+   if it ships in a disk image. On Windows, run the signed installer `.exe`.
+3. Use the wizard to install the monitor and proxy. If you choose native
+   routing, review the platform's approval prompt. Until the OS grants approval,
+   the wizard must show that routing is inactive. Full-text history is a
+   separate choice and starts off.
+4. Open the monitor to check which components are active. If you use the
+   plugin too, `/savior` reports its prompt-box readiness independently.
+
+The Apple silicon routing prototype and explicit proxy are available for
+development. Windows native routing and a Linux standalone installer still
+need implementation. [Current network support](network.md#implementation-status)
+and the [release design](adr/0018-separate-installation-channels.md) describe
+the platform boundaries.
 
 ## Everyday use
 
@@ -43,10 +63,9 @@ and preserves everything outside them. Selection in this build does not
 establish individual profane-word boundaries or contextual emotional privacy.
 Slash commands and submissions originating outside the prompt box bypass this
 integration.
-The current terminal qualification uses Claude Code 2.1.322. That client restores
-a refused draft; Savior leaves the prompt box under the host's control. Review
-the draft before retrying, especially after updating Claude.
-The current adapter refuses supported submissions on other client versions.
+Claude Code owns the prompt box and restores a refused draft on supported
+clients. Review the draft before retrying. Savior checks the installed client
+against its adapter catalog and refuses submissions on an unrecognized version.
 From a source checkout, `npm run check:claude` reports the matching adapter without
 installing anything. See the [adapter contract](adr/0001-local-span-replacement.md#client-api-compatibility)
 for compatibility qualification and its limits.

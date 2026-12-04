@@ -12,6 +12,8 @@ marketplace entry ← approved promotion ← public-download checks
 ```
 
 This guide is for maintainers. Users should start with [installation](usage.md#installation).
+It describes the current plugin pipeline. [ADR 18](adr/0018-separate-installation-channels.md)
+records the planned standalone channel and its shared core prerequisite.
 The first-release product gates are individual-word cartoon masking, contextual
 emotional neutralization, and cold-inclusive p99 < 50 ms through 20,000 input
 tokens on every advertised platform's declared reference hardware.

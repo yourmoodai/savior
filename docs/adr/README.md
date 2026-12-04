@@ -31,6 +31,7 @@ its remote model calls do not authorize remote prompt processing.
 | [15. Moodring pilot](0015-distribute-the-moodring-pilot.md) | Deferred | Pilot distribution, installed native rehearsal, and independent tester evidence. |
 | [16. Emotional privacy](0016-local-emotional-privacy.md) | Accepted release contract; implementation and qualification required | Individual-word masking, contextual neutralization, and cold-inclusive p99 < 50 ms through 20,000 input tokens. |
 | [17. PR authorization](0017-authorize-costly-pr-validation.md) | Accepted for implementation; activation gated | Conditional human approval, required bot assessment, and trusted readiness. |
+| [18. Installation channels](0018-separate-installation-channels.md) | Accepted for release design | Shared prompt-core prerequisite, Claude plugin setup, and standalone installer handoff. |
 
 Numbers are stable identifiers; gaps are not permission to renumber records.
 Unmerged proposals do not change accepted boundaries or establish activation.
