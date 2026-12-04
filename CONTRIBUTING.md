@@ -36,10 +36,21 @@ without a response, one follow-up on the issue or PR is welcome.
 
 ## Design constraints
 
+Savior's product goal is emotional privacy. The first-release contract requires
+individual profane-word masking with `@#$%!`, contextual neutralization of
+nonessential emotional commentary, and preservation of facts, urgency, criticism,
+instructions, and task-relevant emotion. Ambiguous edits refuse. See
+[the privacy guide](docs/privacy.md) for examples and claim boundaries.
+
 Keep detection and replacement in Rust, preserve unmatched text, and stop a
 submission on processing failure. Inference stays offline; installed releases
 may download verified artifacts on first activation. Never log original prompts.
-Full-text retention requires ADR 4's separate consent.
+Full-text retention requires ADR 4's separate consent. The complete local filter
+must qualify at p99 < 50 ms including cold runtime/model initialization through
+20,000 input tokens on each advertised platform's declared hardware. Pin the
+evaluation tokenizer and process the full input. See
+[ADR 16](docs/adr/0016-local-emotional-privacy.md) for measurement requirements;
+the existing build does not establish that gate.
 
 Keep replacement correctness, reference-label agreement, and model agreement
 distinct. Report policy evaluations as **measured policy alignment**. Missing

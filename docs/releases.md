@@ -12,6 +12,11 @@ marketplace entry ← approved promotion ← public-download checks
 ```
 
 This guide is for maintainers. Users should start with [installation](usage.md#installation).
+The first-release product gates are individual-word cartoon masking, contextual
+emotional neutralization, and cold-inclusive p99 < 50 ms through 20,000 input
+tokens on every advertised platform's declared reference hardware.
+[ADR 16](adr/0016-local-emotional-privacy.md) owns that contract. Existing
+span-replacement harnesses and signed archives do not establish those gates.
 [ADR 2](adr/0002-release-and-quality-evidence.md) defines integrity and evidence
 requirements; [ADR 5](adr/0005-sign-binaries-before-release.md) defines platform
 signing and promotion. Production enrollment and credentialed native acceptance

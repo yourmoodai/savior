@@ -1,4 +1,4 @@
-# 1. User-controlled prompt boundary
+# 1. Local privacy boundary for prompt submissions
 
 Date: 2026-10-12
 
@@ -10,9 +10,10 @@ record's blanket persistence prohibition, permitting consented local inspection.
 [ADR 2](0002-release-and-quality-evidence.md) owns release evidence;
 [ADR 3](0003-future-egress-enforcement.md) owns the network gateway boundary.
 
-[ADR 16](0016-prefer-omission-within-submission-deadline.md) owns the omission
-default and explicit custom phrases, and proposes local-model rewriting and a
-submission deadline. This record does not establish their qualification.
+[ADR 16](0016-local-emotional-privacy.md) owns individual-word masking,
+contextual emotional neutralization, and the cold-inclusive p99 < 50 ms
+release gate through a 20,000-token evaluation ceiling. This record does not
+establish their implementation or qualification.
 
 ## Context
 
@@ -32,10 +33,13 @@ flowchart LR
     core -->|processing refused| refusal
 ```
 
-The diagram follows one supported submission through a loaded adapter. Refusal
-does not forward text; draft recovery remains the host's responsibility. Other
-host traffic and unsubmitted drafts outside Savior's process are not covered.
-This boundary gives Savior no control over provider policy.
+The diagram follows a supported submission through a loaded adapter. A refusal
+stops delivery. The host owns draft recovery and can send other traffic.
+
+Users need control over emotional disclosure at submission. Edits must
+preserve task facts, urgency, criticism, and requested emotional content.
+Savior cannot establish anonymity or control unsubmitted drafts outside its
+process, host telemetry, or provider policy.
 
 ## Decision
 

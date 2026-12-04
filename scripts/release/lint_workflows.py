@@ -45,7 +45,9 @@ def main():
             target.write_text(re.sub(r'^(?: {4})?cache-mode: (?:read|none|write|write-only)[ \t]*$',
                                      '', workflow.read_text(), flags=re.MULTILINE))
             inputs.append(str(target))
-        subprocess.run([str(binary), *inputs], cwd=ROOT, check=True)
+        # The policy check above validates queue mode and cancellation together.
+        queue_diagnostic = r'^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+        subprocess.run([str(binary), '-ignore', queue_diagnostic, *inputs], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

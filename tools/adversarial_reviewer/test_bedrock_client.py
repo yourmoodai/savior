@@ -90,12 +90,14 @@ class BedrockClientTests(unittest.TestCase):
             run.assert_not_called()
 
     def test_timeout_retains_full_context_reservation(self):
-        from budget import Ledger, cost, RESERVED_INPUT_TOKENS
+        from budget import Ledger
+        from model_catalog import cost, selected
         with patch('bedrock_client.subprocess.run', side_effect=subprocess.TimeoutExpired('aws', 1)):
             with self.assertRaises(client.BedrockError):
                 client.complete([{'role':'user','content':'diff'}], time.monotonic()+10)
         summary = Ledger(os.environ['REVIEW_BUDGET_LEDGER']).summary()
-        self.assertEqual(summary['committed_usd'], cost(RESERVED_INPUT_TOKENS,1024)/1e9)
+        model = selected()
+        self.assertEqual(summary['committed_usd'], cost(model,model['context_tokens'],1024)/1e9)
 
     def test_only_explicit_truncation_gets_one_larger_retry(self):
         def envelope(stop):

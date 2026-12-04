@@ -218,7 +218,7 @@ class Graph:
         self.require_sites = {}
         self.namespace_aliases = {}
         self.namespace_uses = {}
-        self.migration = (native_loader.qualified_migration(native_loader.describe_migration(sources))
+        self.migration = (native_loader.describe_migration(sources)
                           if all(isinstance(s, GitSnapshot) for s in sources.values()) else None)
 
     def module(self, side, path):

@@ -20,12 +20,12 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Savior. Depersonalize the prompt. Keep the point. Local phrase replacement for Claude Code. Unreleased.">
+  <meta property="og:image:alt" content="Savior. Keep your mood to yourself. Local emotional privacy for AI prompts. In development.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ meta_title }}">
   <meta name="twitter:description" content="{{ meta_description }}">
   <meta name="twitter:image" content="{{ get_url(path='social-preview.png') }}">
-  <meta name="twitter:image:alt" content="Savior. Depersonalize the prompt. Keep the point. Local phrase replacement for Claude Code. Unreleased.">
+  <meta name="twitter:image:alt" content="Savior. Keep your mood to yourself. Local emotional privacy for AI prompts. In development.">
   {% endblock metadata %}
   <link rel="icon" href="{{ get_url(path='savior.svg') | replace(from=config.base_url, to='') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ get_url(path='style.css') | replace(from=config.base_url, to='') }}">
@@ -38,6 +38,6 @@
     <a class="source-link" href="{{ config.extra.source_url }}"><img src="{{ get_url(path='github-invertocat.svg') | replace(from=config.base_url, to='') }}" width="32" height="32" alt="">Source on GitHub ↗</a>
   </header>
   <main id="main">{% block content %}{% endblock content %}</main>
-  <footer><a class="wordmark" href="/">savior.</a><p>Depersonalize the prompt. Keep the point.</p><a href="{{ config.extra.source_url }}/blob/main/LICENSE">AGPL-3.0-or-later ↗</a></footer>
+  <footer><a class="wordmark" href="/">savior.</a><p>Keep your mood to yourself.</p><a href="{{ config.extra.source_url }}/blob/main/LICENSE">AGPL-3.0-or-later ↗</a></footer>
 </body>
 </html>

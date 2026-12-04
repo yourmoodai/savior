@@ -74,14 +74,17 @@ async function execute({github,context,core,phase,binding,results}) {
       assert_approval(reviews,target,local_marker);
     }
     if (phase==='finish') {
+      if (!local && results?.review?.result==='success' && results.review.outputs?.awaiting_local_review==='true' &&
+          ['admission','commits'].every(k=>results[k]?.result==='success') &&
+          ['verify','qualification','site'].every(k=>results[k]?.result==='skipped')) {
+        assert_target((await github.rest.pulls.get(args)).data,target);
+        await status('pending','awaiting local review before starting validation');
+        return;
+      }
       if (!results || results.review?.result !== (local ? 'skipped' : 'success') || !['admission','commits','verify','qualification'].every(k=>results[k]?.result==='success') ||
           results.site?.result !== (results.admission.outputs.site_required==='true' ? 'success' : 'skipped'))
         throw Error('review or downstream validation failed');
       assert_target((await github.rest.pulls.get(args)).data,target);
-      if (!local && results.review.outputs?.awaiting_local_review === 'true') {
-        await status('pending','checks passed; awaiting a complete bot assessment');
-        return;
-      }
       await approval();
       await status('success','approved revision passed all applicable validation');
       return;
@@ -92,7 +95,8 @@ async function execute({github,context,core,phase,binding,results}) {
     assert_target((await github.rest.pulls.get(args)).data,target);
     const files=await github.paginate(github.rest.pulls.listFiles,{...args,per_page:100});
     const site_path=p=>p.startsWith('site/') || /^package.*\.json$/.test(p) ||
-      ['scripts/site.py','scripts/test-site.mjs','docs/assets/savior.svg','docs/assets/social-preview.png','.github/workflows/site.yml'].includes(p);
+      ['scripts/site.py','scripts/test-site.mjs','docs/assets/savior.svg','docs/assets/social-preview.png',
+       '.github/workflows/site.yml','.github/actions/ensure-apt-sources/action.yml'].includes(p);
     core.setOutput('site_required',String(files.length>=3000 || files.some(f=>site_path(f.filename) || (f.previous_filename && site_path(f.previous_filename)))));
     assert_target((await github.rest.pulls.get(args)).data,target);
     core.setOutput('test_sha',merge.sha);

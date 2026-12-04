@@ -17,6 +17,15 @@ REVIEW_TESTS = {'tests/local-review.spec.mjs', 'tests/review-approval.spec.mjs',
                 'tests/review-author-gate.spec.mjs', 'tests/review-pilot.spec.mjs',
                 'tests/review-status.spec.mjs'}
 DOC_FILES = {'README.md', 'CONTRIBUTING.md', 'SECURITY.md', '.github/pull_request_template.md'}
+BUILD_ACTION = '.github/actions/release-build/action.yml'
+BUILD_WORKFLOWS = {'.github/workflows/' + name + '.yml' for name in
+                   ('native-stage', 'release', 'qualification', 'prepare-release', 'development-release')}
+CI_FILES = {'.github/dependabot.yml', '.github/CODEOWNERS', 'AGENTS.md',
+            '.github/actions/ensure-apt-sources/action.yml', 'scripts/release/ci_impact.py',
+            'scripts/release/test_ci_impact.py', 'scripts/release/workflow-policy.cjs',
+            'scripts/release/lint_workflows.py',
+            *('tests/' + name + '.spec.mjs' for name in ('pr-validation', 'pr-controller', 'authorize-validation',
+                                                         'workflow-policy', 'ci-cancellation', 'dependabot-merge'))}
 
 
 def change_scope(paths):
@@ -28,6 +37,41 @@ def change_scope(paths):
     if paths and all(path.startswith(REVIEW_DIRS) or path in REVIEW_TESTS for path in paths):
         return 'reviewer-only'
     return 'full'
+
+
+def browser_setup_change(base, head):
+    """Compare the native recipe with only the optional Playwright runner setup removed."""
+    runner = b"    - if: inputs.runner_label == 'ubuntu-24.04'\n"
+    setup = runner + b'      uses: ./.github/actions/ensure-apt-sources\n'
+    browser = runner + b'      run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium\n'
+    try:
+        parent = subprocess.check_output(['git', 'merge-base', base, head], text=True).strip()
+        recipes = []
+        for revision in (parent, head):
+            entry = subprocess.check_output(['git', 'ls-tree', revision, '--', BUILD_ACTION]).split()
+            if entry[:2] != [b'100644', b'blob']:
+                return False
+            text = subprocess.check_output(['git', 'cat-file', 'blob', entry[2]])
+            if text.count(browser) != 1:
+                return False
+            recipes.append(text.replace(setup + browser, browser, 1))
+        return recipes[0] == recipes[1]
+    except (OSError, subprocess.CalledProcessError):
+        return False
+
+
+def pr_scope(paths, base, head):
+    scope = change_scope(paths)
+    if not paths or scope != 'full':
+        return scope
+    for path in paths:
+        if (change_scope([path]) != 'full' or path in CI_FILES or path.startswith(('tools/ci/', '.vscode/'))
+                or (path.startswith('.github/workflows/') and path not in BUILD_WORKFLOWS)):
+            continue
+        if path == BUILD_ACTION and browser_setup_change(base, head):
+            continue
+        return 'full'
+    return 'build-neutral'
 
 
 def changed_paths(base, head, event):
@@ -100,7 +144,10 @@ def main():
             raise ValueError('unknown ci gate')
         return
     paths = build_paths()
-    scope = change_scope(paths)
+    if os.environ.get('VALIDATION_TEST') or os.environ['GITHUB_EVENT_NAME'] in ('pull_request', 'pull_request_target'):
+        scope = pr_scope(paths, os.environ.get('BASE_SHA', ''), os.environ.get('HEAD_SHA', ''))
+    else:
+        scope = change_scope(paths)
     with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
         output.write(f'native_required={str(scope == "full").lower()}\n')
     message = 'Full native qualification required.' if scope == 'full' else f'Native qualification skipped for a {scope} change.'

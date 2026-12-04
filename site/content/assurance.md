@@ -1,12 +1,33 @@
 +++
 title = "The interception boundary"
-description = "What Savior tests in Claude Code: local phrase replacement, blocked failures, bypasses, and privacy limits. Understand the evidence before trying the unreleased mod."
+description = "What Savior tests in Claude Code: emotional-privacy requirements, current span replacement, blocked failures, latency gates, and anonymity limits."
 template = "page.html"
 +++
-Savior replaces detected offensive phrases locally before supported Claude Code
-prompt-box submissions continue. If replacement fails, it stops that submission.
-Text outside the detected phrases stays as written. Detection can miss wording
-or select text you wanted to keep; it does not remove identifying information.
+Savior's purpose is emotional privacy. Its first-release contract masks each
+detected profane word with `@#$%!` and neutralizes nonessential emotional
+commentary while preserving facts, instructions, urgency, criticism, and emotion
+needed by the task. Unsafe or ambiguous edits must refuse.
+
+The source build currently replaces detected spans locally before supported
+Claude Code prompt-box submissions continue. If replacement fails, it stops
+that submission. Text outside validated spans stays as written. This does not
+establish individual-word selection or contextual emotional neutralization.
+
+## First-release gates
+
+The complete local submission filter must achieve **p99 &lt; 50 ms**, including
+cold runtime and model initialization, through **20,000 input tokens**. That
+ceiling estimates a 5,000-word English essay × roughly 1⅓ tokens per word × 3;
+qualification must pin the evaluation tokenizer. Each advertised platform needs
+declared reference hardware and separate cold/warm and input-size results,
+including full-size prompts without truncation or bypass. Initial installation
+downloads are outside submission timing. Fast refusal cannot qualify valid input.
+No current measurement qualifies this gate.
+
+Anonymity is a broader goal. Savior does not hide your account, IP address,
+identity, or all emotional signals. Symbols can reveal that a word was masked;
+remaining context can still express frustration. Tests of exact edits do not
+prove resistance to profiling, mood inference, or re-identification.
 
 **Savior is unreleased.** Controlled tests cover the supported submission path.
 They do not establish that every route through Claude Code keeps original text
@@ -77,7 +98,9 @@ complete protection.
 
 Savior’s inference works offline after setup. The hosting provider still handles
 requests for this website, and your chosen AI service receives submitted text.
-Phrase replacement does not guarantee compliance or prevent account restrictions.
+The resulting text remains available to the AI service; local editing cannot
+control its downstream use. Desire to limit training, profiling, or marketing
+exposure is a design motivation, not evidence about a provider's practices.
 
 [Inspect the handler](https://github.com/yourmoodai/savior/blob/main/hooks/register.tsx),
 [read the host test](https://github.com/yourmoodai/savior/blob/main/scripts/test-installed-mod.py),

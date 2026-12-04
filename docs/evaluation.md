@@ -1,9 +1,27 @@
 # Evidence and limitations
 
-Savior first detects phrases, then replaces them while preserving surrounding
-text. Testing the replacement checks whether the edit is exact. Evaluating the
-detector checks which phrases it selects. A correct edit can still miss language
-the user wanted removed.
+Savior's first-release goal is emotional privacy through individual-word masking
+and contextual neutralization of nonessential emotional commentary. Testing
+replacement checks whether an edit is exact. Evaluating detection checks what
+text it selects. Semantic review checks whether facts, instructions, urgency,
+criticism, and task-relevant emotion survive. A correct span edit alone cannot
+establish the combined contract or prevent emotional inference.
+
+## First-release qualification
+
+[ADR 16](adr/0016-local-emotional-privacy.md) requires a consistent `@#$%!`
+mask for each detected profane word, contextual emotional neutralization, and
+**p99 < 50 ms** across the complete local filter including cold initialization.
+Its ceiling is **20,000 input tokens**, estimated from 5,000 English words ×
+roughly 1⅓ tokens per word × 3 and fixed by a pinned evaluation tokenizer.
+Every advertised platform needs separate cold/warm and input-size cohorts on
+declared hardware, with full coverage and no truncation or bypass. Fast refusal
+cannot qualify valid supported input. No results below qualify this contract.
+
+Emotional-disclosure reduction and preservation require separate reviewed labels.
+Anonymity, re-identification resistance, and resistance to mood inference remain
+unmeasured. Do not infer them from profanity removal, detector scores, or model
+agreement. [The privacy guide](privacy.md) defines these claim boundaries.
 
 Reference labels are the expected judgments attached to evaluation examples;
 their review status matters. A judge is a separate model used to assess an

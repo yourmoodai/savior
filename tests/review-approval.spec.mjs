@@ -138,9 +138,22 @@ test('cost status is compact, notifies applicable owners once per revision and n
   assert.match(f.comments[0].body,/Whole-plan worst-case projection \(informational\): \$134.00/);
   assert.match(f.comments[0].body,/of \$2.00/);assert.match(f.comments[0].body,/of \$5.00/);
   assert.doesNotMatch(f.comments[0].body,/new spend|max-usd|pilot|Verdict/);
-  assert.match(f.comments[1].body,/@owner: automated review is blocked/);
+  assert.match(f.comments[1].body,/@owner: hosted review paused/);
   assert.deepEqual(f.refs,['base']);assert.equal(f.created.length,0);
   assert.ok(f.comments[0].body.length<1500);
+});
+
+test('a shared pilot shortfall is explained on both comments for an otherwise affordable call',async()=>{
+  const f=fixture();
+  f.quote.next_call_reserved_nanodollars=106014720;
+  f.quote.policy.pilot_remaining_nanodollars=104410945;
+  const report={commit_id:head,blocked_reason:'cost_limit',quote:f.quote};
+  await publish({...f,head,pr:5,phase:'complete',report,quote_artifact:f.artifact.name});
+  for(const {body} of f.comments) {
+    assert.match(body,/Shared pilot allowance has \$0.104410945 left/);
+    assert.match(body,/requires \$0.10601472 \(short by \$0.001603775\)/);
+  }
+  assert.equal(f.comments.length,2);
 });
 
 test('a budget handoff requires the published quote for this revision',async()=>{
@@ -223,8 +236,8 @@ test('failed workflows preserve the reason and never publish an approval',async(
 test('workflow serializes waivers and spending, keeps trusted checkouts, and gates AWS after offline projection',()=>{
   const workflow=yaml.load(fs.readFileSync(new URL('../.github/workflows/adversarial-review.yml',import.meta.url),'utf8'));
   assert.equal(workflow.on.issue_comment,undefined);
-  assert.equal(workflow.concurrency.group,'bedrock-review-spending');
-  assert.equal(workflow.concurrency['cancel-in-progress'],false);
+  assert.equal(workflow.concurrency,undefined);
+  assert.deepEqual(workflow.jobs.review.concurrency,{group:'bedrock-review-spending',queue:'max'});
   assert.equal(workflow.jobs.review.env.REVIEW_COST_POLICY,'true');
   const steps=workflow.jobs.review.steps,index=name=>steps.findIndex(s=>s.name===name);
   assert.ok(index('estimate and authorize spending without inference')<index('revalidate before inference'));

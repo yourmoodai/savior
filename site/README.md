@@ -1,5 +1,9 @@
 # Homepage
 
+The public site presents Savior's emotional-privacy purpose, individual-word
+cartoon masking, contextual neutralization, and current implementation limits.
+It states anonymity as a goal with explicit coverage, and the cold-inclusive
+p99 < 50 ms / 20,000-token requirement as an unqualified release gate.
 The public site is a Zola build of Markdown, HTML templates, and CSS. Python 3.11+
 is the only prerequisite for the launcher. It downloads Zola 0.23.6 during first
 setup, verifies the pinned archive checksum, and reuses the cache thereafter.

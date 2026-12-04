@@ -44,13 +44,19 @@ Before inference, the workflow projects the remaining cost using configured
 prices, full model context bounds, output limits, and all planned retries.
 Reusable results reduce the remaining work. This whole-plan worst-case projection
 is informational, not expected or actual spend. The next call's reservation must
-fit both remaining allowances; equality is allowed. Prices older than 90 days, missing
+fit the remaining PR, daily, and shared pilot allowances. Equality is allowed. Prices older than 90 days, missing
 prices, and unresolved spending evidence block paid calls. Each invocation
 atomically reserves its own maximum and settles actual usage. Extra subdivision
 must still fit the same caps. Taxes and unrelated AWS charges are excluded.
 
+Follow up on tighter cost ranges by measuring qualification fixture sizes and
+comparing reservations with billed usage. Evaluate per-request token bounds
+and smaller operator-selected qualification caps that stop before the next
+call exceeds the balance. For Ergo, report US cross-region prices and distinguish
+an estimated run cost from the maximum reservation across all bounded retries.
+
 A cost block shows the next-call reservation, the informational whole-plan
-projection, and the two remaining balances. Usage-priced cost and outstanding
+projection, and every allowance that blocks the next call, with its exact shortfall. Usage-priced cost and outstanding
 reservations are reported separately; pricing usage does not reconcile an invoice.
 It notifies matching owners from the trusted base's `CODEOWNERS` once per blocked
 revision. An allowance stop never substitutes for assessment. A maintainer can
@@ -69,7 +75,7 @@ GitHub Actions assumes `arn:aws:iam::463509296941:role/savior-bedrock-review`
 through OIDC. The `bedrock-review` GitHub environment admits only the `main` and
 `develop` branches. The role trusts only this repository/environment and the
 `sts.amazonaws.com` audience. Its inline policy permits only `bedrock:InvokeModel`
-for DeepSeek V3.2 in `us-east-1`. The exact policies are in
+for the US Ergo inference profile and its four destination model ARNs. The exact policies are in
 [`iam/trust.json`](iam/trust.json) and [`iam/invoke.json`](iam/invoke.json).
 No AWS access keys or SSO credentials are stored in GitHub.
 
@@ -84,12 +90,11 @@ remain charged until settlement. The flag does not cancel an in-flight invocatio
 
 Every enabled run requires passing qualification for the exact routing and
 reviewer configuration; successful qualification is reusable for 24 hours. Every
-paid call, including qualification, must fit both policy limits. The ledger reserves each
+paid call, including qualification, must fit the PR, daily and shared pilot balances. The ledger reserves each
 selected model's full context and maximum output at its catalog prices before
 invocation. Actual usage releases unused reservations; missing usage and
 interrupted calls retain the maximum. Prices cover modeled inference only, not
-taxes or unrelated AWS charges. The historical pilot balance remains evidence,
-not an additional allowance.
+taxes or unrelated AWS charges. The shared pilot balance includes historical spend across PRs.
 
 CI serializes model-review spending across PRs. The original `haiku45-pilot-20261015`
 artifact namespace is retained so changing models cannot reset spending history.
@@ -301,7 +306,7 @@ cache size is sampled before the current job saves its cache.
 
 ### Provider references
 
-Model limits and API support are documented in the [AWS DeepSeek V3.2 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-deepseek-deepseek-v3-2.html).
+The default route uses the US cross-region Ergo profile. [Amazon Ergo model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html) · [US inference prices](https://aws.amazon.com/products/ergo/pricing/)
 Usage and stop reasons come from [Converse](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html).
 Pilot rates use [Bedrock standard pricing](https://aws.amazon.com/bedrock/pricing/);
 recheck catalog rates before approving model onboarding or paid qualification.
@@ -310,8 +315,8 @@ recheck catalog rates before approving model onboarding or paid qualification.
 
 `models.json` records reviewed capabilities and pricing. `routing.json` selects
 models for correctness, security, compatibility, Elephant synthesis, and fresh
-verification. The shipped routing retains DeepSeek as a candidate for all roles;
-it does not claim new qualification or enable any provider. Anthropic, OpenAI,
+verification. All five roles select Amazon Ergo 1.0 and require successful
+qualification under the existing spending limits. Anthropic, OpenAI,
 Qwen, DeepSeek, Amazon Nova, and other fast candidates can be selected after their
 account availability, API support, prices, and role quality are checked.
 

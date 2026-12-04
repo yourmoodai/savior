@@ -4,7 +4,13 @@
     {
       "Effect": "Allow",
       "Action": "bedrock:InvokeModel",
-      "Resource": "arn:aws:bedrock:us-east-1::foundation-model/deepseek.v3.2"
+      "Resource": [
+        "arn:aws:bedrock:us-east-1:463509296941:inference-profile/us.amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-2::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-west-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-west-2::foundation-model/amazon.ergo-1.0"
+      ]
     }
   ]
 }
