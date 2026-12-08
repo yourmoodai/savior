@@ -5,10 +5,14 @@ implementers must preserve. A proposed record is a review artifact. Merging its
 document or implementation does not by itself prove acceptance, qualification,
 release, or activation.
 
-Start with ADR 1 for the prompt boundary, ADR 2 for evidence, and ADR 4 for
-inspection and consent. ADR 16 owns emotional privacy and quality of service. The
-development reviewer is a separate system governed by ADR 6 and its follow-ups;
-its remote model calls do not authorize remote prompt processing.
+Follow a prompt through three decisions:
+
+1. [Submission](0001-local-span-replacement.md) identifies the draft the host can intercept and who restores it on refusal.
+2. [Edit authority](0016-local-emotional-privacy.md) defines which words may change, which bytes must survive, and when the local filter must finish.
+3. [Qualification](0002-release-and-quality-evidence.md) defines the evidence required to ship that behavior in an identified client and artifact.
+
+[ADR 4](0004-consented-local-traces.md) governs local inspection and consent.
+The development reviewer has separate model and network permissions under ADR 6.
 
 ## Record ownership
 
