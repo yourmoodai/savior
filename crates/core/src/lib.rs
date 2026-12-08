@@ -3,6 +3,7 @@ mod artifact;
 mod bert;
 mod coreml;
 pub mod decision;
+pub mod editing;
 mod model;
 pub mod model_catalog;
 mod runtime;
