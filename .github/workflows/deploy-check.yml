@@ -18,6 +18,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted-deploy
+          sparse-checkout: deploy
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
+        with:
+          tofu_wrapper: false
+      - name: install tflint plugins declared on main
+        working-directory: trusted-deploy
+        shell: bash
+        env:
+          GITHUB_TOKEN_github_com: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
+        run: |
+          git ls-files -z -- ':(glob)deploy/**/.tflint.hcl' |
+            while IFS= read -r -d '' config; do
+              tflint --chdir="${config%/*}" --init
+            done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
           ref: ${{ inputs.revision || github.sha }}
       - name: check committed deployment files
         run: |
@@ -25,10 +45,6 @@ jobs:
           node scripts/ci/check-deploy-boundary.mjs --list-modules > "$RUNNER_TEMP/deploy-modules"
           node scripts/ci/check-deploy-boundary.mjs --list-children > "$RUNNER_TEMP/deploy-children"
           node scripts/ci/check-deploy-boundary.mjs --list-child-tests > "$RUNNER_TEMP/deploy-child-tests"
-      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
-        with:
-          tofu_wrapper: false
-      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
       - name: check formatting
         run: |
           if [[ ! -d deploy ]]; then
@@ -36,15 +52,6 @@ jobs:
             exit 0
           fi
           tofu fmt -check -recursive -diff deploy/
-      - name: install tflint plugins
-        env:
-          GITHUB_TOKEN_github_com: ${{ github.token }}
-        run: |
-          for modules in "$RUNNER_TEMP/deploy-modules" "$RUNNER_TEMP/deploy-children"; do
-            while IFS= read -r -d '' module; do
-              tflint --chdir="$module" --init
-            done < "$modules"
-          done
       - name: validate and lint deployment modules
         run: |
           touch "$RUNNER_TEMP/validated-children"
@@ -64,10 +71,12 @@ jobs:
               tofu -chdir="$module" init -backend=false
               tofu -chdir="$module" validate
             fi
+            tflint --chdir="$module" --init
             tflint --chdir="$module"
           done < "$RUNNER_TEMP/deploy-children"
           while IFS= read -r -d '' module; do
             tofu -chdir="$module" test
+            tflint --chdir="$module" --init
             tflint --chdir="$module"
           done < "$RUNNER_TEMP/deploy-modules"
           while IFS= read -r -d '' module; do

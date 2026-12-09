@@ -119,8 +119,13 @@ mod tests {
     fn dropping_listener_releases_lock_with_an_inherited_descriptor() {
         let profile = tempfile::tempdir().unwrap();
         let listener = Listener::bind(profile.path()).unwrap();
-        let _inherited = listener.lock.try_clone().unwrap();
+        let socket = listener.path.clone();
+        let inherited = listener.lock.try_clone().unwrap();
         drop(listener);
-        let _replacement = Listener::bind(profile.path()).unwrap();
+        let replacement = Listener::bind(profile.path()).unwrap();
+        drop(replacement);
+        drop(inherited);
+        std::fs::remove_file(socket.with_extension("lock")).unwrap();
+        std::fs::remove_dir(socket.parent().unwrap()).unwrap();
     }
 }

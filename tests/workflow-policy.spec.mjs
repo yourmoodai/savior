@@ -82,17 +82,20 @@ test('review dispatch controls reach the pinned reviewer and Linux linker setup 
   assert.equal(steps[sources].if,"runner.os == 'Linux'");
   assert.equal(steps[linker].if,"runner.os == 'Linux'");
   assert.match(steps[linker].run,/command -v clang/);
-  assert.ok(steps[linker].run.includes('${RUSTFLAGS:+$RUSTFLAGS }'));
+  assert.doesNotMatch(steps[linker].run,/RUSTFLAGS/);
+  assert.match(steps[linker].run,/exec clang -fuse-ld=mold "\$@"/);
 });
 test('deploy lint authenticates GitHub.com plugin downloads in a dedicated step', () => {
   const workflow = load(readFileSync(new URL('../.github/workflows/deploy-check.yml', import.meta.url), 'utf8'));
   const {steps} = workflow.jobs.opentofu;
-  const installers = steps.filter(step => step.run?.includes('tflint') && step.run.includes('--init'));
-  assert.equal(installers.length, 1);
-  assert.deepEqual(installers[0].env, {GITHUB_TOKEN_github_com: '${{ github.token }}'});
-  assert.doesNotMatch(installers[0].run, /\btofu\s/);
-  assert.match(installers[0].run, /deploy-modules/);
-  assert.match(installers[0].run, /deploy-children/);
+  const install = steps.findIndex(step => step.env?.GITHUB_TOKEN_github_com);
+  const candidate = steps.findIndex(step => step.with?.ref === '${{ inputs.revision || github.sha }}');
+  assert.ok(install > 0 && install < candidate);
+  assert.equal(steps[0].with.ref, '${{ github.event.pull_request.base.sha || github.sha }}');
+  assert.equal(steps[install]['working-directory'], steps[0].with.path);
+  assert.ok(steps.slice(0, install).every(step => step.uses && !step.uses.startsWith('./')));
+  assert.match(steps[install].env.GITHUB_TOKEN_github_com, /head\.repo\.full_name == github\.repository/);
+  assert.match(steps[install].run, /tflint .*--init/);
   const validation = steps.find(step => step.run?.includes('tofu -chdir="$module" validate'));
   assert.match(validation.run, /tflint --chdir=/);
   assert.equal(validation.env, undefined);
