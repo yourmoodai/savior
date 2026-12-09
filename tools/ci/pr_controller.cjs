@@ -117,7 +117,7 @@ module.exports = async function reconcile({github, context, core}) {
       if (status.description === missing && Date.now()-Date.parse(status.created_at) < 120_000) return;
       const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
       const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
-      if (fresh?.target_url !== status.target_url) return;
+      if (fresh?.target_url !== status.target_url || fresh.id !== status.id || fresh.description !== status.description || fresh.state !== status.state) return;
       await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',
         description:missing,target_url:status.target_url});
     }
@@ -185,7 +185,7 @@ module.exports = async function reconcile({github, context, core}) {
           state:'pending', description, target_url});
     }
     if (!policy.authorized || dispatched) continue;
-    const dedicated_approval=local_id && local_id === approval_id && latest.status === 'completed' && latest.conclusion === 'success';
+    const dedicated_approval=!explicit_retry && local_id && local_id === approval_id && latest.status === 'completed' && latest.conclusion === 'success';
     if (latest && (!local_id || dedicated_approval) && !changes_requested && approval_id && (!signal || signal===approval_id) &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
       const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,

@@ -187,6 +187,19 @@ test('a deleted owner on an unchanged head cannot block validation of the new ba
   assert.equal(f.dispatches.length,2);
 });
 
+test('a new status on the same owner URL survives missing-owner confirmation',async()=>{
+  const f=fixture(),url='https://github.com/org/repo/actions/runs/15/attempts/1';
+  f.statuses.push({id:3,context:'pr readiness',state:'pending',target_url:url});
+  f.core.warning=()=>{};
+  f.github.rest.actions.getWorkflowRun=async()=>{
+    f.statuses.push({id:4,context:'pr readiness',state:'failure',target_url:url});
+    throw Object.assign(Error('deleted'),{status:404});
+  };
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).id,4);
+  assert.deepEqual(f.dispatches,[]);
+});
+
 test('contributor waits without dispatch; a stale run is cancelled', async()=>{
   const f=fixture();
   f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'write'}});
@@ -439,6 +452,12 @@ test('a local verdict arriving before, during or after tests uses the same valid
     assert.equal(f.statuses.length,count);
     assert.deepEqual(f.dispatches,[]);
     assert.deepEqual(f.cancelled,[]);
+    if (state==='completed') {
+      f.context.payload.inputs={pr_number:'1'};
+      await reconcile(f);
+      assert.equal(f.dispatches.length,1);
+      f.context.payload.inputs={};
+    }
     f.reviews[0].state='DISMISSED';
     await reconcile(f);
     assert.equal(f.statuses.at(-1).state,'pending');
