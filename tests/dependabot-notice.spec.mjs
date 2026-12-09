@@ -191,6 +191,26 @@ test('lifecycle and review signals use GitHub PR metadata or the run title and v
   assert.deepEqual(f.dispatches,['7','7','7']);
 });
 
+test('an unassociated legacy review resolves only a unique Dependabot head repository and branch',async()=>{
+  const f=fixture();
+  const repo={id:123,owner:{login:'org'}}, branch='dependabot/npm/example';
+  f.pr.head={...f.pr.head,repo,ref:branch};
+  f.context.eventName='workflow_run';
+  f.context.payload={workflow_run:{event:'pull_request_review',display_title:'bump example',
+    pull_requests:[],head_branch:branch,head_repository:repo}};
+  const candidates=[{...f.pr,head:{repo:{id:999},ref:branch}},{...f.pr,user:actions}];
+  f.github.paginate={iterator:async function* (_method,query) {
+    assert.equal(query.head,'org:'+branch);
+    yield {data:candidates};
+  }};
+  await notice.enqueue(f);
+  candidates.push(f.pr);
+  await notice.enqueue(f);
+  candidates.push({...f.pr,number:9});
+  await notice.enqueue(f);
+  assert.deepEqual(f.dispatches,['7']);
+});
+
 test('backfill continues to other open and closed PRs after a dispatch or listing fails',async()=>{
   for (const failure of ['dispatch','listing']) {
     const f=fixture();

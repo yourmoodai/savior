@@ -80,6 +80,21 @@ async function create_notice(github, thread, body, request) {
   }
 }
 
+async function legacy_review_pr(github, context, run) {
+  const repo = run.head_repository;
+  if (!repo?.id || !repo.owner?.login || !run.head_branch?.startsWith('dependabot/')) return;
+  const query = {...context.repo, state:'open', head:`${repo.owner.login}:${run.head_branch}`, per_page:100};
+  let match;
+  for await (const {data} of github.paginate.iterator(github.rest.pulls.list, query)) {
+    for (const pr of data) {
+      if (!is_dependabot(pr) || pr.head.repo?.id !== repo.id || pr.head.ref !== run.head_branch) continue;
+      if (match) return;
+      match = pr.number;
+    }
+  }
+  return match;
+}
+
 async function enqueue({github, context}) {
   const dispatch = number=>github.rest.actions.createWorkflowDispatch({...context.repo, workflow_id:'dependabot-notice.yml',
     ref:'main', inputs:{pr_number:String(number)}});
@@ -90,7 +105,9 @@ async function enqueue({github, context}) {
     if (!pattern) return;
     const from_title = pattern.exec(run.display_title || '');
     const associations = run.pull_requests || [];
-    const hint = associations.length === 1 ? associations[0].number : Number(from_title?.[1]);
+    let hint = associations.length === 1 ? associations[0].number : Number(from_title?.[1]);
+    if (!associations.length && !from_title && run.event === 'pull_request_review')
+      hint = await legacy_review_pr(github, context, run);
     if (!Number.isSafeInteger(hint) || hint < 1) return;
     if (associations.length && !associations.some(pr=>pr.number === hint)) return;
     const {data:pr} = await github.rest.pulls.get({...context.repo, pull_number:hint});
