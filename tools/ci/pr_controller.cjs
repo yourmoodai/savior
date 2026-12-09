@@ -8,6 +8,29 @@ function is_dependabot(pr) {
   return pr.user?.type === 'Bot' && pr.user.login === 'dependabot[bot]';
 }
 
+const cursor_prefix = 'next dependabot discovery page ';
+
+async function discovery_page({github, context}, request) {
+  const {data:{workflow_runs}} = await github.rest.actions.listWorkflowRuns({...context.repo,
+    workflow_id:'pr-controller.yml', branch:'main', event:context.eventName, status:'success', per_page:1, request});
+  const previous = workflow_runs[0];
+  if (!previous) return 2;
+  const {data:{jobs}} = await github.rest.actions.listJobsForWorkflowRunAttempt({...context.repo,
+    run_id:previous.id, attempt_number:previous.run_attempt, per_page:100, request});
+  const job = jobs.find(job=>job.name === 'reconcile');
+  if (job) {
+    for await (const annotations of request_pages(github.rest.checks.listAnnotations,
+      {...context.repo, check_run_id:job.id}, request)) {
+      for (const row of annotations) {
+        if (row.annotation_level !== 'notice' || !row.message?.startsWith(cursor_prefix)) continue;
+        const next = Number(row.message.slice(cursor_prefix.length));
+        if (Number.isSafeInteger(next) && next >= 2) return next;
+      }
+    }
+  }
+  return 2;
+}
+
 async function update_dependabot_notice({github, context}, {pr, policy, changes_requested}, request) {
   const inactive = pr.state !== 'open' || pr.draft || pr.base.ref !== 'main';
   const waiting = !inactive && policy.approval_needed && !changes_requested;
@@ -226,7 +249,7 @@ module.exports = async function reconcile({github, context, core}) {
   const pass = context.runNumber || 0;
   if (context.eventName === 'schedule' || context.eventName === 'push') {
     const known = new Set(notices.map(notice=>notice.pr.number));
-    const discovery = {signal:AbortSignal.any([request.signal, AbortSignal.timeout(3_000)])};
+    const discovery = {signal:AbortSignal.any([request.signal, AbortSignal.timeout(5_000)])};
     const args = {...context.repo, state:'open', creator:'dependabot[bot]', per_page:100, request:discovery};
     const rows = [];
     try {
@@ -235,8 +258,14 @@ module.exports = async function reconcile({github, context, core}) {
       const last = first.headers.link?.match(/<([^>]+)>;\s*rel="last"/)?.[1];
       const pages = last ? Number(new URL(last).searchParams.get('page')) : 1;
       if (pages > 1) {
-        const page = 2 + pass % (pages-1);
-        rows.push(...(await github.rest.issues.listForRepo({...args, page})).data);
+        const saved = await discovery_page({github, context}, discovery);
+        let page = saved <= pages ? saved : 2;
+        try {
+          rows.push(...(await github.rest.issues.listForRepo({...args, page})).data);
+          page = page < pages ? page+1 : 2;
+        } finally {
+          core.notice(cursor_prefix + page);
+        }
       }
     } catch (error) {
       core.warning(`unable to check retargeted dependabot notices: ${error.message}`);

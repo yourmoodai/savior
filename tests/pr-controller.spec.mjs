@@ -291,19 +291,35 @@ test('main and retargeted Dependabot PRs share a bounded comment worker pool', a
   assert.deepEqual(new Set(seen.slice(0,4)), new Set([4, 10, 5, 11]));
 });
 
-test('scheduled cleanup rotates additional Dependabot issue pages across runs', async()=>{
+test('scheduled cleanup resumes its own page across unrelated workflow runs and failed fetches', async()=>{
   const f = dependabot_fixture();
   f.context.eventName = 'schedule';
   const pages = [];
+  let cursor, previous, fail = false;
+  const runs = f.github.rest.actions.listWorkflowRuns;
+  f.github.rest.actions.listWorkflowRuns = async ({event, status})=>{
+    assert.equal(event, 'schedule');
+    assert.equal(status, 'success');
+    return {data:{workflow_runs:previous ? [{id:previous, run_attempt:1}] : []}};
+  };
+  const paginate = f.github.paginate;
+  f.github.paginate = (method, args)=>paginate(method === f.github.rest.actions.listWorkflowRuns ? runs : method, args);
+  f.github.rest.actions.listJobsForWorkflowRunAttempt = async ()=>({data:{jobs:[{id:12, name:'reconcile'}]}});
+  f.github.rest.checks = {listAnnotations:async ()=>({data:[{annotation_level:'notice', message:cursor}], headers:{}})};
+  f.core.notice = message=>{if (message.startsWith('next dependabot discovery page ')) cursor = message;};
+  f.core.warning = message=>assert.match(message, /temporarily unavailable/);
   f.github.rest.issues.listForRepo = async ({page})=>{
     pages.push(page);
+    if (fail && page > 1) throw Error('temporarily unavailable');
     return {data:[], headers:{link:'<https://api.github.com/repos/org/repo/issues?page=4>; rel="last"'}};
   };
-  for (const pass of [3, 4, 5]) {
+  for (const pass of [3, 9, 15, 21, 27]) {
     f.context.runNumber = pass;
+    fail = pass === 9;
     await reconcile(f);
+    previous = pass;
   }
-  assert.deepEqual(pages, [1, 2, 1, 3, 1, 4]);
+  assert.deepEqual(pages, [1, 2, 1, 3, 1, 3, 1, 4, 1, 2]);
 });
 
 test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{
