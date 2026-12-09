@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "savior": ["./crates/node/api-v1.d.ts"]
+    }
+  }
+}
