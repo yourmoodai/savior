@@ -6,6 +6,7 @@ const repo_id = 1418413891;
 const app_id = 5910949;
 const bot_id = 360859138;
 const check_name = 'Savior local code review';
+class InvalidReviewReceipt extends Error {}
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 
 function is_review_bot(user) {
@@ -88,7 +89,7 @@ async function validate_receipt({github,context,pr,id}, conclusion='success') {
   if (binding.login) {
     const {data:permission}=await github.rest.repos.getCollaboratorPermissionLevel({...context.repo,username:binding.login});
     if (binding.user_id!==permission.user?.id || !maintainer_session(pr,permission.user,permission))
-      throw Error('current same-repository maintainer review required');
+      throw new InvalidReviewReceipt('current same-repository maintainer review required');
     return marker(check);
   }
   const {data:artifact} = await github.rest.actions.getArtifact({...context.repo,artifact_id:Number(artifact_id)});
@@ -115,7 +116,13 @@ async function current_verdict({github,context,pr,id}) {
   if (review?.commit_id !== pr.head.sha || !['APPROVED','CHANGES_REQUESTED'].includes(review.state)) return;
   const check = /^<!-- savior-local-review:([1-9]\d*):/.exec(review.body || '')?.[1];
   if (!check || (id && check !== String(id))) return;
-  const stamp = await validate_receipt({github,context,pr,id:check},review.state === 'APPROVED' ? 'success' : 'failure');
+  let stamp;
+  try {
+    stamp = await validate_receipt({github,context,pr,id:check},review.state === 'APPROVED' ? 'success' : 'failure');
+  } catch (error) {
+    if (error instanceof InvalidReviewReceipt) return;
+    throw error;
+  }
   const fresh = (await github.rest.pulls.get(args)).data;
   const reviews = await history();
   const final = own(reviews);

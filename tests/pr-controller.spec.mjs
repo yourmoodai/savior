@@ -326,10 +326,27 @@ test('a local verdict arriving before, during or after tests uses the same valid
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,conclusion==='success'?'success':'pending');
     }
-    for (const recovery of ['pending','error']) {
-      f.statuses.push({context:'pr readiness',state:recovery,description:recovery==='pending'
-        ? 'restoring hosted code review after local handoff' : 'hosted review recovery needs a maintainer retry',
-        target_url:url.replace('attempts/1','attempts/2'),created_at:new Date().toISOString()});
+    if (state==='completed') {
+      const next=url.replace('attempts/1','attempts/2');
+      const run=f.runs[0];
+      let observed=run;
+      f.github.rest.actions.getWorkflowRun=async()=>({data:observed});
+      const reservation={context:'pr readiness',state:'pending',description:'restoring hosted code review after local handoff',
+        target_url:next,created_at:new Date().toISOString()};
+      f.statuses.push(reservation);
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1),reservation);
+      reservation.created_at=new Date(Date.now()-121_000).toISOString();
+      observed={...run,run_attempt:2};
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1),reservation);
+      run.run_attempt=2;
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'success');
+      assert.equal(f.statuses.at(-1).target_url,next);
+      run.run_attempt=1;
+      f.statuses.push({...reservation,state:'error',description:'hosted review recovery needs a maintainer retry'});
+      observed=run;
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'success');
       assert.equal(f.statuses.at(-1).target_url,url);

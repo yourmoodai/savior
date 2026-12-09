@@ -135,6 +135,10 @@ test('native checks accept an independently published local verdict while hosted
   github.paginate=async(api,params)=>api==='runs'?runs:api==='comments'?comments:pages(api,params);
   await interrupt.verify(control);
   assert.equal(outputs.group,'hosted-code-review-42-2');
+  const permission=github.rest.repos.getCollaboratorPermissionLevel;
+  github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'read',user}});
+  assert.equal(await receipt.current_verdict({...control,pr:pull}),undefined);
+  github.rest.repos.getCollaboratorPermissionLevel=permission;
   const hosted={id:4,user:{id:11,type:'Bot',login:'github-actions[bot]'},state:'CHANGES_REQUESTED',commit_id:target.head};
   reviews.push(hosted);
   delete outputs.group;

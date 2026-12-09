@@ -67,6 +67,9 @@ module.exports = async function reconcile({github, context, core}) {
     const approval_id=receipt.approval_id(reviews,pr);
     if (policy.authorized && latest && status?.target_url === url.replace(/\/attempts\/\d+$/, '/attempts/'+(latest.run_attempt+1)) &&
         ['restoring hosted code review after local handoff', 'hosted review recovery needs a maintainer retry'].includes(status.description)) {
+      if (status.state === 'pending' && Date.now()-Date.parse(status.created_at) < 120_000) continue;
+      const {data:observed} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:latest.id});
+      if (observed.run_attempt !== latest.run_attempt || observed.status !== 'completed') continue;
       if (approval_id && !changes_requested && (!signal || signal === approval_id)) {
         const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
           {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
@@ -77,7 +80,6 @@ module.exports = async function reconcile({github, context, core}) {
           } catch (error) { core.warning('local approval unavailable: '+error.message); }
         }
       }
-      if (status.state === 'pending' && Date.now()-Date.parse(status.created_at) < 120_000) continue;
       if (!explicit_retry) {
         if (status.state === 'pending') await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
           state:'error',description:'hosted review recovery needs a maintainer retry',target_url:status.target_url});
@@ -118,7 +120,7 @@ module.exports = async function reconcile({github, context, core}) {
     if (!policy.authorized || dispatched) continue;
     const local_review = reviews.find(row=>receipt.is_review_bot(row.user) && row.commit_id === pr.head.sha);
     if (!requested && !signal && latest?.status === 'completed' && !local_id &&
-        (local_review?.state === 'DISMISSED' || (local_review?.state === 'APPROVED' && changes_requested))) {
+        ['DISMISSED','APPROVED'].includes(local_review?.state)) {
       try {
         if (await restore_hosted_review({github,context,pr,run:latest,url})) {
           dispatched = true;
