@@ -88,7 +88,9 @@ module.exports = async function reconcile({github, context, core}) {
       if (status.description===stopped && !explicit_retry) return;
       const found=await github.paginate(github.rest.actions.listWorkflowRuns,
         {...context.repo,workflow_id:'pr-validation.yml',event:'workflow_dispatch',branch:'main',head_sha:pr.base.sha,per_page:100});
-      if (found.some(run=>current(run) && (run.status!=='completed' || run.id>Number(owner[1])))) return;
+      const owner_id=Number(owner[1]), attempt=Number(owner[2]);
+      if (found.some(run=>current(run) && (run.status!=='completed' || run.id>owner_id ||
+          (run.id===owner_id && run.run_attempt>attempt)))) return;
       const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
       const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
       if (!fresh || fresh.target_url!==status.target_url || fresh.id!==status.id) return;
