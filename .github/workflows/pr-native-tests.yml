@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022]
+        include: ${{ fromJSON(inputs.suite == 'network' && '[{"os":"ubuntu-24.04","tests":"network"},{"os":"windows-2022","tests":"receiver"}]' || '[{"os":"ubuntu-24.04","tests":"rust"},{"os":"ubuntu-24.04","tests":"adapters"},{"os":"windows-2022","tests":"receiver"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
@@ -52,27 +52,35 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo test --locked --release -p savior-network --test receiver
-      - if: runner.os == 'Linux' && inputs.suite == 'network'
+      - if: matrix.tests == 'network'
         run: |
           cargo fmt --all --check
           cargo clippy --locked -p savior-network --all-targets -- -D warnings
           cargo test --locked -p savior-network
-      - if: runner.os == 'Linux' && inputs.suite != 'network'
+      - if: runner.os == 'Linux'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 26.13.1
-      - if: runner.os == 'Linux' && inputs.suite != 'network'
+      - if: matrix.tests == 'rust' || matrix.tests == 'adapters'
         uses: ./.github/actions/model-cache
-      - if: runner.os == 'Linux' && inputs.suite != 'network'
+      - if: matrix.tests == 'rust'
+        env:
+          SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --release --workspace --all-targets --features savior-review/judge,savior-review/inspector -- -D warnings
+          cargo test --locked --release --workspace --features savior-review/judge,savior-review/inspector
+      - if: matrix.tests == 'receiver' && inputs.suite != 'network'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo test --locked --release -p savior-review --features judge windows::transport_tests
+      - if: matrix.tests == 'adapters'
         env:
           SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
         run: |
           npm ci --no-audit --no-fund
           npm run build
-          cargo fmt --all --check
-          cargo clippy --locked --release --workspace --all-targets --features savior-review/judge,savior-review/inspector -- -D warnings
           npm run check
           npm run build:test-runners
-          cargo test --locked --release --workspace --features savior-review/judge,savior-review/inspector
           node --test tests/*.spec.mjs
           node scripts/test-bootstrap-runtime.mjs
