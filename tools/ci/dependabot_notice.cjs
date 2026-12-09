@@ -79,8 +79,8 @@ async function enqueue({github, context}) {
     ref:'main', inputs:{pr_number:String(number)}});
   if (context.eventName === 'workflow_run') {
     const run = context.payload.workflow_run;
-    if (run.event !== 'pull_request_review') return;
-    const hint = run.pull_requests?.[0]?.number ?? Number(/^pr review signal #([1-9]\d*)$/.exec(run.display_title || '')?.[1]);
+    if (!['pull_request_target', 'pull_request_review'].includes(run.event)) return;
+    const hint = run.pull_requests?.[0]?.number ?? Number(/^(?:dependabot pr|pr review) signal #([1-9]\d*)$/.exec(run.display_title || '')?.[1]);
     if (!Number.isSafeInteger(hint) || hint < 1) return;
     const {data:pr} = await github.rest.pulls.get({...context.repo, pull_number:hint});
     if (is_dependabot(pr)) await dispatch(pr.number);

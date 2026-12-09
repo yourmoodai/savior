@@ -1,0 +1,13 @@
+name: dependabot pr signal
+run-name: 'dependabot pr signal #${{ github.event.pull_request.number }}'
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited, closed]
+permissions: {}
+jobs:
+  signal:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: echo 'dependabot pull request changed'

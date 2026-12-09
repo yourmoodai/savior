@@ -1,14 +1,13 @@
 name: dependabot approval notice
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited, closed]
   workflow_run:
-    workflows: [pr review signal]
+    workflows: [dependabot pr signal, pr review signal]
     types: [completed]
   push:
     branches: [main]
     paths:
       - .github/workflows/dependabot-notice.yml
+      - .github/workflows/dependabot-pr-signal.yml
       - .github/workflows/pr-review-signal.yml
       - tools/ci/dependabot_notice.cjs
       - tools/ci/review_policy.cjs
@@ -24,7 +23,9 @@ on:
 permissions: {}
 jobs:
   enqueue:
-    if: github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_run'
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'push' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     cache-mode: none
@@ -43,11 +44,9 @@ jobs:
           retries: 2
           script: await require('./tools/ci/dependabot_notice.cjs').enqueue({github, context});
   notify:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.user.login == 'dependabot[bot]')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     concurrency:
-      group: dependabot-approval-${{ github.event.pull_request.number || inputs.pr_number }}
+      group: dependabot-approval-${{ inputs.pr_number }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -63,7 +62,7 @@ jobs:
           persist-credentials: false
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         env:
-          NOTICE_PR: ${{ github.event.pull_request.number || inputs.pr_number }}
+          NOTICE_PR: ${{ inputs.pr_number }}
         with:
           retries: 0
           script: await require('./tools/ci/dependabot_notice.cjs').publish({github, context}, process.env.NOTICE_PR);

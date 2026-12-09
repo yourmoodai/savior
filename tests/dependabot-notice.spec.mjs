@@ -144,7 +144,7 @@ test('backfill dispatches each Dependabot PR independently, including recently c
   assert.ok(Date.parse(queries[1].since) < Date.now());
 });
 
-test('review signals use GitHub PR metadata or the run title and verify the author',async()=>{
+test('lifecycle and review signals use GitHub PR metadata or the run title and verify the author',async()=>{
   const f=fixture();
   f.context.eventName='workflow_run';
   const run={event:'pull_request_review',pull_requests:[{number:7}]};
@@ -153,11 +153,14 @@ test('review signals use GitHub PR metadata or the run title and verify the auth
   run.pull_requests=[];
   run.display_title='pr review signal #7';
   await notice.enqueue(f);
+  run.event='pull_request_target';
+  run.display_title='dependabot pr signal #7';
+  await notice.enqueue(f);
   f.pr.user=actions;
   await notice.enqueue(f);
   run.display_title='not a review signal';
   await notice.enqueue(f);
-  assert.deepEqual(f.dispatches,['7','7']);
+  assert.deepEqual(f.dispatches,['7','7','7']);
 });
 
 test('backfill continues to other open and closed PRs after a dispatch or listing fails',async()=>{
