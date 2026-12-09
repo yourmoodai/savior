@@ -72,6 +72,7 @@ test('PR builds have explicit admission dependencies and read-only tokens',()=>{
   assert.deepEqual(workflow.jobs.review.needs, ['start','admission']);
   for(const job of ['verify','qualification','site']) {
     assert.ok(workflow.jobs[job].needs.includes('review'));
+    assert.match(workflow.jobs[job].if,/needs.admission.outputs.metadata_only != 'true'/);
     assert.match(workflow.jobs[job].if,/needs.review.outputs.approved == 'true'/);
     assert.match(workflow.jobs[job].if,/needs.start.outputs.local_check != ''/);
   }
@@ -127,4 +128,26 @@ test('only an explicitly planned site skip can produce successful readiness',asy
     if(required==='false') {await call;assert.ok(statuses.every(s=>s.state==='success'));}
     else await assert.rejects(call);
   }
+});
+
+test('metadata-only readiness permits the three build skips after review',async()=>{
+  const statuses=[];
+  const results={review:{result:'success',outputs:{approved:'true'}},commits:{result:'success'},
+    admission:{result:'success',outputs:{metadata_only:'true',site_required:'true'}},
+    verify:{result:'skipped'},qualification:{result:'skipped'},site:{result:'skipped'}};
+  const github={rest:{pulls:{get:async()=>({data:pr}),listReviews:'reviews'},repos:{
+    getCombinedStatusForRef:async()=>({data:{statuses:[{context:'pr readiness',
+      target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}]}}),
+    createCommitStatus:async s=>statuses.push(s)}},paginate:async()=>[approval]};
+  const finish=()=>execute({github,context,core:{},phase:'finish',binding,results});
+  await finish();
+  assert.equal(statuses.at(-1).state,'success');
+  results.review.outputs.approved='false';
+  await assert.rejects(finish());
+  results.review.outputs.approved='true';
+  results.qualification.result='failure';
+  await assert.rejects(finish());
+  results.qualification.result='skipped';
+  delete results.admission.outputs.metadata_only;
+  await assert.rejects(finish());
 });

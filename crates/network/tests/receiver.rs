@@ -121,12 +121,14 @@ impl Harness {
         streaming: bool,
     ) -> Self {
         let (upstream_ca, _) = Authority::generate().unwrap();
-        let mut upstream_config = upstream_ca.server_config("localhost").unwrap();
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream = upstream_listener.local_addr().unwrap();
+        let mut upstream_config = upstream_ca
+            .server_config(&upstream.ip().to_string())
+            .unwrap();
         if !h2_upstream {
             Arc::get_mut(&mut upstream_config).unwrap().alpn_protocols = vec![b"http/1.1".to_vec()];
         }
-        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let upstream = upstream_listener.local_addr().unwrap();
         let (sent, received) = mpsc::unbounded_channel();
         let server = tokio::spawn(async move {
             loop {
@@ -175,7 +177,7 @@ impl Harness {
             listen: proxy,
             native_listen: Some(native_proxy),
             destinations: vec![Destination {
-                host: "localhost".into(),
+                host: upstream.ip().to_string(),
                 port: upstream.port(),
                 submissions: vec![Submission {
                     path: "/v1/responses".into(),
@@ -279,12 +281,7 @@ impl Harness {
         };
         stream
             .write_all(
-                format!(
-                    "CONNECT localhost:{} HTTP/1.1\r\nHost: localhost:{}\r\n\r\n",
-                    self.upstream.port(),
-                    self.upstream.port()
-                )
-                .as_bytes(),
+                format!("CONNECT {0} HTTP/1.1\r\nHost: {0}\r\n\r\n", self.upstream).as_bytes(),
             )
             .await
             .unwrap();
@@ -300,16 +297,12 @@ impl Harness {
             b"http/1.1".to_vec()
         }];
         let stream = TlsConnector::from(Arc::new(config))
-            .connect("localhost".try_into().unwrap(), stream)
+            .connect(self.upstream.ip().into(), stream)
             .await
             .unwrap();
         let mut builder = Request::builder()
             .method("POST")
-            .uri(format!(
-                "https://localhost:{}{}",
-                self.upstream.port(),
-                path
-            ))
+            .uri(format!("https://{}{path}", self.upstream))
             .header("content-type", "application/json")
             .header("authorization", "Bearer synthetic")
             .header("x-fixture", "untouched");

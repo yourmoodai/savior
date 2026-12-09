@@ -1,0 +1,107 @@
+{
+  "tools/adversarial_reviewer/adversarial_review.py": [
+    "9b12226f7a32cb9b35adb11458e96bd7676f0e5d"
+  ],
+  "tools/adversarial_reviewer/bedrock_client.py": [
+    "b6257971b481615509d1edd0f8d9900edacbc28b",
+    "cb1de9642b630a10066aafc4fe348cabb738137b"
+  ],
+  "tools/adversarial_reviewer/budget.py": [
+    "787c815df2c88365b4fd9d1b87ab9ea3b59d42c1"
+  ],
+  "tools/adversarial_reviewer/chunk_plan.py": [
+    "e50446d57f7e100383b185617dd95d0255cdeb1f",
+    "f5b7653795c1a6129a205ceda4f64bc07accf7a3"
+  ],
+  "tools/adversarial_reviewer/diagnostics.py": [
+    "266b87414db3b10200a6e4d690b010bd9205bfaf"
+  ],
+  "tools/adversarial_reviewer/egm.py": [
+    "896c760d09c73f01a29f18ba68325c3b1ef15cef"
+  ],
+  "tools/adversarial_reviewer/evaluate_model.py": [
+    "bec169a03059c730d5ec3875b295c8d05ee0fd01"
+  ],
+  "tools/adversarial_reviewer/evidence.py": [
+    "9ece6125c557cbe8f93a78c16acd31daa584f566"
+  ],
+  "tools/adversarial_reviewer/javascript_evidence.py": [
+    "c1ced70081496bd5bf884805d02fcb04f7671c5f"
+  ],
+  "tools/adversarial_reviewer/lockfile_evidence.py": [
+    "53a3692c289d91cb1b42bd9275cac74faa338a88"
+  ],
+  "tools/adversarial_reviewer/model_catalog.py": [
+    "894e033f8e96ebe0ec2fe68fcdabc59e54fff170",
+    "ac9f6fd34ab8e0eada009026530467d3c92dadfc"
+  ],
+  "tools/adversarial_reviewer/models.py": [
+    "fe5599e189f909c90107ec507e7be70060b62463"
+  ],
+  "tools/adversarial_reviewer/native_loader.py": [
+    "ef69aeba0fcb2817c2ca6ffc721e517b571b07a3"
+  ],
+  "tools/adversarial_reviewer/prompt_profiles.py": [
+    "58fcee4af1a7e20490132b7ea354e74c3930fa77"
+  ],
+  "tools/adversarial_reviewer/python_evidence.py": [
+    "623e025a8e55d1b507562f9a0de870b16fb44583",
+    "76087b961e25f4126b9ed399ee39250afc562070"
+  ],
+  "tools/adversarial_reviewer/qualify.py": [
+    "1d9b756c35c113ce743f26b75042337c15599ac2",
+    "83ec2b7b2030522255b3f6b11132e9bef109bca3"
+  ],
+  "tools/adversarial_reviewer/quote.py": [
+    "42fb393f0c3f84f53301106d1ae98ddf78e84350",
+    "e88e310c855a80c65d865557bca6824ad6fbf2b7"
+  ],
+  "tools/adversarial_reviewer/research_cases.py": [
+    "e930b6f2bad56aa1f2ef12821af59390bc866c58"
+  ],
+  "tools/adversarial_reviewer/research_ledger.py": [
+    "c5d09d880be0256c895c367ec4cdaf52825837ff",
+    "deca12872578cd2f5778d5a704543a450ab0e66c"
+  ],
+  "tools/adversarial_reviewer/research_reporting.py": [
+    "747d324d87448b14bdda628332074140412d6b51"
+  ],
+  "tools/adversarial_reviewer/review_plan.py": [
+    "355b83802245a4371caf75fc15752750be1dfa49",
+    "73003f2595c593649fa4f3582c5676d885faf497"
+  ],
+  "tools/adversarial_reviewer/runtime_facts.py": [
+    "546b20df311df9b7ccd5346c25616a0f75258e4f"
+  ],
+  "tools/adversarial_reviewer/rust_evidence.py": [
+    "8b866687352cedf735fe9b7584012144ccd0ba7d"
+  ],
+  "tools/adversarial_reviewer/rust_macros.py": [
+    "00efce8696f5528d07a57440c89a29fe89ca72b3",
+    "0901f7aeb5c7b78311b354ee35b8dc61602e563e"
+  ],
+  "tools/adversarial_reviewer/source_context.py": [
+    "4e580e8ec8b0b48108727b40a218130140a05792"
+  ],
+  "tools/adversarial_reviewer/source_graph.py": [
+    "1cb2474daa3eaf4e8cba8f7ec2be40737ac793a6",
+    "48d012d7d4e9a9a64d8b84baa659446ff209c981",
+    "6c9db6208a3d49a6f7070da928c4f34e7b5282ee",
+    "d8f4d367774dfad4b3df6243ab2f05031b80a7ed"
+  ],
+  "tools/adversarial_reviewer/verification.py": [
+    "b35d51c347cb17b0e04d811bf4485ac06f766bbe"
+  ],
+  "tools/review_routing_research/cost_calibration.py": [
+    "88384845af0ec7fa25a6eb9443b281b34f7ee96c"
+  ],
+  "tools/review_routing_research/live_packing.py": [
+    "3483e1fccc9e8907bb0461756b26a8910f3f6363"
+  ],
+  "tools/review_routing_research/packing.py": [
+    "d556715cd010e39823fcf94f698fe54bd4a00985"
+  ],
+  "tools/review_routing_research/qualify_packing.py": [
+    "9eeaa1a3e6eb6fead9a1628195624b0218576721"
+  ]
+}
