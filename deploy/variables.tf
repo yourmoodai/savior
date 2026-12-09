@@ -74,6 +74,10 @@ variable "repositories" {
     ])
     error_message = "Use one repository name per entry, optionally followed by @ and its numeric ID."
   }
+  validation {
+    condition     = length(distinct([for repo in var.repositories : lower(split("@", repo)[0])])) == length(var.repositories)
+    error_message = "Repository names must be unique regardless of capitalization or numeric ID."
+  }
 }
 
 variable "max_session_duration" {

@@ -58,3 +58,11 @@ run "reject_long_role" {
   }
   expect_failures = [aws_iam_role.repo_artifact_store["project"]]
 }
+
+run "reject_duplicate_role" {
+  command = plan
+  variables {
+    repositories = ["Project@123", "project@456"]
+  }
+  expect_failures = [var.repositories]
+}

@@ -9,14 +9,16 @@ This directory contains a generic, parameterized OpenTofu module that provisions
 ## Security & Operational Rules
 
 - **No secrets or account-specific values in git**: `deploy/*.tfvars` (other than `terraform.tfvars.example`), `.terraform/`, `tfplan`, and `*.tfstate*` are gitignored.
-- **No CI applies**: CI only runs `tofu fmt -check`, `tofu validate`, and `tflint`. Applies are executed manually by a maintainer from a local workstation via `deploy/scripts/apply.sh`.
-- **Strict PR boundary**: Pull requests touching `deploy/` cannot modify any non-`deploy/` files in the same PR.
+- **Local checks**: Run `tofu fmt -check -recursive deploy`, `tofu -chdir=deploy init -backend=false`, `tofu -chdir=deploy validate`, and `tofu -chdir=deploy test`. Run `tflint --chdir=deploy --init` and `tflint --chdir=deploy` to lint the module. A maintainer applies changes from a workstation via `deploy/scripts/apply.sh`.
+- **PR scope**: Submit changes under `deploy/` separately from application changes. The companion deploy-check workflow and boundary enforcement are tracked in [PR #84](https://github.com/yourmoodai/savior/pull/84).
 
 ## Local Usage
 
 Choose the AWS profile and region for the deployment, then run the script from
 the repository root. It displays the caller identity and asks for confirmation
 after planning. An optional tfvars path is relative to the caller's directory.
+Set `create_oidc_provider = true` in the tfvars file if the module must create
+the account's GitHub OIDC provider. The default looks up an existing provider.
 
 ```bash
 export AWS_PROFILE=your-deployment-profile
