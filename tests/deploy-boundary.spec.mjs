@@ -81,7 +81,7 @@ test('the CLI rejects a rename across the deploy boundary', t => {
 });
 
 test('git uses forward slashes and preserves literal filename bytes', () => {
-  assert.throws(()=>classifyChangedFiles(['deploy']),/must be a directory/);
+  assert.equal(classifyChangedFiles(['deploy']).mode,'deploy-only');
   assert.equal(classifyChangedFiles([]).mode, 'none');
   assert.equal(classifyChangedFiles(['deploy\\main.tf', ' deploy/main.tf']).mode, 'app-only');
   assert.equal(classifyChangedFiles(['deploy/file\nname.tf']).mode, 'deploy-only');

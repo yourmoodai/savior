@@ -14,8 +14,7 @@ export function classifyChangedFiles(files) {
 
   for (const file of files) {
     if (!file) continue;
-    if (file === 'deploy') throw Error('deploy must be a directory');
-    if (file.startsWith(DEPLOY_PREFIX)) {
+    if (file === 'deploy' || file.startsWith(DEPLOY_PREFIX)) {
       deployFiles.push(file);
     } else {
       nonDeployFiles.push(file);
@@ -78,6 +77,7 @@ function main() {
     const tracked = entries.map(entry=>{
       const tab=entry.indexOf('\t');
       const path=entry.slice(tab+1);
+      if (path.split('/').includes('.terraform')) throw Error('tracked OpenTofu cache: '+path);
       if (!/^100(?:644|755) blob /.test(entry)) throw Error('deployment files must be regular files: '+path);
       blobs.set(path,entry.slice(0,tab).split(' ')[2]);
       return path;
