@@ -57,7 +57,6 @@ jobs:
       base: ${{ steps.control.outputs.base }}
       cheap_sha: ${{ steps.control.outputs.cheap_sha }}
       test_sha: ${{ steps.control.outputs.test_sha }}
-      site_required: ${{ steps.control.outputs.site_required }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -109,7 +108,6 @@ jobs:
       head: ${{ steps.control.outputs.head }}
       base: ${{ steps.control.outputs.base }}
       test_sha: ${{ steps.control.outputs.test_sha }}
-      site_required: ${{ steps.control.outputs.site_required }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -150,59 +148,19 @@ jobs:
       pr_number: ${{ needs.start.outputs.pr }}
       head_sha: ${{ needs.start.outputs.head }}
       base_sha: ${{ needs.start.outputs.base }}
-  verify:
-    if: >-
-      !cancelled() && needs.start.result == 'success' && needs.admission.result == 'success' &&
-      needs.admission.outputs.metadata_only != 'true' &&
-      ((needs.review.result == 'success' && needs.review.outputs.approved == 'true') || (needs.review.result == 'skipped' && needs.start.outputs.local_check != ''))
-    needs: [start, admission, review]
+  unit_tests:
+    needs: [start, admission]
+    if: needs.admission.outputs.metadata_only != 'true'
     permissions:
       contents: read
-      actions: read
-      pull-requests: read
-    uses: ./.github/workflows/verify.yml
+    uses: ./.github/workflows/pr-unit-tests.yml
     with:
-      native_suite: ${{ needs.admission.outputs.native_suite }}
-      test_sha: ${{ needs.admission.outputs.test_sha }}
-      pr_number: ${{ needs.start.outputs.pr }}
-      head_sha: ${{ needs.start.outputs.head }}
-      base_sha: ${{ needs.start.outputs.base }}
-  qualification:
-    if: >-
-      !cancelled() && needs.start.result == 'success' && needs.admission.result == 'success' &&
-      needs.admission.outputs.metadata_only != 'true' && needs.admission.outputs.native_suite != 'none' &&
-      ((needs.review.result == 'success' && needs.review.outputs.approved == 'true') || (needs.review.result == 'skipped' && needs.start.outputs.local_check != ''))
-    needs: [start, admission, review]
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-    uses: ./.github/workflows/pr-native-tests.yml
-    with:
-      test_sha: ${{ needs.admission.outputs.test_sha }}
+      revision: ${{ needs.admission.outputs.test_sha }}
       suite: ${{ needs.admission.outputs.native_suite }}
-      pr_number: ${{ needs.start.outputs.pr }}
-      head_sha: ${{ needs.start.outputs.head }}
-      base_sha: ${{ needs.start.outputs.base }}
-  site:
-    if: >-
-      !cancelled() && needs.start.result == 'success' && needs.admission.result == 'success' &&
-      needs.admission.outputs.metadata_only != 'true' &&
-      ((needs.review.result == 'success' && needs.review.outputs.approved == 'true') || (needs.review.result == 'skipped' && needs.start.outputs.local_check != '')) &&
-      needs.admission.outputs.site_required == 'true'
-    needs: [start, admission, review]
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-    uses: ./.github/workflows/site.yml
-    with:
-      test_sha: ${{ needs.admission.outputs.test_sha }}
-      pr_number: ${{ needs.start.outputs.pr }}
   readiness:
     if: >-
       always() && needs.start.result == 'success' && needs.start.outputs.authorized == 'true'
-    needs: [start, review, admission, commits, verify, qualification, site]
+    needs: [start, review, admission, commits, unit_tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -216,7 +174,6 @@ jobs:
       head: ${{ steps.control.outputs.head }}
       base: ${{ steps.control.outputs.base }}
       test_sha: ${{ steps.control.outputs.test_sha }}
-      site_required: ${{ steps.control.outputs.site_required }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

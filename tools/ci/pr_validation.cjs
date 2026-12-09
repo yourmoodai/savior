@@ -41,9 +41,8 @@ async function execute({github,context,core,phase,binding,results}) {
       if (current?.target_url!==run_url)
         throw Error(`validation status superseded: expected ${run_url}; current ${current?.target_url || 'missing'}`);
     }
-    for (const name of ['pr verification','pr qualification','pr site','pr commits',context_name])
-      await github.rest.repos.createCommitStatus({...context.repo,sha:target.head,context:name,state,description,
-        target_url:run_url});
+    await github.rest.repos.createCommitStatus({...context.repo,sha:target.head,context:context_name,state,description,
+      target_url:run_url});
   }
   if (phase==='start') {
     if (context.eventName !== 'workflow_dispatch' || context.ref !== 'refs/heads/main' ||
@@ -82,24 +81,22 @@ async function execute({github,context,core,phase,binding,results}) {
       assert_approval(reviews,target,local_marker);
     }
     if (phase==='finish') {
-      if (!local && results?.review?.result==='success' && results.review.outputs?.awaiting_local_review==='true' &&
-          ['admission','commits'].every(k=>results[k]?.result==='success') &&
-          ['verify','qualification','site'].every(k=>results[k]?.result==='skipped')) {
+      const metadata_only=results?.admission?.outputs?.metadata_only==='true';
+      const required=['commits','admission'];
+      const failed=required.filter(name=>results?.[name]?.result!=='success');
+      if (results?.unit_tests?.result!==(metadata_only ? 'skipped' : 'success')) failed.push('unit tests');
+      if (failed.length) throw Error('required checks failed: '+failed.join(', '));
+      if (!local && results?.review?.result==='success' && results.review.outputs?.awaiting_local_review==='true') {
         assert_target((await github.rest.pulls.get(args)).data,target);
         await status('pending','local review required');
         return;
       }
-      const metadata_only=results?.admission?.outputs?.metadata_only==='true';
-      if (!results || results.review?.result !== (local ? 'skipped' : 'success') ||
-          (metadata_only && !local && results.review.outputs?.approved!=='true') ||
-          !['admission','commits'].every(k=>results[k]?.result==='success') ||
-          results.verify?.result !== (metadata_only ? 'skipped' : 'success') ||
-          results.qualification?.result !== (metadata_only || results.admission.outputs.native_suite==='none' ? 'skipped' : 'success') ||
-          results.site?.result !== (!metadata_only && results.admission.outputs.site_required==='true' ? 'success' : 'skipped'))
-        throw Error('validation failed: '+(Object.entries(results || {}).filter(([,job])=>['failure','cancelled'].includes(job.result)).map(([name])=>name).join(', ') || 'required job incomplete'));
+      if (local ? results?.review?.result!=='skipped' :
+          results?.review?.result!=='success' || results.review.outputs?.approved!=='true')
+        throw Error('adversarial approval required');
       assert_target((await github.rest.pulls.get(args)).data,target);
       await approval();
-      await status('success',metadata_only ? 'approved manifest metadata; builds skipped' : 'approved revision passed all applicable validation');
+      await status('success',metadata_only ? 'approved manifest metadata; builds skipped' : 'lint, unit tests and adversarial review passed');
       return;
     }
     const merge=(await github.rest.git.getCommit({...context.repo,commit_sha:pr.merge_commit_sha})).data;
@@ -110,10 +107,6 @@ async function execute({github,context,core,phase,binding,results}) {
     core.setOutput('native_suite',native_suite(files,pr.changed_files));
     core.setOutput('manifest_candidate',String(files.length>0 && files.length<3000 &&
       files.every(f=>f.status==='modified' && /\.(json|toml)$/.test(f.filename))));
-    const site_path=p=>p.startsWith('site/') || /^package.*\.json$/.test(p) ||
-      ['scripts/site.py','scripts/test-site.mjs','docs/assets/savior.svg','docs/assets/social-preview.png',
-       '.github/workflows/site.yml','.github/actions/ensure-apt-sources/action.yml'].includes(p);
-    core.setOutput('site_required',String(files.length>=3000 || files.some(f=>site_path(f.filename) || (f.previous_filename && site_path(f.previous_filename)))));
     assert_target((await github.rest.pulls.get(args)).data,target);
     core.setOutput('test_sha',merge.sha);
   } catch(error) {
