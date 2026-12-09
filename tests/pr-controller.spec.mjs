@@ -25,7 +25,7 @@ test('maintainer authorization dispatches only the current immutable revision on
     inputs:{pr_number:'1',head_sha:f.pr.head.sha,base_sha:f.pr.base.sha}}]);
 });
 
-test('a dismissed queued handoff restores only the interrupted hosted review after native checks pass',async()=>{
+test('a lost handoff dispatches a fresh validation after native checks pass',async()=>{
   const {repo_id}=receipt;
   const f=fixture(), {pr,github,context}=f;
   pr.base.repo.id=repo_id;
@@ -38,18 +38,16 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   const controller={id:51,repository:{id:repo_id},head_repository:{id:repo_id},event:'workflow_dispatch',
     head_branch:'main',head_sha:pr.base.sha,path:'.github/workflows/pr-controller.yml'};
   const jobs=[{id:10,name:'review / scope',conclusion:'success'},{id:11,name:'review / code review',conclusion:'cancelled',completed_at:'2026-12-09T00:00:10Z'},
-    {id:12,name:'required_checks',conclusion:'success'},
-    {id:9,name:'start',steps:[{name:'Authorize validation with default spending',conclusion:'success'}]}];
+    {id:12,name:'required_checks',conclusion:'success'}];
   const reviews=[{id:3,user:{type:'Bot',id:360859138},state:'DISMISSED',commit_id:pr.head.sha}];
   github.rest.checks={listForRef:'checks',listAnnotations:'annotations'};
   Object.assign(github.rest.actions,{listJobsForWorkflowRunAttempt:'jobs',getJobForWorkflowRun:async()=>({data:{name,run_id:controller.id,created_at:'2026-12-09T00:00:05Z'}}),
     getWorkflowRun:async({run_id})=>({data:run_id===controller.id?controller:run})});
   const annotations=[{path:'.github',annotation_level:'failure',message:'The operation was canceled.'}];
-  const proofs=[proof], calls=[];
+  const proofs=[proof];
   github.paginate=async key=>({jobs,reviews,annotations,checks:proofs,runs:[run],pulls:[pr]}[key] || []);
-  github.request=async(route,q)=>{assert.equal(route,'POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun');assert.match(f.statuses.at(-1).target_url,/attempts\/2$/);calls.push(q.job_id);};
   f.statuses.push({context:'pr readiness',state:'failure',target_url:url});
-  const restore=()=>interrupt.restore_hosted_review({github,context,pr,run,url});
+  const restore=()=>interrupt.lost_handoff({github,context,pr,run});
   const dismissed=reviews[0];
   reviews[0]={...dismissed,state:'APPROVED',body:'<!-- savior-local-review:77:digest -->'};
   f.statuses.push({context:'pr readiness',state:'success',target_url:url,description:'required checks passed with local review 77'});
@@ -62,7 +60,7 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   await reconcile(f);
   assert.equal(f.statuses.at(-1).state,'pending');
   assert.match(f.statuses.at(-1).description,/requires verification/);
-  assert.deepEqual(calls,[]);
+  assert.deepEqual(f.dispatches,[]);
   github.paginate=list;
   reviews[0]=dismissed;
   assert.equal(await restore(),false);
@@ -76,18 +74,9 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   jobs[1].completed_at='2026-12-09T00:00:01Z';
   assert.equal(await restore(),false);
   jobs[1].completed_at='2026-12-09T00:00:10Z';
-  jobs[3].steps[0].name='Authorize validation with explicit spending';
-  assert.equal(await restore(),'manual');
-  const count=f.statuses.length;
-  await reconcile(f);
-  await reconcile(f);
-  assert.equal(f.statuses.length,count);
-  assert.match(f.statuses.at(-1).description,/new validation dispatch/);
-  assert.deepEqual(calls,[]);
-  jobs[3].steps[0].name='Authorize validation with default spending';
   f.context.payload.inputs={pr_number:'1',local_check_id:'99'};
   await reconcile(f);
-  assert.deepEqual(calls,[]);
+  assert.deepEqual(f.dispatches,[]);
   f.context.payload.inputs={};
   context.ref='refs/heads/main';
   context.payload.repository={id:repo_id};
@@ -96,21 +85,13 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
     head_sha:pr.head.sha,status:'completed',conclusion:'failure',output:{text:'verified report'},
     external_id:receipt.maintainer_receipt_id(pr,{id:5,login:'former-maintainer'},'e'.repeat(64))}});
   await reconcile(f);
-  assert.deepEqual(calls,[10]);
-  assert.equal(f.statuses.at(-1).target_url,url.replace('/attempts/1','/attempts/2'));
+  assert.equal(f.dispatches.length,1);
+  assert.deepEqual(f.dispatches[0].inputs,{pr_number:'1',head_sha:pr.head.sha,base_sha:pr.base.sha});
+  assert.equal(f.statuses.at(-1).target_url,url);
+  assert.match(f.statuses.at(-1).description,/requesting replacement validation/);
   f.statuses.at(-1).created_at=new Date().toISOString();
-  await reconcile(f);
-  assert.equal(f.statuses.at(-1).state,'pending');
-  f.statuses.at(-1).created_at=new Date(Date.now()-121_000).toISOString();
-  await reconcile(f);
-  assert.deepEqual(calls,[10]);
-  assert.deepEqual(f.dispatches,[]);
-  assert.equal(f.statuses.at(-1).state,'error');
-  f.statuses.at(-1).created_at=new Date().toISOString();
-  f.context.payload.inputs={pr_number:'1'};
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
-  assert.deepEqual(calls,[10]);
 });
 
 test('a newer readiness owner takes precedence over a stale run listing',async()=>{
@@ -180,10 +161,20 @@ test('a deleted owner on an unchanged head cannot block validation of the new ba
   assert.deepEqual(f.dispatches,[]);
   missing.created_at=new Date(Date.now()-121_000).toISOString();
   await reconcile(f);
+  f.statuses.at(-1).created_at=new Date().toISOString();
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
   assert.equal(f.dispatches[0].inputs.base_sha,f.pr.base.sha);
-  assert.match(f.statuses.at(-1).description,/replacing missing/);
+  assert.match(f.statuses.at(-1).description,/requesting replacement/);
+  f.statuses.at(-1).created_at=new Date(Date.now()-121_000).toISOString();
+  await reconcile(f);
+  assert.equal(f.dispatches.length,2);
+  assert.match(f.statuses.at(-1).description,/retrying replacement/);
+  f.statuses.at(-1).created_at=new Date(Date.now()-121_000).toISOString();
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'error');
+  await reconcile(f);
+  assert.equal(f.dispatches.length,2);
 });
 
 test('contributor waits without dispatch; a stale run is cancelled', async()=>{
@@ -423,38 +414,6 @@ test('a local verdict arriving before, during or after tests uses the same valid
       gate.conclusion=conclusion;
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,conclusion==='success'?'success':'pending');
-    }
-    if (state==='completed') {
-      const next=url.replace('attempts/1','attempts/2');
-      const run=f.runs[0];
-      let observed=run;
-      f.github.rest.actions.getWorkflowRun=async()=>({data:observed});
-      const reservation={context:'pr readiness',state:'pending',description:'restoring hosted code review after local handoff',
-        target_url:next,created_at:new Date().toISOString()};
-      f.statuses.push(reservation);
-      await reconcile(f);
-      assert.equal(f.statuses.at(-1),reservation);
-      reservation.created_at=new Date(Date.now()-121_000).toISOString();
-      observed={...run,run_attempt:2};
-      await reconcile(f);
-      assert.equal(f.statuses.at(-1),reservation);
-      run.run_attempt=2;
-      const old_pages=f.github.paginate;
-      f.github.rest.actions.listJobsForWorkflowRun='history';
-      f.github.paginate=async(method,args)=>{
-        if (method==='jobs' && args.attempt_number===2) return [{name:'review / scope'}, {name:'readiness'}];
-        if (method==='history') return [{...gate,run_id:12,run_attempt:1}];
-        return old_pages(method,args);
-      };
-      await reconcile(f);
-      assert.equal(f.statuses.at(-1).state,'success');
-      assert.equal(f.statuses.at(-1).target_url,next);
-      run.run_attempt=1;
-      f.statuses.push({...reservation,state:'error',description:'hosted review recovery needs a maintainer retry'});
-      observed=run;
-      await reconcile(f);
-      assert.equal(f.statuses.at(-1).state,'success');
-      assert.equal(f.statuses.at(-1).target_url,url);
     }
     if (state==='completed') {
       f.runs[0].display_title+=' local 77';

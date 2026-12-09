@@ -66,52 +66,18 @@ async function interrupted_by_controller({github,context,pr,run,cancelled}) {
   return false;
 }
 
-async function validation_jobs({github,context,run}) {
-  const args = {...context.repo,run_id:run.id,per_page:100};
-  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...args,attempt_number:run.run_attempt});
-  const review = job=>job.name === 'review' || job.name.startsWith('review / ');
-  const native = job=>!review(job) && job.name !== 'readiness';
-  if (run.run_attempt === 1 || !jobs.some(review) || jobs.some(native)) return jobs;
-  // Selective review reruns inherit their native checks. A later native attempt supersedes the earlier gate.
-  const history = await github.paginate(github.rest.actions.listJobsForWorkflowRun,{...args,filter:'all'});
-  const prior = history.filter(job=>job.run_id === run.id && job.run_attempt < run.run_attempt && native(job));
-  const last = Math.max(0,...prior.map(job=>job.run_attempt));
-  return jobs.concat(prior.filter(job=>(job.run_attempt === last && job.name === 'required_checks') ||
-    (job.run_attempt === 1 && job.name === 'start')));
-}
-
-const manual_retry = 'new validation dispatch required to authorize hosted review';
-
-async function restore_hosted_review({github,context,pr,run,url}) {
+async function lost_handoff({github,context,pr,run}) {
   if (pr.head.repo?.id !== repo_id || pr.base.repo?.id !== repo_id || run.status !== 'completed') return false;
   const args = {...context.repo,run_id:run.id};
-  const jobs = await validation_jobs({github,context,run});
-  const scope = jobs.find(job=>job.name === 'review / scope') || jobs.find(job=>job.name === 'review');
+  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...args,attempt_number:run.run_attempt,per_page:100});
   const cancelled = jobs.find(job=>['review','review / scope','review / code review'].includes(job.name) && job.conclusion === 'cancelled');
-  if (!scope || !cancelled || !jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) return false;
+  if (!cancelled || !jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) return false;
   if (!await interrupted_by_controller({github,context,pr,run,cancelled})) return false;
   const {data:fresh} = await github.rest.pulls.get({...context.repo,pull_number:pr.number});
   if (fresh.head.sha !== pr.head.sha || fresh.base.sha !== pr.base.sha ||
       !(await authorization({github,context},fresh)).authorized || await current_verdict({github,context,pr:fresh})) return false;
   const {data:current} = await github.rest.actions.getWorkflowRun(args);
-  if (current.status !== 'completed' || current.run_attempt !== run.run_attempt) return false;
-  const base_url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}`;
-  const next_url = `${base_url}/actions/runs/${run.id}/attempts/${run.run_attempt+1}`;
-  const {data:combined} = await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
-  const status = combined.statuses.find(row=>row.context === 'pr readiness');
-  if (status?.target_url !== url) return false;
-  // An explicit spending approval is valid only on the first attempt of its dispatch.
-  const start = jobs.find(job=>job.name === 'start');
-  if (!start?.steps?.some(step=>step.name === 'Authorize validation with default spending' && step.conclusion === 'success')) {
-    if (status.state !== 'error' || status.description !== manual_retry)
-      await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'error',description:manual_retry,target_url:url});
-    return 'manual';
-  }
-  // GitHub reruns scope and its dependent verdict and readiness jobs. Native jobs are siblings.
-  await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',
-    description:'restoring hosted code review after local handoff',target_url:next_url});
-  await github.request('POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun',{...context.repo,job_id:scope.id});
-  return 'rerun';
+  return current.status === 'completed' && current.run_attempt === run.run_attempt;
 }
 
-module.exports = {verify,update_notice,validation_jobs,restore_hosted_review,manual_retry};
+module.exports = {verify,update_notice,lost_handoff};

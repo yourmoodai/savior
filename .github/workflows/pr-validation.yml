@@ -63,7 +63,6 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
-        name: Authorize validation with ${{ inputs.pr_budget_usd == '' && 'default' || 'explicit' }} spending
         id: control
         env:
           BINDING: '{}'
