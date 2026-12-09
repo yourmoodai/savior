@@ -99,7 +99,8 @@ def stdlib_available(snapshot, names):
         return False
     for path in snapshot.files:
         parts = path.casefold().split('/')
-        if any(part in names for part in parts[:-1]) or parts[-1].split('.')[0] in names:
+        if ('__pycache__' in parts or parts[-1].endswith(('.pyc', '.pyo', '.pth'))
+                or any(part in names for part in parts[:-1]) or parts[-1].split('.')[0] in names):
             return False
     return True
 
@@ -137,11 +138,14 @@ def file_loader_sites(root, snapshot, path, walk, parser):
     if target not in snapshot.files or len(protected) != 6 or {n.text for n in prefix} & expected != expected:
         return {}
     extra_imports = any(n.type in ('import_statement', 'import_from_statement') and n.text not in expected for n in prefix)
-    if extra_imports:
-        if not known_research_environment(snapshot, path):
+    if not known_research_environment(snapshot, path):
+        if extra_imports or not stdlib_available(snapshot, sys.stdlib_module_names | {'sitecustomize', 'usercustomize'}):
             return {}
-    elif not stdlib_available(snapshot, sys.stdlib_module_names | {'sitecustomize', 'usercustomize'}):
-        return {}
+        # exec_module preserves the caller's import roots. Without an established
+        # search path a sibling of the target cannot stand in for an absolute import.
+        loaded = parser('python').parse(snapshot.read(target).encode()).root_node
+        if any(n.type in ('import_statement', 'import_from_statement', 'future_import_statement') for n in walk(loaded)):
+            return {}
     if any(n.type == 'identifier' and n.text in protected for entry in prefix
            if entry.text not in expected for n in walk(entry)):
         return {}

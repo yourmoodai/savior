@@ -1,8 +1,9 @@
 """Review evidence for revision-local Python module loading and AST traversal."""
 import unittest
+from unittest.mock import patch
 
 from python_evidence import known_research_environment, qualified_initializers
-from source_graph import GitSnapshot, Graph, MemorySnapshot
+from source_graph import GitSnapshot, Graph, MemorySnapshot, digest
 
 
 ENTRY = 'tools/trial/entry.py'
@@ -22,13 +23,25 @@ def boundaries(source):
 """
 
 
+def closure(snapshot, entry):
+    graph = Graph({'new': snapshot, 'old': MemorySnapshot({})})
+    roots = graph.module('new', entry)
+    closure, issues = graph.closure(roots)
+    return {graph.nodes[n].text for n in closure}, issues
+
+
 def analyze(files, excluded=()):
     snapshot = MemorySnapshot(files)
     snapshot.excluded = frozenset(excluded)
-    graph = Graph({'new': snapshot, 'old': MemorySnapshot({})})
-    roots = graph.module('new', ENTRY)
-    closure, issues = graph.closure(roots)
-    return {graph.nodes[n].text for n in closure}, issues
+    return closure(snapshot, ENTRY)
+
+
+def archived(files, entry):
+    ids = {path: digest(source) for path, source in files.items()}
+    snapshot = GitSnapshot('fixture', ids, dict.fromkeys(ids, '100644'))
+    snapshot.cache.update(files)
+    with patch('python_evidence.qualified_initializers', return_value={p: [oid] for p, oid in ids.items()}):
+        return closure(snapshot, entry)
 
 
 class PythonFileEvidenceTests(unittest.TestCase):
@@ -48,15 +61,32 @@ class PythonFileEvidenceTests(unittest.TestCase):
         self.assertFalse(known_research_environment(MemorySnapshot(files), entry))
 
     def test_file_import_contributes_executable_transitive_evidence(self):
+        entry = 'tools/review_routing_research/live_packing.py'
+        ledger_path = 'tools/adversarial_reviewer/research_ledger.py'
+        helper_path = 'tools/adversarial_reviewer/helper.py'
         helper = 'def reserve():\n    return 42\n'
         ledger = 'from helper import reserve\ndef quote():\n    return reserve()\n'
-        files = {ENTRY: LOADER, LEDGER: ledger, 'tools/common/helper.py': helper}
-        evidence, issues = analyze(files)
+        setup = 'tools/review_routing_research/packing.py'
+        files = {entry: 'import packing\n'+LOADER.replace('common/ledger.py', 'adversarial_reviewer/research_ledger.py'),
+                 ledger_path: ledger, helper_path: helper, setup: "import sys\nfrom pathlib import Path\n"
+                 "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'adversarial_reviewer'))\n"}
+        evidence, issues = archived(files, entry)
         self.assertEqual(issues, [])
         self.assertIn(helper.strip(), evidence)
         self.assertIn('def quote():\n    return reserve()', evidence)
-        files[LEDGER] += 'def unresolved(name):\n    return __import__(name)\n'
-        self.assertTrue(analyze(files)[1])
+        files[ledger_path] += 'def unresolved(name):\n    return __import__(name)\n'
+        self.assertTrue(archived(files, entry)[1])
+
+    def test_file_load_keeps_the_callers_import_roots(self):
+        source = 'def quote():\n    return 42\n'
+        evidence, issues = analyze({ENTRY: LOADER, LEDGER: source})
+        self.assertEqual(issues, [])
+        self.assertIn(source.strip(), evidence)
+        for imported in ('from helper import reserve\n', 'def later():\n    import helper\n'):
+            with self.subTest(imported=imported):
+                files = {ENTRY: LOADER, LEDGER: imported, 'tools/trial/helper.py': 'reserve = 1',
+                         'tools/common/helper.py': 'reserve = 2'}
+                self.assertTrue(analyze(files)[1])
 
     def test_unproven_file_loads_remain_unresolved(self):
         for old, new in (
@@ -79,12 +109,14 @@ class PythonFileEvidenceTests(unittest.TestCase):
         self.assertTrue(analyze({ENTRY: LOADER}, excluded=[LEDGER])[1])
         self.assertTrue(analyze({ENTRY: LOADER})[1])
         self.assertTrue(analyze({ENTRY: LOADER, LEDGER: 'pass', 'tools/trial/pathlib.py': 'pass'})[1])
+        self.assertTrue(analyze({ENTRY: LOADER, LEDGER: 'pass', 'tools/common/__pycache__/ledger.pyc': 'fixture'})[1])
 
     def test_optional_decorator_lookup_requires_the_parsed_tree(self):
-        self.assertTrue(analyze({ENTRY: BOUNDARIES})[1])
+        entry = 'tools/review_routing_research/packing.py'
+        self.assertEqual(archived({entry: BOUNDARIES}, entry)[1], [])
         for old, new in (('ast.parse(source)', 'custom(source)'), ('in tree.body', 'in other.body'),
                          ('"decorator_list"', 'field'), ('tree = ast', 'tree = other\n    alias = ast\n    tree = ast'),
                          ('def boundaries(source)', 'def boundaries(source, getattr)')):
             with self.subTest(new=new):
-                self.assertTrue(analyze({ENTRY: BOUNDARIES.replace(old, new)})[1])
+                self.assertTrue(archived({entry: BOUNDARIES.replace(old, new)}, entry)[1])
         self.assertTrue(analyze({ENTRY: BOUNDARIES, 'ast/__init__.py': 'pass'})[1])
