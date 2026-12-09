@@ -2,11 +2,11 @@ const {authorization} = require('./review_policy.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
 
-async function continuation({github, context, pr, reviews, runs, title}) {
+async function continuation({github, context, pr, reviews, runs, title, retry}) {
   const review = reviews.find(row=>receipt.is_review_bot(row.user));
   if (review?.state!=='APPROVED' || review.commit_id!==pr.head.sha) return;
   const id = /^<!-- savior-local-review:([1-9]\d*):/.exec(review.body || '')?.[1];
-  if (!id || runs.some(run=>run.display_title===title+' local '+id)) return;
+  if (!id || (!retry && runs.some(run=>run.display_title===title+' local '+id))) return;
   const marker = await receipt.validate_receipt({github,context,pr,id});
   if (!review.body.startsWith(marker)) throw Error('local approval does not match its receipt');
   const checks = await github.paginate(github.rest.checks.listForRef, {...context.repo,ref:pr.head.sha,
@@ -66,6 +66,14 @@ module.exports = async function reconcile({github, context, core}) {
     const bot_missing = status?.state === 'success' && (bot?.state !== 'APPROVED' ||
       bot.commit_id !== pr.head.sha || !bot.body?.startsWith(marker));
     const failed = local_id && latest.status==='completed' && latest.conclusion!=='success';
+    const reservation = policy.authorized && !changes_requested && status?.target_url===url && status?.state==='pending' &&
+      /^dispatching validation for local review ([1-9]\d*)$/.exec(status.description);
+    const expired = reservation && Date.now()-Date.parse(status.created_at)>120_000;
+    if (reservation && !(expired && signal===reservation[1])) {
+      if (expired) await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
+        state:'error',description:'local validation dispatch failed; retry from the local reviewer',target_url:url});
+      continue;
+    }
     if (failed && policy.authorized && !changes_requested && (status?.state!=='failure' || status.target_url!==url)) {
       const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
         {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
@@ -82,20 +90,14 @@ module.exports = async function reconcile({github, context, core}) {
           state:'pending', description, target_url});
     }
     if (!policy.authorized || dispatched) continue;
-    const reservation = status?.target_url===url && !local_id && status?.state==='pending' &&
-      /^dispatching validation for local review ([1-9]\d*)$/.exec(status.description);
-    const expired = reservation && Date.now()-Date.parse(status.created_at)>120_000;
-    if (reservation && !(expired && signal===reservation[1])) {
-      if (expired) await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
-        state:'error',description:'local validation dispatch failed; retry from the local reviewer',target_url:url});
-      continue;
-    }
     let check;
-    if (!changes_requested && latest?.status==='completed' && !local_id && status?.target_url===url &&
+    const retry = failed && signal===local_id;
+    const waiting = latest?.status==='completed' && !local_id && status?.target_url===url &&
         ((expired && signal===reservation[1]) || (status.state==='pending' && ['awaiting local review before starting validation','local review required'].includes(status.description)) ||
-         (signal && status.state==='error' && status.description.startsWith('local validation dispatch failed')))) {
+         (signal && status.state==='error' && status.description.startsWith('local validation dispatch failed')));
+    if (!changes_requested && (waiting || retry)) {
       try {
-        check = await continuation({github,context,pr,reviews,runs:related,title});
+        check = await continuation({github,context,pr,reviews,runs:related,title,retry});
       } catch (error) {
         core.warning('local continuation unavailable: '+error.message);
         continue;

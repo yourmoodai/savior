@@ -27,6 +27,12 @@ class LatencyTests(unittest.TestCase):
             pending = measure('example/r', '7', head, base, 'metadata')
             statuses.append(dict(statuses[0], id=2, state='success', created_at='2026-12-01T00:03:00Z'))
             green = measure('example/r', '7', head, base, 'metadata')
+            invalidation = dict(statuses[0], id=3, target_url='https://github.com/example/r/pull/7')
+            statuses.append(invalidation)
+            self.assertEqual(measure('example/r', '7', head, base, 'metadata')['state'], 'pending')
+            statuses[2:] = [dict(statuses[0], id=3, target_url='https://github.com/example/r/actions/runs/99'),
+                            dict(invalidation, id=4)]
+            self.assertEqual(measure('example/r', '7', head, base, 'metadata')['state'], 'success')
         self.assertIsNone(pending['seconds_to_green'])
         self.assertEqual(green['seconds_to_green'], 180)
         group = summarize([pending, green])['metadata']

@@ -31,8 +31,21 @@ def measure(repo, pr, head, base, scope):
     validation = [r for r in candidates if r['display_title'] == title or
                   re.fullmatch(re.escape(title) + r' local [1-9]\d*', r['display_title'])]
     urls = {run['html_url'] for run in validation}
-    statuses = [s for s in pages(prefix + f'/commits/{head}/statuses?per_page=100')
-                if s['context'] == 'pr readiness' and (s['target_url'] or '').split('/attempts/')[0] in urls]
+    statuses = []
+    bound = False
+    pull_url = f'https://github.com/{repo}/pull/{pr}'
+    history = pages(prefix + f'/commits/{head}/statuses?per_page=100')
+    for item in sorted(history, key=lambda s: s['id']):
+        if item['context'] != 'pr readiness':
+            continue
+        target = (item['target_url'] or '').split('/attempts/')[0]
+        if target == pull_url:
+            if bound and item['state'] != 'success':
+                statuses.append(item)
+        else:
+            bound = target in urls
+            if bound:
+                statuses.append(item)
     latest = max(statuses, key=lambda s: s['id'], default=None)
     # A base change can leave an older green status on the same head.
     state = latest['state'] if latest else 'pending'
