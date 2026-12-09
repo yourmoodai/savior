@@ -113,6 +113,11 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+      - name: fetch the proposed merge and its parents
+        env:
+          TEST_SHA: ${{ needs.start.outputs.cheap_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --no-tags --depth=2 origin "$TEST_SHA"
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         id: control
         env:
@@ -130,11 +135,7 @@ jobs:
         env:
           BASE_SHA: ${{ needs.start.outputs.base }}
           TEST_SHA: ${{ steps.control.outputs.test_sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --no-tags --depth=1 origin "$TEST_SHA"; then
-            python3 scripts/release/manifest_metadata.py "$BASE_SHA" "$TEST_SHA" >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 scripts/release/manifest_metadata.py "$BASE_SHA" "$TEST_SHA" >> "$GITHUB_OUTPUT"
   commits:
     if: needs.start.outputs.authorized == 'true'
     needs: start

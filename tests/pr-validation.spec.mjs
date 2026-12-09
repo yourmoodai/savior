@@ -107,7 +107,11 @@ test('readiness waits for lint, unit tests and review without dispatching a prod
     assert.doesNotMatch(job.uses || '',/\/(qualification|verify|site|native-stage)\.yml$/);
   }
   const units=yaml.load(readFileSync('.github/workflows/pr-unit-tests.yml','utf8'));
-  for (const job of Object.values(units.jobs)) {
+  assert.equal(units.jobs.deploy.if,"inputs.suite == 'deploy'");
+  assert.equal(units.jobs.deploy.uses,'./.github/workflows/deploy-check.yml');
+  assert.equal(units.jobs.deploy.with.revision,'${{ inputs.revision }}');
+  for (const job of [units.jobs.rust,units.jobs.tooling]) {
+    assert.match(job.if,/inputs.suite != 'deploy'/);
     for (const step of job.steps) {
       assert.doesNotMatch(step.run || '',/npm run build|cargo build|docker build|--release/);
     }
@@ -131,13 +135,21 @@ test('every main push supersedes its previous build, and closing a PR retires it
 });
 
 test('admission verifies merge parents and detects a concurrent head change',async()=>{
-  for(const scenario of ['valid','wrong_parent','head_changed']) {
+  for(const scenario of ['valid','deploy','wrong_parent','head_changed','mixed_rename','large']) {
     let reads=0; const outputs={};
-    const github={rest:{pulls:{get:async()=>({data:scenario==='head_changed' && reads++>0 ? {...pr,head:{sha:'new'}} : pr}),listReviews:'reviews',listFiles:'files'},
+    const pull={...pr,changed_files:scenario==='large' ? 3001 : 1};
+    const github={rest:{pulls:{get:async()=>({data:scenario==='head_changed' && reads++>0 ? {...pull,head:{sha:'new'}} : pull}),listReviews:'reviews',listFiles:'files'},
       git:{getCommit:async()=>({data:{sha:'merge',parents:[{sha:'base'},{sha:scenario==='wrong_parent'?'other':'head'}]}})}},
-      paginate:async api=>api==='reviews'?[approval]:[{filename:'site/templates/base.html'}]};
-    const call=execute({github,context,core:{setOutput:(k,v)=>outputs[k]=v},phase:'admit',binding});
-    if(scenario==='valid') {await call;assert.equal(outputs.test_sha,'merge');assert.equal(outputs.native_suite,'workspace');}
+      paginate:async api=>api==='reviews'?[approval]:[{filename:scenario==='deploy'?'deploy/main.tf.json':'crates/core/src/lib.rs',status:'modified',previous_filename:scenario==='mixed_rename'?'deploy/base.tf':undefined}]};
+    const read_changes=(base,merge)=>{
+      assert.equal(base,'base'); assert.equal(merge,'merge');
+      if(scenario==='large') return Array.from({length:3001},(_,i)=>({filename:'site/'+i}));
+      if(scenario==='mixed_rename') return [{filename:'deploy/base.tf'},{filename:'app/base.tf'}];
+      return [{filename:scenario==='deploy'?'deploy/main.tf.json':'crates/core/src/lib.rs',status:'modified'}];
+    };
+    const call=execute({github,context,core:{setOutput:(k,v)=>outputs[k]=v},phase:'admit',binding,read_changes});
+    if(scenario==='valid'||scenario==='large') {await call;assert.equal(outputs.test_sha,'merge');assert.equal(outputs.native_suite,'workspace');}
+    else if(scenario==='deploy') {await call;assert.equal(outputs.native_suite,'deploy');assert.equal(outputs.manifest_candidate,'false');}
     else {await assert.rejects(call);assert.equal(outputs.test_sha,undefined);}
   }
 });

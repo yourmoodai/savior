@@ -1,0 +1,15 @@
+# Copy this file to deploy/local.tfvars (gitignored) and fill in real values
+# before running deploy/scripts/apply.sh locally.
+
+# apply.sh uses the region selected in AWS_REGION.
+github_org      = "example-org"
+bucket_name     = "example-org-ci-artifact-store"
+expiration_days = 30
+
+# Leave empty for a single org-wide OIDC role (default), or list repository
+# names for per-repository IAM roles with hard S3 prefix isolation:
+# repositories = ["repo-a", "repo-b"]
+
+# For immutable OIDC subjects, use the numeric IDs in both segments.
+# github_org   = "example-org@123"
+# repositories = ["repo-a@456"]

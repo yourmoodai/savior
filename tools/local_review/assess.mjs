@@ -87,6 +87,14 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
       : {path,side:'absent',text:null});
     const evidence = {scope,prior,added,removed,files,extra:[],changed:source.paths,available:source.available,
       patch:whole ? source.patch : source.patch_for(scope), grouping_allowed:whole && scope.length>1, planning_only:false};
+    for (const {caller,path,side} of source.workflow_roots || []) {
+      if (scope.includes(caller) && !supplied.has(JSON.stringify([path,side]))) evidence.extra.push(file(path,side));
+    }
+    for (const issue of source.workflow_parse_errors || []) {
+      if (!scope.includes(issue.caller)) continue;
+      (evidence.workflow_parse_errors ||= []).push(issue);
+      if (!supplied.has(JSON.stringify([issue.caller,issue.side]))) evidence.extra.push(file(issue.caller,issue.side));
+    }
     if (migration && scope.includes('bridge/cli.mjs')) {
       evidence.native_loader_migration = migration.contract;
       for (const [side,path] of migration.sources) {
