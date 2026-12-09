@@ -73,20 +73,9 @@ async function main() {
   console.log(check.output.summary,check.html_url);
   if (check.conclusion!=='success') {process.exitCode=1;return;}
   await refresh();
-  const title=`pr validation #${pr.number} ${pr.head.sha} ${pr.base.sha} local ${check.id}`;
-  const runs=get('/actions/workflows/pr-validation.yml/runs?event=workflow_dispatch&branch=main&per_page=100').workflow_runs;
-  const run=runs.find(r=>r.display_title===title && r.head_sha===pr.base.sha);
-  if (run) {
-    const status=get('/commits/'+pr.head.sha+'/status?per_page=100').statuses.find(s=>s.context==='pr readiness');
-    const current_run=status?.target_url===run.html_url+'/attempts/'+run.run_attempt;
-    if (run.status!=='completed' || (run.conclusion==='success' && current_run && status.state==='success')) {
-      console.log(run.html_url);
-      return;
-    }
-  }
-  gh(['workflow','run','pr-validation.yml','--repo',repository,'--ref','main','-f','pr_number='+number,
-    '-f','head_sha='+pr.head.sha,'-f','base_sha='+pr.base.sha,'-f','local_check_id='+check.id]);
-  console.log('requested native validation for PR #'+number);
+  gh(['workflow','run','pr-controller.yml','--repo',repository,'--ref','main',
+    '-f','pr_number='+number,'-f','local_check_id='+check.id]);
+  console.log('requested reconciliation for PR #'+number);
 }
 if (import.meta.url===pathToFileURL(process.argv[1] || '').href)
   main().catch(error=>{console.error(error.message);process.exitCode=1;});

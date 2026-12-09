@@ -154,11 +154,74 @@ test('a fresh human approval resumes the same contributor revision without a com
 
 test('an admitted local bot assessment is preserved without cancelling its run',async()=>{
   const f=fixture();
-  f.runs.push({id:12,run_attempt:1,head_sha:f.pr.base.sha,display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha} local 77`,status:'completed'});
+  f.runs.push({id:12,run_attempt:1,head_sha:f.pr.base.sha,display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha} local 77`,status:'completed',conclusion:'success'});
   f.statuses.push({context:'pr readiness',state:'success',target_url:'https://github.com/org/repo/actions/runs/12/attempts/1'});
   f.reviews.push({id:1,user:{id:360859138,type:'Bot',login:'local-review[bot]'},commit_id:f.pr.head.sha,state:'APPROVED',body:'<!-- savior-local-review:77:digest -->'});
   await reconcile(f);
   assert.equal(f.statuses.at(-1).state,'success');
   assert.deepEqual(f.cancelled,[]);
   assert.deepEqual(f.dispatches,[]);
+});
+
+test('a budget stop resumes once for the approved receipt while run listing catches up', async t=>{
+  const f=fixture();
+  const {default:receipt}=await import('../tools/local_review/receipt.cjs');
+  const title=`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`;
+  const url='https://github.com/org/repo/actions/runs/12/attempts/1';
+  f.runs.push({id:12,run_attempt:1,head_sha:f.pr.base.sha,display_title:title,status:'completed',conclusion:'success'});
+  f.statuses.push({context:'pr readiness',description:'local review required',state:'pending',target_url:url});
+  const review={id:15,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:f.pr.head.sha,
+    body:'<!-- savior-local-review:77:digest -->'};
+  f.github.rest.checks={listForRef:'checks'};
+  const read=f.github.paginate;
+  f.github.paginate=async method=>method==='checks'?[]:read(method);
+  f.context.payload.inputs={pr_number:'1',local_check_id:'77'};
+  f.core.warning=()=>{};
+  t.mock.method(receipt,'validate_receipt',async()=>{throw Error('stale budget stop')});
+  f.reviews.push(review);
+  await reconcile(f);
+  assert.equal(f.dispatches.length,0);
+  receipt.validate_receipt.mock.mockImplementation(async()=>review.body);
+  for (const [state,head] of [['DISMISSED',f.pr.head.sha],['APPROVED','old head']]) {
+    Object.assign(review,{state,commit_id:head});
+    await reconcile(f);
+    assert.equal(f.dispatches.length,0);
+  }
+  Object.assign(review,{state:'APPROVED',commit_id:f.pr.head.sha});
+  // The hosted review produced its budget artifact before the parallel unit job failed.
+  f.runs[0].conclusion='failure';
+  f.statuses.push({context:'pr readiness',state:'failure',description:'required checks failed: unit tests',target_url:url});
+  f.context.payload.inputs={};
+  await reconcile(f);
+  assert.equal(f.dispatches.length,0);
+  f.context.payload.inputs={pr_number:'1',local_check_id:'77'};
+  await reconcile(f);
+  await reconcile(f);
+  f.context.payload.inputs={};
+  await reconcile(f);
+  assert.equal(f.dispatches.length,1);
+  assert.equal(f.dispatches[0].inputs.local_check_id,'77');
+});
+
+test('an explicit local retry revalidates the receipt after a failed attempt',async t=>{
+  const f=fixture();
+  const {default:receipt}=await import('../tools/local_review/receipt.cjs');
+  const url='https://github.com/org/repo/actions/runs/13/attempts/1';
+  f.runs.push({id:13,run_attempt:1,head_sha:f.pr.base.sha,status:'completed',conclusion:'failure',
+    display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha} local 77`});
+  f.statuses.push({context:'pr readiness',state:'failure',target_url:url});
+  const review={id:20,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:f.pr.head.sha,
+    body:'<!-- savior-local-review:77:digest -->'};
+  f.reviews.push(review);
+  f.github.rest.checks={listForRef:'checks'};
+  const read=f.github.paginate;
+  f.github.paginate=async method=>method==='checks'?[]:read(method);
+  const validate=t.mock.method(receipt,'validate_receipt',async()=>review.body);
+  await reconcile(f);
+  assert.equal(f.dispatches.length,0);
+  f.context.payload.inputs={pr_number:'1',local_check_id:'77'};
+  await reconcile(f);
+  await reconcile(f);
+  assert.equal(validate.mock.callCount(),1);
+  assert.deepEqual(f.dispatches.map(d=>d.inputs.local_check_id),['77']);
 });

@@ -1,0 +1,82 @@
+name: PR lint and unit tests
+on:
+  workflow_call:
+    inputs:
+      revision: {required: true, type: string}
+      suite: {required: true, type: string}
+permissions:
+  contents: read
+cache-mode: read
+jobs:
+  tooling:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.revision }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.13.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.16'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: type-check the reviewed native and host interfaces
+        run: |
+          npm exec --offline -- tsc -p tsconfig.contract.json
+          npm run types:fetch -- --check
+      - run: npm run branding:verify && npm run models:verify
+      - run: python3 -m pip install -r tools/adversarial_reviewer/requirements.txt
+      - run: python3 scripts/release/lint_workflows.py
+      - run: python3 -m unittest discover -s scripts/release
+      - run: python3 -m unittest discover -s tools/adversarial_reviewer
+      - run: python3 -m unittest discover -s tools/review_routing_research
+      - name: test JavaScript units
+        run: >-
+          node --test tests/authorize-validation.spec.mjs tests/cache-summary.spec.mjs
+          tests/ci-cancellation.spec.mjs tests/compatibility-window.spec.mjs tests/compatibility.spec.mjs
+          tests/dependabot-merge.spec.mjs tests/development-addon.spec.mjs tests/directories.spec.mjs
+          tests/documentation.spec.mjs tests/host-evidence.spec.mjs tests/model-cache.spec.mjs
+          tests/models.spec.mjs tests/release-signing.spec.mjs tests/review-transport.spec.mjs
+          tests/local-review.spec.mjs tests/pr-controller.spec.mjs
+          tests/pr-validation.spec.mjs tests/review-approval.spec.mjs tests/review-author-gate.spec.mjs
+          tests/review-pilot.spec.mjs tests/review-status.spec.mjs tests/workflow-policy.spec.mjs
+      - run: npm ci --prefix tools/host --no-audit --no-fund
+      - run: tools/host/node_modules/.bin/claude plugin test .
+  rust:
+    if: inputs.suite != 'none'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.suite == 'network' && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.revision }}
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.100.0
+          components: rustfmt,clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: native-${{ matrix.os }}-${{ runner.arch }}
+          save-if: false
+      - if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - if: inputs.suite == 'network'
+        run: |
+          cargo clippy --locked -p savior-network --all-targets -- -D warnings
+          cargo test --locked -p savior-network --lib --bins
+      - if: inputs.suite != 'network' && runner.os == 'Linux'
+        run: |
+          cargo clippy --locked --workspace --all-targets --features savior-review/judge,savior-review/inspector -- -D warnings
+          cargo test --locked --workspace --lib --bins --features savior-review/judge,savior-review/inspector
+      - if: runner.os == 'macOS'
+        run: cargo test --locked -p savior --features coreml --lib
+      - if: inputs.suite != 'network' && runner.os == 'Windows'
+        run: cargo test --locked -p savior-review --features judge --lib --bins

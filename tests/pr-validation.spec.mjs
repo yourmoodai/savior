@@ -44,22 +44,22 @@ test('a hosted budget stop leaves validation pending without starting builds',as
   const statuses=[];
   const results={review:{result:'success',outputs:{awaiting_local_review:'true'}},
     admission:{result:'success'},commits:{result:'success'},
-    verify:{result:'skipped'},qualification:{result:'skipped'},site:{result:'skipped'}};
+    unit_tests:{result:'success'}};
   const github={rest:{pulls:{get:async()=>({data:pr}),listReviews:'reviews'},
     repos:{getCombinedStatusForRef:async()=>({data:{statuses:[{context:'pr readiness',
       target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}]}}),
     createCommitStatus:async s=>statuses.push(s)}},paginate:async()=>[]};
   await execute({github,context,core:{},phase:'finish',binding,results});
   assert.equal(statuses.at(-1).state,'pending');
-  results.qualification.result='failure';
+  results.unit_tests.result='failure';
   await assert.rejects(execute({github,context,core:{},phase:'finish',binding,results}));
   assert.equal(statuses.at(-1).state,'failure');
 });
 test('failed and skipped required validation never establish readiness',async()=>{
-  for(const failure of ['review','admission','commits','verify','qualification','site']) {
+  for(const failure of ['review','admission','commits','unit_tests']) {
     for(const state of ['failure','cancelled','skipped']) {
       const statuses=[];
-      const results=Object.fromEntries(['review','admission','commits','verify','qualification','site'].map(k=>[k,{result:'success',outputs:{site_required:'true'}}]));
+      const results=Object.fromEntries(['review','admission','commits','unit_tests'].map(k=>[k,{result:'success',outputs:{approved:'true'}}]));
       results[failure].result=state;
       const github={rest:{pulls:{get:async()=>({data:pr}),listReviews:'reviews'},repos:{getCombinedStatusForRef:async()=>({data:{statuses:[{context:'pr readiness',target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}]}}),createCommitStatus:async s=>statuses.push(s)}},paginate:async()=>[approval]};
       await assert.rejects(execute({github,context,core:{},phase:'finish',binding,results}));
@@ -67,26 +67,21 @@ test('failed and skipped required validation never establish readiness',async()=
     }
   }
 });
-test('PR builds have explicit admission dependencies and read-only tokens',()=>{
+test('readiness waits for lint, unit tests and review without dispatching a product build',()=>{
   const workflow=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
-  assert.deepEqual(workflow.jobs.review.needs, ['start','admission']);
-  for(const job of ['verify','qualification','site']) {
-    assert.ok(workflow.jobs[job].needs.includes('review'));
-    assert.match(workflow.jobs[job].if,/needs.admission.outputs.metadata_only != 'true'/);
-    assert.match(workflow.jobs[job].if,/needs.review.outputs.approved == 'true'/);
-    assert.match(workflow.jobs[job].if,/needs.start.outputs.local_check != ''/);
-  }
-  assert.ok(workflow.jobs.readiness.needs.includes('review'));
-  assert.ok(workflow.jobs.readiness.needs.includes('qualification'));
-  for(const name of ['verify','qualification','site']) {
-    assert.ok(workflow.jobs[name].needs.includes('admission'));
-    assert.ok(Object.values(workflow.jobs[name].permissions).every(p=>p==='read'));
-  }
+  assert.deepEqual(workflow.jobs.review.needs,['start','admission']);
+  assert.deepEqual(workflow.jobs.unit_tests.needs,['start','admission']);
+  assert.ok(workflow.jobs.admission.needs.includes('preflight'));
   assert.ok(workflow.jobs.admission.needs.includes('commits'));
-  for(const name of ['verify','qualification','site','commit-messages']) {
-    const doc=yaml.load(readFileSync(`.github/workflows/${name}.yml`,'utf8'));
-    assert.ok(!Object.hasOwn(doc.on,'pull_request'));
-    assert.ok(Object.hasOwn(doc.on,'workflow_call'));
+  assert.deepEqual(workflow.jobs.readiness.needs,['start','review','admission','commits','unit_tests']);
+  for (const job of Object.values(workflow.jobs)) {
+    assert.doesNotMatch(job.uses || '',/\/(qualification|verify|site|native-stage)\.yml$/);
+  }
+  const units=yaml.load(readFileSync('.github/workflows/pr-unit-tests.yml','utf8'));
+  for (const job of Object.values(units.jobs)) {
+    for (const step of job.steps) {
+      assert.doesNotMatch(step.run || '',/npm run build|cargo build|docker build|--release/);
+    }
   }
 });
 
@@ -113,28 +108,28 @@ test('admission verifies merge parents and detects a concurrent head change',asy
       git:{getCommit:async()=>({data:{sha:'merge',parents:[{sha:'base'},{sha:scenario==='wrong_parent'?'other':'head'}]}})}},
       paginate:async api=>api==='reviews'?[approval]:[{filename:'site/templates/base.html'}]};
     const call=execute({github,context,core:{setOutput:(k,v)=>outputs[k]=v},phase:'admit',binding});
-    if(scenario==='valid') {await call;assert.equal(outputs.test_sha,'merge');assert.equal(outputs.site_required,'true');}
+    if(scenario==='valid') {await call;assert.equal(outputs.test_sha,'merge');assert.equal(outputs.native_suite,'workspace');}
     else {await assert.rejects(call);assert.equal(outputs.test_sha,undefined);}
   }
 });
 
-test('only an explicitly planned site skip can produce successful readiness',async()=>{
-  for(const required of ['true','false']) {
-    const statuses=[];
-    const results=Object.fromEntries(['review','admission','commits','verify','qualification','site'].map(k=>[k,{result:'success',outputs:{site_required:required}}]));
-    results.site.result='skipped';
-    const github={rest:{pulls:{get:async()=>({data:pr}),listReviews:'reviews'},repos:{getCombinedStatusForRef:async()=>({data:{statuses:[{context:'pr readiness',target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}]}}),createCommitStatus:async s=>statuses.push(s)}},paginate:async()=>[approval]};
-    const call=execute({github,context,core:{},phase:'finish',binding,results});
-    if(required==='false') {await call;assert.ok(statuses.every(s=>s.state==='success'));}
-    else await assert.rejects(call);
-  }
-});
-
-test('metadata-only readiness permits the three build skips after review',async()=>{
+test('failed release jobs cannot turn a passing unit and review gate yellow',async()=>{
   const statuses=[];
   const results={review:{result:'success',outputs:{approved:'true'}},commits:{result:'success'},
-    admission:{result:'success',outputs:{metadata_only:'true',site_required:'true'}},
-    verify:{result:'skipped'},qualification:{result:'skipped'},site:{result:'skipped'}};
+    admission:{result:'success',outputs:{}},unit_tests:{result:'success'},
+    qualification:{result:'failure'},site:{result:'cancelled'}};
+  const github={rest:{pulls:{get:async()=>({data:pr}),listReviews:'reviews'},repos:{
+    getCombinedStatusForRef:async()=>({data:{statuses:[{context:'pr readiness',target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}]}}),
+    createCommitStatus:async s=>statuses.push(s)}},paginate:async()=>[approval]};
+  await execute({github,context,core:{},phase:'finish',binding,results});
+  assert.deepEqual(statuses.map(s=>[s.context,s.state]),[['pr readiness','success']]);
+});
+
+test('metadata-only readiness requires passing preflight and current approval',async()=>{
+  const statuses=[];
+  const results={review:{result:'success',outputs:{approved:'true'}},commits:{result:'success'},
+    admission:{result:'success',outputs:{metadata_only:'true'}},
+    unit_tests:{result:'skipped'}};
   const github={rest:{pulls:{get:async()=>({data:pr}),listReviews:'reviews'},repos:{
     getCombinedStatusForRef:async()=>({data:{statuses:[{context:'pr readiness',
       target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}]}}),
@@ -145,9 +140,25 @@ test('metadata-only readiness permits the three build skips after review',async(
   results.review.outputs.approved='false';
   await assert.rejects(finish());
   results.review.outputs.approved='true';
-  results.qualification.result='failure';
+  results.unit_tests.result='failure';
   await assert.rejects(finish());
-  results.qualification.result='skipped';
+  results.unit_tests.result='skipped';
   delete results.admission.outputs.metadata_only;
   await assert.rejects(finish());
+});
+
+test('affected native tests fail broad for unknown files, renames and truncated listings',()=>{
+  const {native_suite}=require('../tools/ci/pr_validation.cjs');
+  for (const [paths,suite] of [
+    [['docs/design.md','site/a.html'],'none'],
+    [['crates/network/src/lib.rs','docs/design.md'],'network'],
+    [['crates/network/src/lib.rs','Cargo.lock'],'workspace'],
+    [['unknown'],'workspace'],[['crates/core/src/lib.rs'],'workspace'],
+  ]) {
+    assert.equal(native_suite(paths.map(filename=>({filename})),paths.length),suite);
+  }
+  assert.equal(native_suite([{filename:'site/data',previous_filename:'build.rs'}],1),'workspace');
+  assert.equal(native_suite([{filename:'site/data'}],2),'workspace');
+  const workflow=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
+  assert.equal(workflow.jobs.unit_tests.uses,'./.github/workflows/pr-unit-tests.yml');
 });

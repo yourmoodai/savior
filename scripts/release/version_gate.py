@@ -8,6 +8,8 @@ import re
 import subprocess
 import tomllib
 
+from configure_github import gh_api
+
 
 SEMVER = re.compile(
     r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
@@ -76,6 +78,29 @@ def validate_tag(root, ref, sha):
     return version
 
 
+def require_qualified_main(repository, revision, api=gh_api):
+    if not re.fullmatch(r'[0-9a-f]{40}', revision):
+        raise ValueError('invalid release revision')
+    prefix = f'repos/{repository}/actions'
+    runs = api(f'{prefix}/workflows/qualification.yml/runs?branch=main&head_sha={revision}&event=push&per_page=1')
+    for run in runs['workflow_runs']:
+        if (run['head_sha'] != revision or run['head_branch'] != 'main' or run['event'] != 'push'
+                or run['repository']['full_name'] != repository or run['conclusion'] != 'success'):
+            continue
+        endpoint = f"{prefix}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"
+        completed = set()
+        page = 1
+        while True:
+            jobs = api(endpoint + f'&page={page}')['jobs']
+            completed.update(job['name'] for job in jobs if job['conclusion'] == 'success')
+            if {'package', 'qualification'} <= completed:
+                return
+            if len(jobs) < 100:
+                break
+            page += 1
+    raise ValueError(f'main release qualification must pass for {revision} before publication')
+
+
 def reject_existing_release(repository, version):
     pages = json.loads(subprocess.check_output(
         ["gh", "api", f"repos/{repository}/releases", "--paginate", "--slurp"], text=True))
@@ -92,6 +117,7 @@ def main():
                             os.environ.get("GITHUB_SHA", ""))
                if args.tag else release_version(root))
     if args.tag:
+        require_qualified_main(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])
         reject_existing_release(os.environ["GITHUB_REPOSITORY"], version)
     print(f"version={version}")
 

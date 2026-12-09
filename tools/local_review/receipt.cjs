@@ -60,6 +60,12 @@ function assert_no_conflict(checks,reviews,pr) {
 async function validate_check({github,context,pr,id}) {
   if (context.eventName !== 'workflow_dispatch' || context.ref !== 'refs/heads/main' ||
       context.payload.repository.id !== repo_id || !/^[1-9]\d*$/.test(id)) throw Error('invalid local dispatch');
+  return validate_receipt({github,context,pr,id});
+}
+
+async function validate_receipt({github,context,pr,id}) {
+  if (context.ref!=='refs/heads/main' || context.payload.repository?.id!==repo_id || !/^[1-9]\d*$/.test(id))
+    throw Error('invalid local review target');
   const {data:check} = await github.rest.checks.get({...context.repo,check_run_id:Number(id)});
   const binding=receipt_binding(check.external_id);
   const artifact_id=binding.artifact_id;
@@ -75,4 +81,4 @@ async function validate_check({github,context,pr,id}) {
   return marker(check);
 }
 
-module.exports = {repository,repo_id,app_id,is_review_bot,latest_reviews,check_name,sha256,run_base,cost_run,receipt_id,receipt_binding,marker,assert_no_conflict,validate_check};
+module.exports = {repository,repo_id,app_id,is_review_bot,latest_reviews,check_name,sha256,run_base,cost_run,receipt_id,receipt_binding,marker,assert_no_conflict,validate_receipt,validate_check};

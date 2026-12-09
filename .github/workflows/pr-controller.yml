@@ -12,6 +12,9 @@ on:
       pr_number:
         description: Retry this PR; blank reconciles open PRs
         type: string
+      local_check_id:
+        description: Reconcile an existing local review without retrying hosted review
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -27,6 +30,7 @@ jobs:
       contents: read
       actions: write
       pull-requests: read
+      checks: read
       statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
