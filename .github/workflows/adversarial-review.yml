@@ -126,6 +126,13 @@ jobs:
               fs.writeFileSync('review-result/failure.json',JSON.stringify({reason:'spending_unresolved'}));
               throw error;
             }
+      - name: verify explicit PR spending approval
+        if: github.event.inputs.pr_budget_usd != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const {spending_approval} = require('./tools/adversarial_reviewer/approval.cjs');
+            core.exportVariable('SAVIOR_PR_ALLOWANCE', JSON.stringify(await spending_approval({github,context})));
       - name: estimate and authorize spending without inference
         id: preflight
         env:
@@ -139,6 +146,7 @@ jobs:
         with:
           script: |
             const handler=require('./tools/adversarial_reviewer/approval.cjs');
+            if (process.env.SAVIOR_PR_ALLOWANCE) await handler.spending_approval({github,context});
             await handler.record_failure(()=>handler.revalidate({
               github,context,number:process.env.PR_NUMBER,head:process.env.HEAD_SHA,
               base:process.env.BASE_SHA,bootstrap:process.env.BOOTSTRAP_CODEOWNERS,
@@ -161,6 +169,7 @@ jobs:
           role-duration-seconds: 3600
           role-session-name: savior-review-${{ github.run_id }}
       - name: qualify and assess
+        timeout-minutes: 10
         if: steps.preflight.outputs.spend == 'true'
         env:
           BEDROCK_REVIEW_ENABLED: ${{ needs.scope.outputs.enabled }}

@@ -4,6 +4,9 @@ Date: 2026-11-12
 
 ## Status
 
+[ADR 19](0019-bound-review-attempts.md) proposes an explicitly authorized PR
+cap for one dispatch under the same atomic reservation rules.
+
 Proposed. Per-call reservation accounting is implemented on `main`; this record
 does not establish formal policy acceptance or live qualification. Proposes
 superseding ADR 6's requirement that the whole remaining worst-case projection

@@ -17,6 +17,9 @@ on:
       local_check_id:
         description: Completed budget fallback App check
         type: string
+      pr_budget_usd:
+        description: Maintainer approval of an absolute PR spending cap in USD for this run
+        type: string
       review_model:
         description: Model to qualify for this run
         type: choice

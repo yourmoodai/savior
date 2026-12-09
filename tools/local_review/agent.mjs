@@ -12,6 +12,7 @@ const strings = fields => Object.fromEntries(fields.map(key=>[key,{type:'string'
 const rows = properties => ({type:'array',items:{type:'object',properties,required:Object.keys(properties)}});
 const schema = {type:'object', properties:{
   receipt:{type:'string'}, receipts:{type:'array',items:{type:'string'}},
+  groups:{type:'array',items:{type:'array',items:{type:'string'}}},
   request:{...rows(strings(['path','side'])),maxItems:context_request_limit},
   verdict:{type:'string',enum:['approve','changes_requested','incomplete']},
   coverage:rows(strings(['path','reason'])),
@@ -101,12 +102,17 @@ export function agent(name='agy',model=process.env.SAVIOR_REVIEW_MODEL) {
   const version = spawnSync(name,['--version'],{env,encoding:'utf8',timeout:15_000});
   if (version.status!==0) throw Error('cannot identify installed '+name);
   const identity = receipt.sha256(JSON.stringify([name,version.stdout.trim(),model,args,config_path,config,profile_settings,env.DEVELOPER_PROFILE,env.PATH]));
-  function infer(input, instructions) {
+  function turns(input, instructions) {
+    if (name!=='agy' || Buffer.byteLength(input)<=evidence_part_bytes) return 1;
+    return 1+Math.ceil(Buffer.byteLength(input.slice(instructions.length+1))/evidence_part_bytes);
+  }
+  function infer(input, instructions, timeout) {
     const cwd = mkdtempSync(join(tmpdir(),'savior-review-'));
     try {
       const session = name==='agy' ? agy_session(input,instructions) : null;
-      const result = spawnSync(name,args,{cwd,env,input:session?.stdin ?? input,encoding:'utf8',timeout:750_000,maxBuffer:2_000_000});
+      const result = spawnSync(name,args,{cwd,env,input:session?.stdin ?? input,encoding:'utf8',timeout,killSignal:'SIGKILL',maxBuffer:2_000_000});
       if (result.error || result.status!==0) {
+        if (result.error?.code==='ETIMEDOUT') throw Error('review incomplete: ten-minute inference deadline reached');
         if (/failed to authenticate|authentication required/i.test(result.stdout+' '+result.stderr))
           throw Error(name+' requires sign-in for the configured profile');
         throw Error(name+' review failed ('+(result.error?.code || result.status)+')');
@@ -117,5 +123,5 @@ export function agent(name='agy',model=process.env.SAVIOR_REVIEW_MODEL) {
       return parse_output(raw);
     } finally { rmSync(cwd,{recursive:true,force:true}); }
   }
-  return {name,identity,infer};
+  return {name,identity,infer,turns};
 }

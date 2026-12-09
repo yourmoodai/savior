@@ -35,10 +35,24 @@ author, a disabled reviewer, insufficient budget, missing spending evidence,
 failed qualification, or an infrastructure failure. A funding block is not a
 code finding and does not submit a formal request for changes.
 
-CI permits at most **$2 per PR lifetime** and **$5 per repository per UTC day**.
+CI defaults to **$2 per PR lifetime** and permits **$5 per repository per UTC day**.
 The PR identity is the repository and PR number: revisions, reruns, qualification,
 retries, verification, and summaries share that allowance. Midnight UTC resets
 the daily allowance only. Comments cannot increase either limit.
+
+When the PR allowance alone prevents the next call, a human with Maintain or
+Admin access may dispatch `pr-validation.yml` on `main`. Supply `pr_number`,
+the current `head_sha` and `base_sha`, and an absolute `pr_budget_usd` total
+above $2, up to the $11 pilot ceiling. Enter the total in whole cents, such as
+`3.25`. This authorizes the first attempt of that dispatch. Lifetime spending
+counts toward the total and every reservation still has to fit the repository
+day and shared pilot. The workflow records the approver and binding in the quote.
+
+Local assessment starts with the complete diff. The reviewer can return a
+whole-change verdict or assign related files to separate groups. The operator
+log shows sessions, submitted turns, bytes and seconds remaining. The harness
+stops at ten minutes or 32 turns. A fresh attempt needs a materially different
+plan or newly available evidence. [Review attempt limits](../../docs/adr/0019-bound-review-attempts.md).
 
 Before inference, the workflow projects the remaining cost using configured
 prices, full model context bounds, output limits, and all planned retries.
