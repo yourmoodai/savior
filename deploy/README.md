@@ -43,6 +43,8 @@ prefix in the same account. The script uses `jq` to inspect the saved plan.
 When creating a bucket it needs `s3:ListAllMyBuckets` to check for an existing
 bucket of the same name. Intentional adoption requires importing the existing
 bucket into the selected deployment state and reviewing its lifecycle changes.
+Existing stores must never have enabled versioning. The script checks this
+with `s3:GetBucketVersioning` before applying changes to a managed bucket.
 
 The writer roles accept GitHub OIDC subjects for `refs/heads/main`. Set
 `github_org` to the owner segment used in your tokens. For immutable subjects

@@ -99,16 +99,24 @@ if [[ "$confirm" != "apply" ]]; then
 fi
 
 check_state_paths
-bucket_to_create="$(tofu -chdir="$DEPLOY_DIR" show -json "$PLAN_FILE" | jq -r '
-  .resource_changes[] | select(.address == "aws_s3_bucket.artifact_store" and (.change.actions | index("create"))) |
-  .change.after.bucket // error("missing planned bucket name")')"
-if [[ -n "$bucket_to_create" ]]; then
+bucket_plan="$(tofu -chdir="$DEPLOY_DIR" show -json "$PLAN_FILE" | jq -er '
+  .resource_changes[] | select(.address == "aws_s3_bucket.artifact_store") | .change |
+  [(if (.actions | index("create")) then "create" else "existing" end), (.after.bucket // error("missing planned bucket name"))] | @tsv')"
+read -r bucket_action bucket <<< "$bucket_plan"
+if [[ "$bucket_action" == create ]]; then
   owned="$(aws s3api list-buckets --profile "$AWS_PROFILE" --region "$AWS_REGION" \
-    --prefix "$bucket_to_create" --query 'Buckets[].Name' --output json)"
-  exists="$(jq -er --arg bucket "$bucket_to_create" '
+    --prefix "$bucket" --query 'Buckets[].Name' --output json)"
+  exists="$(jq -er --arg bucket "$bucket" '
     if type == "array" then index($bucket) != null | tostring else error("invalid bucket inventory") end' <<<"$owned")"
   if [[ "$exists" == true ]]; then
     echo "error: bucket already exists in this account; import it intentionally before applying its lifecycle policy" >&2
+    exit 1
+  fi
+else
+  versioning="$(aws s3api get-bucket-versioning --profile "$AWS_PROFILE" --region "$AWS_REGION" \
+    --bucket "$bucket" --expected-bucket-owner "$account" --query 'Status || `"Unversioned"`' --output text)"
+  if [[ "$versioning" != Unversioned ]]; then
+    echo "error: deployment requires a bucket that has never enabled versioning" >&2
     exit 1
   fi
 fi
