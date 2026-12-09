@@ -85,7 +85,7 @@ async function enqueue({github, context}) {
     ref:'main', inputs:{pr_number:String(number)}});
   if (context.eventName === 'workflow_run') {
     const run = context.payload.workflow_run;
-    const titles = {pull_request_target:/^dependabot pr signal #([1-9]\d*)$/, pull_request_review:/^pr review signal #([1-9]\d*)$/};
+    const titles = {pull_request_target:/^dependabot pr signal #([1-9]\d*)$/, pull_request_review:/^dependabot review signal #([1-9]\d*)$/};
     const pattern = titles[run.event];
     if (!pattern) return;
     const from_title = pattern.exec(run.display_title || '');

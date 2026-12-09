@@ -162,7 +162,7 @@ test('backfill dispatches each Dependabot PR independently, including recently c
 test('lifecycle and review signals use GitHub PR metadata or the run title and verify the author',async()=>{
   const f=fixture();
   f.context.eventName='workflow_run';
-  const run={event:'pull_request_review',pull_requests:[{number:7}],display_title:'pr review signal #99',
+  const run={event:'pull_request_review',pull_requests:[{number:7}],display_title:'dependabot review signal #99',
     head_repository:{id:123},head_branch:'dependabot/npm'};
   f.pr.head.repo={id:123};
   f.pr.head.ref='dependabot/npm';
@@ -172,7 +172,7 @@ test('lifecycle and review signals use GitHub PR metadata or the run title and v
   f.context.payload={workflow_run:run};
   await notice.enqueue(f);
   run.pull_requests=[];
-  run.display_title='pr review signal #7';
+  run.display_title='dependabot review signal #7';
   await notice.enqueue(f);
   run.head_repository.id=456;
   await notice.enqueue(f);
