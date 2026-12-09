@@ -16,10 +16,10 @@ import validation from '../tools/ci/pr_validation.cjs';
 
 const {repository,repo_id,app_id,check_name,receipt_id,validate_check,marker}=receipt;
 test('local review binds reusable workflow evidence to its caller and pinned blobs',async()=>{
-  const caller='.github/workflows/pr-validation.yml', path='.github/workflows/review.yml';
+  const caller='.github/workflows/pr-validation.yml', path='.github/workflows/revue-équipe.yml';
   const sha='a'.repeat(40), tree_sha='b'.repeat(40), content='name: upstream\n';
   const oid=createHash('sha1').update('blob '+content.length+'\0'+content).digest('hex');
-  const changed='jobs:\n  review:\n    uses: "yourmoodai/code-review-\\x61ction/'+path+'@'+sha.toUpperCase()+'"';
+  const changed='Jobs:\n  review:\n    Uses: "yourmoodai/code-review-\\x61ction/'+path+'@'+sha.toUpperCase()+'"';
   const source={paths:[caller],available:[caller],patch:changed,read:(_,side)=>side==='new'?changed:null};
   const tree={sha:tree_sha,truncated:false,tree:[{path,type:'blob',mode:'100644',sha:oid,size:content.length}]};
   const blob={content:Buffer.from(content).toString('base64'),encoding:'base64'};
@@ -38,6 +38,8 @@ test('local review binds reusable workflow evidence to its caller and pinned blo
   tree.truncated=true;
   assert.throws(()=>workflow_evidence(source,key=>objects[key]),/incomplete workflow dependency tree/);
   assert.equal(workflow_evidence({...source,read:()=>changed.replace(sha.toUpperCase(),'main')},assert.fail).workflow_roots,undefined);
+  const repaired=workflow_evidence({...source,read:(_,side)=>side==='old'?'jobs: [':'jobs: {}'},assert.fail);
+  assert.deepEqual(repaired.workflow_parse_errors,[{caller,side:'old',reason:'previous workflow is invalid YAML'}]);
 });
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};

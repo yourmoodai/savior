@@ -3,7 +3,13 @@ import {execFileSync} from 'node:child_process';
 import {load} from 'js-yaml';
 
 const repository = 'yourmoodai/code-review-action';
-const pinned = /^yourmoodai\/code-review-action\/(\.github\/workflows\/[\w.-]+\.ya?ml)@([0-9a-f]{40})$/i;
+const pinned = /^yourmoodai\/code-review-action\/(\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml)@([0-9a-f]{40})$/i;
+
+function field(mapping,name) {
+  const keys=Object.keys(mapping || {}).filter(key=>key.toLowerCase()===name);
+  if (keys.length>1) throw Error('ambiguous workflow field: '+name);
+  return mapping?.[keys[0]];
+}
 
 function github_object(endpoint) {
   return JSON.parse(execFileSync('gh',['api','repos/'+repository+'/git/'+endpoint],{
@@ -13,14 +19,22 @@ function github_object(endpoint) {
 
 export function workflow_evidence(source, get=github_object) {
   const roots = [];
+  const parse_errors=[];
   const revisions = new Map();
   const external = new Map();
   for (const caller of source.paths.filter(p=>/^\.github\/workflows\/[^/]+\.ya?ml$/.test(p))) {
     for (const side of ['old','new']) {
       const text=source.read(caller,side);
       if (text===null) continue;
-      for (const job of Object.values(load(text)?.jobs || {})) {
-        const match=pinned.exec(job?.uses || '');
+      let workflow_data;
+      try { workflow_data=load(text); } catch(error) {
+        if (side==='new') throw error;
+        parse_errors.push({caller,side,reason:'previous workflow is invalid YAML'});
+        continue;
+      }
+      for (const job of Object.values(field(workflow_data,'jobs') || {})) {
+        const uses=field(job,'uses');
+        const match=typeof uses==='string' && pinned.exec(uses);
         if (!match) continue;
         const workflow=match[1],revision=match[2].toLowerCase();
         const prefix='github:'+repository+'@'+revision+'/';
@@ -48,8 +62,8 @@ export function workflow_evidence(source, get=github_object) {
       }
     }
   }
-  if (!roots.length) return source;
-  return {...source,workflow_roots:roots,available:[...source.available,...external.keys()],
+  if (!roots.length && !parse_errors.length) return source;
+  return {...source,workflow_roots:roots,workflow_parse_errors:parse_errors,available:[...source.available,...external.keys()],
     read(path,side) {
       const entry=external.get(path);
       if (!entry) return source.read(path,side);
