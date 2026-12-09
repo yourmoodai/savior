@@ -47,7 +47,7 @@ runs:
           sudo apt-get install -y -qq mold clang
         fi
         linker="$RUNNER_TEMP/savior-mold-linker"
-        printf '%s\n' '#!/bin/sh' 'exec clang -fuse-ld=mold "$@"' > "$linker"
+        printf '%s\n' '#!/bin/sh' 'exec clang "$@" -fuse-ld=mold' > "$linker"
         chmod 755 "$linker"
         {
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$linker"

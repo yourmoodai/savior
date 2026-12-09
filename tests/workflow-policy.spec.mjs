@@ -83,7 +83,7 @@ test('review dispatch controls reach the pinned reviewer and Linux linker setup 
   assert.equal(steps[linker].if,"runner.os == 'Linux'");
   assert.match(steps[linker].run,/command -v clang/);
   assert.doesNotMatch(steps[linker].run,/RUSTFLAGS/);
-  assert.match(steps[linker].run,/exec clang -fuse-ld=mold "\$@"/);
+  assert.match(steps[linker].run,/exec clang "\$@" -fuse-ld=mold/);
 });
 test('deploy lint authenticates GitHub.com plugin downloads in a dedicated step', () => {
   const workflow = load(readFileSync(new URL('../.github/workflows/deploy-check.yml', import.meta.url), 'utf8'));
