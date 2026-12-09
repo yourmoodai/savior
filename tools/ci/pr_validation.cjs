@@ -145,9 +145,10 @@ async function execute({github,context,core,phase,binding,results}) {
     if (files.length!==pr.changed_files) throw Error('incomplete pull request file list');
     const {classifyChangedFiles}=await import('../../scripts/ci/check-deploy-boundary.mjs');
     const paths=files.flatMap(file=>file.previous_filename ? [file.previous_filename,file.filename] : [file.filename]);
-    if (classifyChangedFiles(paths).mode==='mixed') throw Error('split infrastructure and application changes into separate pull requests');
-    core.setOutput('native_suite',native_suite(files,pr.changed_files));
-    core.setOutput('manifest_candidate',String(files.length>0 && files.length<3000 &&
+    const {mode}=classifyChangedFiles(paths);
+    if (mode==='mixed') throw Error('split infrastructure and application changes into separate pull requests');
+    core.setOutput('native_suite',mode==='deploy-only' ? 'deploy' : native_suite(files,pr.changed_files));
+    core.setOutput('manifest_candidate',String(mode!=='deploy-only' && files.length>0 && files.length<3000 &&
       files.every(f=>f.status==='modified' && /\.(json|toml)$/.test(f.filename))));
     assert_target((await github.rest.pulls.get(args)).data,target);
     core.setOutput('test_sha',merge.sha);

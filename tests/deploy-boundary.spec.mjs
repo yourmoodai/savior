@@ -57,12 +57,18 @@ test('the CLI rejects a rename across the deploy boundary', t => {
 });
 
 test('git uses forward slashes and preserves literal filename bytes', () => {
+  assert.throws(()=>classifyChangedFiles(['deploy']),/must be a directory/);
   assert.equal(classifyChangedFiles([]).mode, 'none');
   assert.equal(classifyChangedFiles(['deploy\\main.tf', ' deploy/main.tf']).mode, 'app-only');
   assert.equal(classifyChangedFiles(['deploy/file\nname.tf']).mode, 'deploy-only');
 });
 
 test('deploy leak check flags committed tfvars and 12-digit account ids', () => {
+  assert.deepEqual(checkDeployLeaks(['deploy/main.tf.json','deploy/staging/terraform.tfstate.backup'],
+    ()=>'{"account":"123456789012"}'),[
+    'possible hardcoded 12-digit aws account id in deploy/main.tf.json',
+    'forbidden state or plan file committed: deploy/staging/terraform.tfstate.backup',
+  ]);
   assert.deepEqual(
     checkDeployLeaks(
       ['deploy/local.tfvars', 'deploy/terraform.tfvars.example', 'deploy/main.tf'],

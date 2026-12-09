@@ -12,7 +12,8 @@ export function classifyChangedFiles(files) {
 
   for (const file of files) {
     if (!file) continue;
-    if (file === 'deploy' || file.startsWith(DEPLOY_PREFIX)) {
+    if (file === 'deploy') throw Error('deploy must be a directory');
+    if (file.startsWith(DEPLOY_PREFIX)) {
       deployFiles.push(file);
     } else {
       nonDeployFiles.push(file);
@@ -44,7 +45,11 @@ export function checkDeployLeaks(files, readText = (p) => readFileSync(p, 'utf8'
       continue;
     }
 
-    if (file.endsWith('.tf') || file.endsWith('.tfvars.example')) {
+    if (/(?:^|\/)(?:[^/]*\.tfstate(?:\..*)?|tfplan(?:\..*)?)$/.test(file)) {
+      violations.push(`forbidden state or plan file committed: ${file}`);
+      continue;
+    }
+    if (/\.(?:tf(?:\.json)?|tofu(?:\.json)?|tfvars\.example)$/.test(file)) {
       const text = readText(file);
       if (AWS_ACCOUNT_ID_RE.test(text)) {
         violations.push(`possible hardcoded 12-digit aws account id in ${file}`);
