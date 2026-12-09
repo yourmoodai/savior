@@ -259,6 +259,31 @@ test('an authorization outage updates an existing approval notice until access r
   assert.match(f.comments[0].body, /approval received/);
 });
 
+test('main and retargeted Dependabot PRs share a bounded comment worker pool', async()=>{
+  const f = dependabot_fixture();
+  const pulls = Array.from({length:12}, (_, i)=>({
+    ...f.pr, number:i+1, base:{...f.pr.base, ref:i < 6 ? 'main' : 'release'},
+  }));
+  f.context.eventName = 'schedule';
+  f.github.rest.pulls.get = async ({pull_number})=>({data:pulls[pull_number-1]});
+  f.github.rest.pulls.list = async ()=>({data:pulls, headers:{}});
+  const paginate = f.github.paginate;
+  f.github.paginate = (method, args)=>method === f.github.rest.pulls.list
+    ? pulls.filter(pr=>pr.base.ref === args.base) : paginate(method, args);
+  let active = 0, peak = 0;
+  const seen = [];
+  f.github.rest.issues.listComments = async ({issue_number})=>{
+    seen.push(issue_number);
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    return {data:[], headers:{}};
+  };
+  await reconcile(f);
+  assert.deepEqual([...seen].sort((a,b)=>a-b), pulls.map(pr=>pr.number));
+  assert.equal(peak, 4);
+});
+
 test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{
   for (const status of ['in_progress','completed']) {
     const f=fixture();

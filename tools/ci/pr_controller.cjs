@@ -222,22 +222,16 @@ module.exports = async function reconcile({github, context, core}) {
   }
   // Comments share a deadline after readiness, cancellations and dispatch have been reconciled.
   const request = {signal:AbortSignal.timeout(15_000)};
-  async function publish_notice(notice) {
-    try {
-      await update_dependabot_notice({github, context}, notice, request);
-    } catch (error) {
-      core.warning(`unable to update approval notice for pr #${notice.pr.number}: ${error.message}`);
-    }
-  }
-  const publications = notices.map(publish_notice);
-  if (context.eventName === 'schedule' || context.eventName === 'push') {
+  async function* candidates() {
+    yield* notices;
+    if (context.eventName !== 'schedule' && context.eventName !== 'push') return;
     const known = new Set(notices.map(notice=>notice.pr.number));
     try {
       for await (const page of request_pages(github.rest.pulls.list, {...context.repo, state:'open'}, request)) {
         for (const pr of page) {
           if (pr.base.ref !== 'main' && is_dependabot(pr) && !known.has(pr.number)) {
             known.add(pr.number);
-            publications.push(publish_notice({pr}));
+            yield {pr};
           }
         }
       }
@@ -245,5 +239,16 @@ module.exports = async function reconcile({github, context, core}) {
       core.warning(`unable to check retargeted dependabot notices: ${error.message}`);
     }
   }
-  await Promise.all(publications);
+  const queue = candidates();
+  async function publish_notices() {
+    for await (const notice of queue) {
+      if (request.signal.aborted) return;
+      try {
+        await update_dependabot_notice({github, context}, notice, request);
+      } catch (error) {
+        core.warning(`unable to update approval notice for pr #${notice.pr.number}: ${error.message}`);
+      }
+    }
+  }
+  await Promise.all(Array.from({length:4}, publish_notices));
 };
