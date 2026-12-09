@@ -10,11 +10,22 @@ import {workflow_evidence} from '../tools/local_review/workflow_evidence.mjs';
 import {assess} from '../tools/local_review/assess.mjs';
 import {agy_assessment, agy_session} from '../tools/local_review/agent.mjs';
 import {complete} from '../tools/local_review/run.mjs';
-import {outstanding_findings,review_evidence} from '../tools/local_review/evidence.mjs';
+import {cancelled_before_inference,outstanding_findings,review_evidence} from '../tools/local_review/evidence.mjs';
 import receipt from '../tools/local_review/receipt.cjs';
 import validation from '../tools/ci/pr_validation.cjs';
 
 const {repository,repo_id,app_id,check_name,receipt_id,validate_check,marker}=receipt;
+test('a cancelled run without a report needs complete proof that inference and publication were skipped',()=>{
+  const run={id:7,run_attempt:1,status:'completed',conclusion:'cancelled'};
+  const steps=['estimate and authorize spending without inference','preserve spending quote','persist pilot reservation',
+    'assume bedrock review role','qualify and assess','publish verdict'].map((name,i)=>({name,conclusion:i<2?'success':'skipped'}));
+  const job={...run,name:'review / adversarial verdict',run_id:7,steps};
+  assert.equal(cancelled_before_inference(run,[job]),true);
+  for (const jobs of [[],[job,job],[{...job,steps:steps.slice(1)}],[{...job,run_id:8}],
+    [{...job,steps:steps.map(s=>s.name==='qualify and assess'?{...s,conclusion:'success'}:s)}]])
+    assert.equal(cancelled_before_inference(run,jobs),false);
+  assert.equal(cancelled_before_inference({...run,run_attempt:2},[job]),false);
+});
 test('local review binds reusable workflow evidence to its caller and pinned blobs',async()=>{
   const caller='.github/workflows/pr-validation.yml', path='.github/workflows/revue-équipe.yml';
   const sha='a'.repeat(40), tree_sha='b'.repeat(40), content='name: upstream\n';

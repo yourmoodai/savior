@@ -47,8 +47,7 @@ export function workflow_evidence(source, get=github_object) {
           const sides=new Set();
           const caller_paths=new Set(source.available);
           for (const row of tree.tree) {
-            if (!['100644','100755'].includes(row.mode) || row.type!=='blob' ||
-                !/^(?:\.github\/workflows\/|reviewer\/)/.test(row.path) || !/^[0-9a-f]{40}$/.test(row.sha)) continue;
+            if (!['100644','100755'].includes(row.mode) || row.type!=='blob' || !/^[0-9a-f]{40}$/.test(row.sha)) continue;
             const path=prefix+row.path;
             if (caller_paths.has(path)) throw Error('ambiguous workflow dependency path');
             external.set(path,{oid:row.sha,size:row.size,sides});
