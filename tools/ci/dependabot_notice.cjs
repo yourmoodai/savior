@@ -57,19 +57,25 @@ async function publish({github, context}, number) {
   const thread = {...context.repo, issue_number:pr.number};
   const existing = await find_notice(github, thread, discovery);
   const verification = {signal:AbortSignal.timeout(60_000)};
-  const current = await read(verification);
-  if (!eligible(current)) return;
-  const message = await notice_message({github, context}, current, verification);
-  const body = marker + '\n' + message.text;
-  if ((existing || message.waiting) && existing?.body !== body) {
+  let current = await read(verification);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!eligible(current)) return;
+    const message = await notice_message({github, context}, current, verification);
+    const body = marker + '\n' + message.text;
     const publication = {signal:AbortSignal.timeout(30_000)};
     const fresh = await read(publication);
     if (fresh.head.sha !== current.head.sha || fresh.base.sha !== current.base.sha || fresh.base.ref !== current.base.ref ||
-        fresh.state !== current.state || fresh.draft !== current.draft) throw Error('pr changed while preparing approval notice');
-    if (existing) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request:publication});
-    else await create_notice(github, thread, body, publication);
+        fresh.state !== current.state || fresh.draft !== current.draft) {
+      current = fresh;
+      continue;
+    }
+    if (existing && existing.body !== body)
+      await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request:publication});
+    if (!existing && message.waiting) await create_notice(github, thread, body, publication);
+    if (message.error) throw message.error;
+    return;
   }
-  if (message.error) throw message.error;
+  throw Error('pr changed repeatedly while preparing approval notice');
 }
 
 async function create_notice(github, thread, body, request) {

@@ -122,7 +122,7 @@ test('the current PR and reviews supersede stale events and copied comment marke
   assert.deepEqual(f.edits,[2,2,2,2]);
 });
 
-test('a comment on a later page is reused and a PR change before writing aborts cleanly',async()=>{
+test('a comment on a later page follows a PR closure during verification',async()=>{
   const f=fixture();
   await f.publish();
   const pages=[];
@@ -139,9 +139,28 @@ test('a comment on a later page is reused and a PR change before writing aborts 
   const get=f.github.rest.pulls.get;
   let reads=0;
   f.github.rest.pulls.get=async()=>{if(++reads===3) f.pr.state='closed'; return get();};
-  await assert.rejects(f.publish(),/pr changed/);
+  await f.publish();
   assert.match(f.comments[0].body,/inactive/);
   assert.equal(f.comments.length,1);
+});
+
+test('a moving base is reverified and repeated changes bound the number of attempts',async()=>{
+  const f=fixture();
+  const list=f.github.rest.pulls.listReviews;
+  let changes=1, checks=0;
+  f.github.rest.pulls.listReviews=async args=>{
+    checks++;
+    if(changes-->0) f.pr.base.sha=String(checks).padStart(40,'0');
+    return list(args);
+  };
+  await f.publish();
+  assert.equal(checks,2);
+  assert.equal(f.comments.length,1);
+  f.submit('owner',2);
+  changes=4;
+  await assert.rejects(f.publish(),/changed repeatedly/);
+  assert.equal(checks,5);
+  assert.deepEqual(f.edits,[]);
 });
 
 test('an exhausted verification deadline can still correct an existing approval notice',async t=>{
