@@ -125,7 +125,24 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
       const metadata_only=results?.admission?.outputs?.metadata_only==='true';
       const required=['commits','admission'];
       const failed=required.filter(name=>results?.[name]?.result!=='success');
-      if (results?.unit_tests?.result!==(metadata_only ? 'skipped' : 'success')) failed.push('unit tests');
+      if (results?.unit_tests?.result!==(metadata_only ? 'skipped' : 'success')) {
+        let detail='unit tests';
+        if (phase==='finish') {
+          try {
+            const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
+              {...context.repo,run_id:context.runId,attempt_number:Number(target.attempt),per_page:100});
+            const problems=jobs.filter(j=>j.name.startsWith('unit_tests / ') &&
+              ['failure','cancelled','timed_out','startup_failure','action_required'].includes(j.conclusion));
+            if (problems.length) detail+=': '+problems.map(job=>{
+              const unassigned=job.conclusion==='cancelled' && !job.runner_name && !job.runner_id && !job.steps?.length;
+              return job.name.slice('unit_tests / '.length)+' '+job.conclusion+(unassigned?' before runner assignment':'');
+            }).join(', ');
+          } catch {
+            core.warning?.('unable to load unit test job details');
+          }
+        }
+        failed.push(detail);
+      }
       if (failed.length) throw Error('required checks failed: '+failed.join(', '));
       if (!local) {
         try {

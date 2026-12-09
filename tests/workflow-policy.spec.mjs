@@ -63,6 +63,46 @@ function documents(uses=pinned) {
     '.github/actions/example/action.yml':{name:'example',description:'fixture',
       runs:{using:'composite',steps:[{uses}]}}};
 }
+test('review dispatch controls reach the pinned reviewer and Linux linker setup preserves caller flags',()=>{
+  const read = path => load(readFileSync(new URL('../.github/'+path,import.meta.url),'utf8'));
+  const review=read('workflows/pr-validation.yml').jobs.review;
+  const discovery=read('workflows/reviewer-model-discovery.yml').jobs.discover;
+  const trust=JSON.parse(readFileSync(new URL('../tools/adversarial_reviewer/iam/trust.json',import.meta.url),'utf8'));
+  assert.equal(review.with.review_config_dir,'tools/adversarial_reviewer');
+  for (const job of [review,discovery]) {
+    assert.equal(job.with.reviewer_ref,job.uses.split('@')[1]);
+    assert.equal(job.with.allowed_account_ids,trust.Statement[0].Principal.Federated.split(':')[4]);
+  }
+  for (const input of ['pr_number','pr_budget_usd','review_model','review_plan','qualify_routing'])
+    assert.equal(review.with[input], '${{ inputs.'+input+' }}');
+  const steps=read('actions/release-build/action.yml').runs.steps;
+  const sources=steps.findIndex(step=>step.uses==='./.github/actions/ensure-apt-sources');
+  const linker=steps.findIndex(step=>step.name==='enable mold fast linker');
+  assert.ok(sources>=0 && sources<linker);
+  assert.equal(steps[sources].if,"runner.os == 'Linux'");
+  assert.equal(steps[linker].if,"runner.os == 'Linux'");
+  assert.match(steps[linker].run,/command -v clang/);
+  assert.doesNotMatch(steps[linker].run,/RUSTFLAGS/);
+  assert.match(steps[linker].run,/exec clang "\$@" -fuse-ld=mold/);
+});
+test('deploy lint authenticates GitHub.com plugin downloads in a dedicated step', () => {
+  const workflow = load(readFileSync(new URL('../.github/workflows/deploy-check.yml', import.meta.url), 'utf8'));
+  const {steps} = workflow.jobs.opentofu;
+  const install = steps.findIndex(step => step.env?.GITHUB_TOKEN_github_com);
+  const candidate = steps.findIndex(step => step.with?.ref === '${{ inputs.revision || github.sha }}');
+  assert.ok(install > 0 && install < candidate);
+  assert.equal(steps[0].with.ref, '${{ github.event.pull_request.base.sha || github.sha }}');
+  assert.equal(steps[install]['working-directory'], steps[0].with.path);
+  assert.ok(steps.slice(0, install).every(step => step.uses && !step.uses.startsWith('./')));
+  assert.match(steps[install].env.GITHUB_TOKEN_github_com, /head\.repo\.full_name == github\.repository/);
+  assert.match(steps[install].run, /tflint .*--init/);
+  assert.equal(steps[install]['continue-on-error'], true);
+  const validation = steps.find(step => step.run?.includes('tofu -chdir="$module" validate'));
+  assert.match(validation.run, /tflint --chdir=/);
+  assert.equal(validation.env, undefined);
+  assert.notEqual(validation['continue-on-error'], true);
+});
+
 test('pin policy includes dependencies inside composites and update coverage',()=>{
   policy.validate(documents(),dependabot,'1.99.1');
   assert.throws(()=>policy.validate(documents('actions/example@v1'),dependabot,'1.99.1'),/full commit sha/);
