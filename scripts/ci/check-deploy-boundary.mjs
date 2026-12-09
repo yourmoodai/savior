@@ -6,16 +6,11 @@ import {pathToFileURL} from 'node:url';
 const DEPLOY_PREFIX = 'deploy/';
 const AWS_ACCOUNT_ID_RE = /\b\d{12}\b/;
 
-export function normalizePath(filePath) {
-  return filePath.replace(/\\/g, '/').replace(/^\.\//, '');
-}
-
 export function classifyChangedFiles(files) {
   const deployFiles = [];
   const nonDeployFiles = [];
 
-  for (const raw of files) {
-    const file = normalizePath(raw.trim());
+  for (const file of files) {
     if (!file) continue;
     if (file === 'deploy' || file.startsWith(DEPLOY_PREFIX)) {
       deployFiles.push(file);
@@ -38,8 +33,7 @@ export function classifyChangedFiles(files) {
 
 export function checkDeployLeaks(files, readText = (p) => readFileSync(p, 'utf8')) {
   const violations = [];
-  for (const raw of files) {
-    const file = normalizePath(raw.trim());
+  for (const file of files) {
     if (!file.startsWith(DEPLOY_PREFIX)) continue;
 
     if (
@@ -69,8 +63,8 @@ function writeGitHubOutput(name, value) {
 function main() {
   const args = process.argv.slice(2);
   if (args[0] === '--check-leaks') {
-    const tracked = execFileSync('git', ['ls-files', DEPLOY_PREFIX], {encoding: 'utf8'})
-      .split(/\r?\n/)
+    const tracked = execFileSync('git', ['ls-files', '-z', '--', DEPLOY_PREFIX], {encoding: 'utf8'})
+      .split('\0')
       .filter(Boolean);
     const violations = checkDeployLeaks(tracked);
     if (violations.length > 0) {
@@ -88,10 +82,10 @@ function main() {
 
   const output = execFileSync(
     'git',
-    ['diff', '--name-only', `${baseRef}...${headRef}`],
+    ['diff', '--no-renames', '--name-only', '-z', `${baseRef}...${headRef}`, '--'],
     {encoding: 'utf8'},
   );
-  const files = output.split(/\r?\n/).filter(Boolean);
+  const files = output.split('\0').filter(Boolean);
   const result = classifyChangedFiles(files);
 
   if (result.mode === 'mixed') {

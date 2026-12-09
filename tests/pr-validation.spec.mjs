@@ -131,11 +131,12 @@ test('every main push supersedes its previous build, and closing a PR retires it
 });
 
 test('admission verifies merge parents and detects a concurrent head change',async()=>{
-  for(const scenario of ['valid','wrong_parent','head_changed']) {
+  for(const scenario of ['valid','wrong_parent','head_changed','mixed_rename','incomplete']) {
     let reads=0; const outputs={};
-    const github={rest:{pulls:{get:async()=>({data:scenario==='head_changed' && reads++>0 ? {...pr,head:{sha:'new'}} : pr}),listReviews:'reviews',listFiles:'files'},
+    const pull={...pr,changed_files:scenario==='incomplete' ? 2 : 1};
+    const github={rest:{pulls:{get:async()=>({data:scenario==='head_changed' && reads++>0 ? {...pull,head:{sha:'new'}} : pull}),listReviews:'reviews',listFiles:'files'},
       git:{getCommit:async()=>({data:{sha:'merge',parents:[{sha:'base'},{sha:scenario==='wrong_parent'?'other':'head'}]}})}},
-      paginate:async api=>api==='reviews'?[approval]:[{filename:'site/templates/base.html'}]};
+      paginate:async api=>api==='reviews'?[approval]:[{filename:'crates/core/src/lib.rs',previous_filename:scenario==='mixed_rename'?'deploy/base.tf':undefined}]};
     const call=execute({github,context,core:{setOutput:(k,v)=>outputs[k]=v},phase:'admit',binding});
     if(scenario==='valid') {await call;assert.equal(outputs.test_sha,'merge');assert.equal(outputs.native_suite,'workspace');}
     else {await assert.rejects(call);assert.equal(outputs.test_sha,undefined);}

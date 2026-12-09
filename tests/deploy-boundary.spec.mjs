@@ -1,9 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  classifyChangedFiles,
-  checkDeployLeaks,
-} from '../scripts/ci/check-deploy-boundary.mjs';
+import {execFileSync, spawnSync} from 'node:child_process';
+import {mkdtempSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {classifyChangedFiles, checkDeployLeaks} from '../scripts/ci/check-deploy-boundary.mjs';
 
 test('deploy-only changes are classified as deploy-only', () => {
   const res = classifyChangedFiles([
@@ -36,9 +38,28 @@ test('mixed deploy and application changes are rejected as mixed', () => {
   assert.deepEqual(res.nonDeployFiles, ['crates/core/src/lib.rs']);
 });
 
-test('windows paths and empty diffs are normalized', () => {
+test('the CLI rejects a rename across the deploy boundary', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'savior-deploy-boundary-'));
+  t.after(() => rmSync(cwd, {recursive:true, force:true}));
+  const git = (...args) => execFileSync('git', ['-c','user.name=test','-c','user.email=test@example.invalid',
+    '-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...args], {cwd, stdio:'pipe'});
+  git('init','-q');
+  writeFileSync(join(cwd,'app.tf'),'fixture\n');
+  git('add','app.tf');
+  git('commit','-qm','original');
+  mkdirSync(join(cwd,'deploy'));
+  git('mv','app.tf','deploy/main.tf');
+  git('commit','-qm','move');
+  const cli=fileURLToPath(new URL('../scripts/ci/check-deploy-boundary.mjs',import.meta.url));
+  const result=spawnSync(process.execPath,[cli,'HEAD^','HEAD'],{cwd,encoding:'utf8'});
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/split infrastructure and application changes/);
+});
+
+test('git uses forward slashes and preserves literal filename bytes', () => {
   assert.equal(classifyChangedFiles([]).mode, 'none');
-  assert.equal(classifyChangedFiles(['deploy\\main.tf']).mode, 'deploy-only');
+  assert.equal(classifyChangedFiles(['deploy\\main.tf', ' deploy/main.tf']).mode, 'app-only');
+  assert.equal(classifyChangedFiles(['deploy/file\nname.tf']).mode, 'deploy-only');
 });
 
 test('deploy leak check flags committed tfvars and 12-digit account ids', () => {
