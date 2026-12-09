@@ -32,10 +32,19 @@ pub struct Submission<'a> {
 
 pub fn begin_submission(source: &str) -> Result<Submission<'_>> {
     validate_text(source)?;
-    let id = NEXT_SUBMISSION
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
-        .map_err(|_| Error::InvalidInput)?;
+    let id = next_submission_id(&NEXT_SUBMISSION)?;
     Ok(Submission { source, id })
+}
+
+fn next_submission_id(counter: &AtomicU64) -> Result<u64> {
+    let mut current = counter.load(Ordering::Relaxed);
+    loop {
+        let next = current.checked_add(1).ok_or(Error::InvalidInput)?;
+        match counter.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(id) => return Ok(id),
+            Err(observed) => current = observed,
+        }
+    }
 }
 
 impl<'a> Submission<'a> {
@@ -128,6 +137,19 @@ impl<'a> Submission<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exhausted_ids_cannot_be_reissued() {
+        let counter = AtomicU64::new(u64::MAX - 1);
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| next_submission_id(&counter));
+            let second = next_submission_id(&counter);
+            let results = [first.join().unwrap(), second];
+            assert!(results.contains(&Ok(u64::MAX - 1)));
+            assert!(results.contains(&Err(Error::InvalidInput)));
+        });
+        assert_eq!(next_submission_id(&counter), Err(Error::InvalidInput));
+    }
 
     #[test]
     fn adjacent_words_and_duplicate_windows_preserve_bytes() {

@@ -1,17 +1,24 @@
 use crate::{
-    LabResult,
+    Observation, Outcome,
     encoder::{Logits, label},
 };
 use savior::editing::{Edit, Submission};
-use serde_json::{Value, json};
+use serde::Serialize;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
-pub fn decode(
+#[derive(Serialize)]
+pub(super) struct EditEvidence {
+    kind: String,
+    start: usize,
+    end: usize,
+}
+
+pub(super) fn decode(
     submission: Submission<'_>,
     offsets: &[(usize, usize)],
     logits: &Logits,
-) -> LabResult<Value> {
+) -> Observation<EditEvidence> {
     let text = submission.source();
     let words: Vec<_> = text
         .unicode_word_indices()
@@ -20,7 +27,11 @@ pub fn decode(
     let mut edits = Vec::new();
     let mut evidence = Vec::new();
     let mut propose = |r: Range<usize>, e| {
-        evidence.push(json!({"kind":format!("{e:?}"),"start":r.start,"end":r.end}));
+        evidence.push(EditEvidence {
+            kind: format!("{e:?}"),
+            start: r.start,
+            end: r.end,
+        });
         edits.push(submission.propose(r, e));
     };
     let mut removed: Option<Range<usize>> = None;
@@ -28,7 +39,10 @@ pub fn decode(
     let mut abstain = None;
     for (i, &(a, b)) in offsets.iter().enumerate() {
         if a >= b || text.get(a..b).is_none() || (i > 0 && offsets[i - 1].1 > a) {
-            return Ok(json!({"error":"unsafe_token_offsets","proposals":evidence}));
+            return Observation {
+                outcome: Outcome::Error("unsafe_token_offsets".into()),
+                proposals: evidence,
+            };
         }
         let w = label(&logits["word"][i]);
         let c = label(&logits["context"][i]);
@@ -66,11 +80,15 @@ pub fn decode(
     if let Some(r) = removed {
         propose(r, Edit::RemoveAside);
     }
-    if let Some(code) = abstain {
-        return Ok(json!({"error":code,"proposals":evidence}));
+    let outcome = match abstain {
+        Some(code) => Outcome::Error(code.into()),
+        None => match submission.apply(edits) {
+            Ok(output) => Outcome::Output(output),
+            Err(e) => Outcome::Error(e.to_string()),
+        },
+    };
+    Observation {
+        outcome,
+        proposals: evidence,
     }
-    Ok(match submission.apply(edits) {
-        Ok(output) => json!({"output":output,"proposals":evidence}),
-        Err(e) => json!({"error":e.to_string(),"proposals":evidence}),
-    })
 }

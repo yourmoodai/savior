@@ -73,9 +73,9 @@ dc49880d64a0871bee7ec78e316796a714d43b581e34c84d25bce06c086d1c3d https://dl-cdn.
 7e48c2bbea516c1b97887e6d9cb50e772de9e61e0aa31c4e042cc34df07a3016 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/rhash-libs-1.4.6-r0.apk
 37776aa84fe45e5f8430df347050e1e11b750e892a88b9ee24d479776f0594d8 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/samurai-1.2-r8.apk
 fb3aba7485ba455883488f02569995c8ba8003638c5d36b7d8fdd1241d219a6e https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/scanelf-1.3.9-r1.apk
-b39d8d73c1208838a436f2d481ba605b52a095f8d6ff781556eafc81cd1a13e9 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/sqlite-libs-3.53.4-r0.apk
+eca7a0df6fcb81a895c2700bc862ee24ba96610f894eee9ba1ca2601473e07e9 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/sqlite-libs-3.54.1-r0.apk
 35ae2327d35ec12592ee3e46718dbcb42cac665ec16a1b0b430c331cd4628a97 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/ssl_client-1.37.0-r32.apk
-9be375832e747afe14f98e400e8b55d8f6fde25e41663090c81600628daab093 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/xz-libs-5.8.4-r0.apk
+1aeb4822fb375c07d32d35170993a31a1c533b270ee6f408eb0c117b65782476 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/xz-libs-5.8.5-r0.apk
 d3e30d012a3445222b0b4a28f1d4d97ce67387f8b48561921111696da174f0de https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/zlib-1.4-r0.apk
 a74c9e3ca4e52700066c6cfee6a965dc1bc2e5e7896f987625afd9fdb121ada3 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/zlib-dev-1.4-r0.apk
 4f1eadcfaa4c63dbb4b5560aa7d3103f624207c6274f2b19530aa1f811e3c130 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/zstd-1.6.0-r1.apk

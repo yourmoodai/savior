@@ -3,12 +3,37 @@ mod decode;
 mod encoder;
 use encoder::{Encoder, Logits, tokenizer};
 use savior::{ModelDetector, ReplacementMode, artifact_digest, rewrite};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::{Value, to_value};
 use std::{fs, path::Path, time::Instant};
 use tokenizers::Tokenizer;
 type LabResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const FIXTURES: &str = include_str!("../../../../../tests/fixtures/prompt-editing.jsonl");
 const BASE: &str = ".cache/models/prompt-edit-tiny";
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Outcome {
+    Output(String),
+    Error(String),
+}
+
+#[derive(Serialize)]
+struct Observation<T> {
+    #[serde(flatten)]
+    outcome: Outcome,
+    proposals: Vec<T>,
+}
+
+#[derive(Serialize)]
+struct ScreenReport {
+    mode: String,
+    scenario: String,
+    load_ms: f64,
+    rows: Vec<Value>,
+    reference_max_logit_error: Option<f64>,
+    qualified: bool,
+}
 
 enum Models {
     Shared(Encoder),
@@ -71,7 +96,7 @@ fn compare_reference(
     } {
         let row = &reference[name];
         let encoding = tokenizer.encode(row["text"].as_str().ok_or("invalid_reference")?, false)?;
-        if json!(encoding.get_offsets()) != row["offsets"] {
+        if to_value(encoding.get_offsets())? != row["offsets"] {
             return Err("offset_parity_failed".into());
         }
         let predictions = model.forward(encoding.get_ids())?;
@@ -156,18 +181,23 @@ fn main() -> LabResult<()> {
             let mut observed = if let Some(model) = &mut baseline {
                 let threshold = model.threshold();
                 match rewrite(model, &text, threshold, &ReplacementMode::Omit) {
-                    Ok(r) => json!({"output":r.text,"proposals":r.spans}),
-                    Err(e) => json!({"error":e.to_string()}),
+                    Ok(r) => to_value(Observation {
+                        outcome: Outcome::Output(r.text),
+                        proposals: r.spans,
+                    })?,
+                    Err(e) => to_value(Outcome::Error(e.to_string()))?,
                 }
             } else if let Some((tokenizer, model)) = &candidate {
                 let submission = savior::editing::begin_submission(&text)?;
                 let encoding = tokenizer.encode(submission.source(), false)?;
                 if encoding.is_empty() || encoding.len() > 20000 {
-                    json!({"error":"invalid_input"})
+                    to_value(Outcome::Error("invalid_input".into()))?
                 } else {
                     match model.forward(encoding.get_ids()) {
-                        Ok(logits) => decode::decode(submission, encoding.get_offsets(), &logits)?,
-                        Err(e) => json!({"error":e.to_string()}),
+                        Ok(logits) => {
+                            to_value(decode::decode(submission, encoding.get_offsets(), &logits))?
+                        }
+                        Err(e) => to_value(Outcome::Error(e.to_string()))?,
                     }
                 }
             } else {
@@ -176,18 +206,13 @@ fn main() -> LabResult<()> {
             let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
             if scenario != "holdout" {
                 let unchanged = observed["output"].as_str() == Some(&text);
-                observed
-                    .as_object_mut()
-                    .ok_or("invalid_result")?
-                    .remove("output");
-                observed
-                    .as_object_mut()
-                    .ok_or("invalid_result")?
-                    .remove("proposals");
-                observed["unchanged"] = json!(unchanged);
+                let fields = observed.as_object_mut().ok_or("invalid_result")?;
+                fields.remove("output");
+                fields.remove("proposals");
+                fields.insert("unchanged".into(), unchanged.into());
             }
-            observed["id"] = json!(id);
-            observed["elapsed_ms"] = json!(elapsed_ms);
+            observed["id"] = Value::from(id.as_str());
+            observed["elapsed_ms"] = Value::from(elapsed_ms);
             rows.push(observed);
         }
     }
@@ -201,7 +226,14 @@ fn main() -> LabResult<()> {
     };
     println!(
         "{}",
-        json!({"mode":mode,"scenario":scenario,"load_ms":load_ms,"rows":rows,"reference_max_logit_error":parity,"qualified":false})
+        serde_json::to_string(&ScreenReport {
+            mode,
+            scenario,
+            load_ms,
+            rows,
+            reference_max_logit_error: parity.map(f64::from),
+            qualified: false,
+        })?
     );
     Ok(())
 }
