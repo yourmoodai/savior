@@ -137,7 +137,23 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
     await reconcile(f);
     assert.equal(f.statuses.length,count);
   }
+  f.reviews.length=0;
+  f.reviews.push({id:2,user:{id:2,type:'Bot',login:'github-actions[bot]'},state:'APPROVED',commit_id:f.pr.head.sha,
+    body:`<!-- savior-assessment:${f.pr.head.sha}:${f.pr.base.sha}:15:1 -->`});
+  f.statuses.push({context:'pr readiness',state:'success',target_url:url});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'success');
+  const ahead=url.replace('attempts/1','attempts/2');
+  f.statuses.push({context:'pr readiness',state:'pending',target_url:ahead});
+  f.github.rest.actions.getWorkflowRun=async()=>({data:newer});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).target_url,ahead);
   assert.deepEqual(f.dispatches,[]);
+  f.context.payload.inputs={pr_number:'1'};
+  f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status:404});};
+  await reconcile(f);
+  assert.equal(f.dispatches.length,1);
+  assert.equal(f.statuses.at(-1).target_url,ahead);
 });
 
 test('contributor waits without dispatch; a stale run is cancelled', async()=>{
