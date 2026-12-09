@@ -112,8 +112,9 @@ test('the current PR and reviews supersede stale events and copied comment marke
   await f.publish();
   assert.match(own.body,/maintainer must approve/);
   f.github.rest.pulls.listReviews=async()=>{throw Error('unavailable');};
-  await f.publish();
+  await assert.rejects(f.publish(),/unavailable/);
   assert.match(own.body,/could not verify approval/);
+  await assert.rejects(f.publish(),/unavailable/);
   f.pr.state='closed';
   await f.publish();
   assert.match(own.body,/inactive/);

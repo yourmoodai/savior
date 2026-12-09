@@ -60,17 +60,18 @@ async function publish({github, context}, number) {
   const current = await read();
   if (!eligible(current)) return;
   const message = await notice_message({github, context}, current, request);
-  if (!existing && message.error) throw message.error;
-  if (!existing && !message.waiting) return;
   const body = marker + '\n' + message.text;
-  if (existing?.body === body) return;
-  const fresh = await read();
-  if (fresh.head.sha !== current.head.sha || fresh.base.sha !== current.base.sha || fresh.base.ref !== current.base.ref ||
-      fresh.state !== current.state || fresh.draft !== current.draft) throw Error('pr changed while preparing approval notice');
-  if (existing) {
-    await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request});
-    return;
+  if ((existing || message.waiting) && existing?.body !== body) {
+    const fresh = await read();
+    if (fresh.head.sha !== current.head.sha || fresh.base.sha !== current.base.sha || fresh.base.ref !== current.base.ref ||
+        fresh.state !== current.state || fresh.draft !== current.draft) throw Error('pr changed while preparing approval notice');
+    if (existing) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request});
+    else await create_notice(github, thread, body, request);
   }
+  if (message.error) throw message.error;
+}
+
+async function create_notice(github, thread, body, request) {
   try {
     await github.rest.issues.createComment({...thread, body, request});
   } catch (error) {

@@ -15,7 +15,8 @@ test('Dependabot notifications use trusted main and serialize all writes for eac
   assert.deepEqual(signal.on.pull_request_target.types, ['opened','reopened','synchronize','ready_for_review','converted_to_draft','edited','closed']);
   assert.deepEqual(signal.permissions, {});
   assert.deepEqual(Object.keys(signal.jobs.signal.steps[0]), ['run']);
-  assert.equal(signal['run-name'], 'dependabot pr signal #${{ github.event.pull_request.number }}');
+  assert.match(signal['run-name'], /pull_request\.user\.login == 'dependabot\[bot\]' && format\('dependabot pr signal #\{0\}', github\.event\.pull_request\.number\) \|\| 'pull request update'/);
+  assert.match(workflow.jobs.enqueue.if, /startsWith\(github\.event\.workflow_run\.display_title, 'dependabot pr signal #'\)/);
   assert.deepEqual(workflow.on.workflow_run.workflows, ['dependabot pr signal','pr review signal']);
   assert.equal(workflow.on.pull_request_target, undefined);
   assert.equal(read('pr-review-signal.yml')['run-name'], 'pr review signal #${{ github.event.pull_request.number }}');
