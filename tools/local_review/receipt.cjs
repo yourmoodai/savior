@@ -121,7 +121,8 @@ async function current_verdict({github,context,pr,id}) {
   try {
     stamp = await validate_receipt({github,context,pr,id:check},review.state === 'APPROVED' ? 'success' : 'failure');
   } catch (error) {
-    if (error instanceof InvalidReviewReceipt) return;
+    // A deleted issuer, check, run or artifact can no longer attest to this verdict.
+    if (error instanceof InvalidReviewReceipt || error.status === 404 || error.status === 410) return;
     throw error;
   }
   const fresh = (await github.rest.pulls.get(args)).data;
