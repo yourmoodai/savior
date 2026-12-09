@@ -33,7 +33,7 @@ pub(crate) fn connect_named(profile: &Path, name: &str) -> io::Result<UnixStream
 pub(crate) struct Listener {
     listener: std::os::unix::net::UnixListener,
     path: std::path::PathBuf,
-    _lock: std::fs::File,
+    lock: std::fs::File,
 }
 
 #[cfg(any(feature = "watch", feature = "inspector", test))]
@@ -79,7 +79,7 @@ impl Listener {
         let listener = Self {
             listener,
             path,
-            _lock: lock,
+            lock,
         };
         std::fs::set_permissions(&listener.path, std::fs::Permissions::from_mode(0o600))
             .map_err(|_| "watch_unavailable")?;
@@ -106,5 +106,21 @@ impl Listener {
 impl Drop for Listener {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
+        // A child between fork and exec can still hold a copy of this descriptor.
+        let _ = fs2::FileExt::unlock(&self.lock);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Listener;
+
+    #[test]
+    fn dropping_listener_releases_lock_with_an_inherited_descriptor() {
+        let profile = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(profile.path()).unwrap();
+        let _inherited = listener.lock.try_clone().unwrap();
+        drop(listener);
+        let _replacement = Listener::bind(profile.path()).unwrap();
     }
 }
