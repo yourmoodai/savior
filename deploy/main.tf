@@ -182,13 +182,13 @@ data "aws_iam_policy_document" "repo_trust" {
 resource "aws_iam_role" "repo_artifact_store" {
   for_each = local.repo_subjects
 
-  name                 = "${var.role_name_prefix}-${each.key}"
+  name                 = "${var.role_name_prefix}-${each.value}"
   assume_role_policy   = data.aws_iam_policy_document.repo_trust[each.key].json
   max_session_duration = var.max_session_duration
 
   lifecycle {
     precondition {
-      condition     = length("${var.role_name_prefix}-${each.key}") <= 64
+      condition     = length("${var.role_name_prefix}-${each.value}") <= 64
       error_message = "The complete per-repository IAM role name must fit within 64 characters."
     }
     precondition {

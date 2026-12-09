@@ -30,8 +30,8 @@ run "immutable_repository" {
     repositories = ["project@456"]
   }
   assert {
-    condition     = aws_iam_role.repo_artifact_store["project"].name == "github-artifact-store-project" && local.repo_subjects["project"] == "project@456"
-    error_message = "Immutable IDs belong in OIDC subjects and the plain repository name identifies its role."
+    condition     = aws_iam_role.repo_artifact_store["project"].name == "github-artifact-store-project@456" && local.repo_subjects["project"] == "project@456"
+    error_message = "A recreated repository must receive a distinct physical IAM role."
   }
   assert {
     condition = one([

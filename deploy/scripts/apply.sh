@@ -24,6 +24,12 @@ if [[ ! -f "$TFVARS_FILE" ]]; then
 fi
 
 TFVARS_FILE="$(cd -- "$(dirname -- "$TFVARS_FILE")" && pwd -P)/$(basename -- "$TFVARS_FILE")"
+for automatic in "$DEPLOY_DIR"/terraform.tfvars{,.json} "$DEPLOY_DIR"/*.auto.tfvars{,.json}; do
+  if [[ -f "$automatic" && ! "$automatic" -ef "$TFVARS_FILE" ]]; then
+    echo "error: remove the unselected automatic variable file: $automatic" >&2
+    exit 1
+  fi
+done
 : "${AWS_PROFILE:?set AWS_PROFILE to the intended account profile}"
 : "${AWS_REGION:?set AWS_REGION to the intended region}"
 if [[ ! "$AWS_REGION" =~ ^[a-z0-9-]+$ || "${TF_WORKSPACE:-default}" != default ]]; then

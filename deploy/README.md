@@ -43,8 +43,9 @@ The writer roles accept GitHub OIDC subjects for `refs/heads/main`. Set
 `github_org` to the owner segment used in your tokens. For immutable subjects
 this is `owner@owner_id`. For an isolated role, add `repo@repo_id` to
 `repositories`. Its keys go under `repo@repo_id/`, so a repository recreated
-under the same name gets its own objects. Legacy subjects use plain owner
-and repository names with a `repo/` prefix. Role names use the plain name.
+under the same name gets its own objects and IAM role. The physical role
+name includes the same repository segment, including its ID when present.
+Legacy subjects use plain owner and repository names with a `repo/` prefix.
 
 Set the GitHub Actions variable `ARTIFACT_STORE_BUCKET` to the `bucket_name`
 output. With an empty repository set, use `org_role_arn` for the organization
