@@ -1,7 +1,7 @@
 {
   "name": "savior",
   "version": "0.1.0-dev.1",
-  "description": "A local emotional-privacy tool in development for Claude Code prompts.",
+  "description": "Local emotional privacy for AI prompts — offline filtering for Claude Code and a local proxy, in development.",
   "type": "module",
   "private": true,
   "license": "AGPL-3.0-or-later",
@@ -17,7 +17,7 @@
     "type": "git",
     "url": "https://github.com/yourmoodai/savior.git"
   },
-  "homepage": "https://github.com/yourmoodai/savior#readme",
+  "homepage": "https://savior.yourmood.ai",
   "bugs": {
     "url": "https://github.com/yourmoodai/savior/issues"
   },
