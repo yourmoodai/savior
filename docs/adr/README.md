@@ -40,6 +40,8 @@ The development reviewer has separate model and network permissions under ADR 6.
 | [20. Interview answers](0020-intercept-interview-answers.md) | Proposed | User-authored dialog results, safe withholding, and interview delivery evidence. |
 | [21. Evolving surfaces](0021-observe-evolving-harness-surfaces.md) | Proposed | Cross-harness surface discovery, local learned recognition, catalog lineage, and promotion boundaries. |
 
+| [22. Qualification reuse](0022-reuse-routing-qualification.md) | Proposed | Routing evidence identity, reuse, invalidation, and revision-bound assessment. |
+
 Numbers are stable identifiers; gaps are not permission to renumber records.
 Unmerged proposals do not change accepted boundaries or establish activation.
 
@@ -61,6 +63,10 @@ Unmerged proposals do not change accepted boundaries or establish activation.
   separately proposes discovery and learned recognition across harness surfaces.
   Both retain ADR 2's exact-client qualification, ADR 16's editing contract, and
   ADRs 4 and 13's consent boundaries; neither establishes additional coverage.
+
+- ADR 19 owns review attempt limits and spending exceptions. ADR 22 independently
+  proposes qualification reuse and identifies its relationship to ADRs 6, 8, 10,
+  and 17. New revisions still require revision-bound assessment and readiness.
 
 ## Procedures and evidence
 

@@ -10,6 +10,10 @@ Supersedes [ADR 12](0012-approve-before-building.md)'s bot-before-build ordering
 and [ADR 6](0006-qualify-review-model-routing.md)'s cost-waiver authorization.
 Model qualification, evidence validation, and spending limits remain unchanged.
 
+[ADR 22](0022-reuse-routing-qualification.md) proposes distinguishing reusable
+routing qualification from revision-bound assessment. It does not change this
+record's accepted invalidation rule while pending.
+
 ## Context
 
 Pull requests need useful feedback before a maintainer spends review time.

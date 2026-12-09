@@ -7,6 +7,12 @@ Date: 2026-12-08
 Proposed. This changes the fixed $2 PR ceiling in [ADR 6](0006-qualify-review-model-routing.md).
 [ADR 9](0009-reserve-review-calls.md) governs per-call reservations and
 [ADR 17](0017-authorize-costly-pr-validation.md) governs merge authorization.
+Reusable routing qualification is a separate proposal in
+[ADR 22](0022-reuse-routing-qualification.md). Neither proposal changes accepted
+policy while pending.
+[ADR 10](0010-freeze-review-evidence-before-inference.md) owns immutable source
+and request admission. Adaptive local planning below retains those gates for
+each dispatch; it does not authorize executing an unfrozen request.
 
 ## Context
 
@@ -31,6 +37,20 @@ index for planning only. Each group then gets its own diff and numbered source
 and may request other files from either revision. The harness checks the entire
 partition and its minimum transport cost before dispatching the first group.
 
+The trusted harness freezes the initial request against the exact base and
+head, including its diff, any index or supplied source, and request digest.
+Admit its capacity and applicable spending quote before inference. A planning-only
+response supplies proposed partitions, not reviewed coverage or an approval.
+
+Before an assessment dispatch, validate the proposed partition, construct its
+complete source evidence and request messages from regular Git blobs, and freeze
+a digest-bound plan under ADR 10. Additional-context requests or subdivision
+produce a new plan version and applicable quote before the next invocation;
+an earlier quote cannot authorize changed request contents. Recheck capacity,
+verification headroom, coverage ownership, and spending admission. Infeasible
+expansion stops as incomplete. Retain prior plans, results, and unresolved
+findings; replanning never resets the attempt clock, turn count, or allowance.
+
 Allow ten minutes for inference across a PR review attempt. The local limit
 also counts every submitted turn, including multipart acknowledgments, against
 a total of 32. Each assessment may request additional context twice. Hosted
@@ -44,13 +64,9 @@ computes the remaining balance. The $5 daily allowance and cumulative $11 pilot
 bound what the repository can spend. The approval records who authorized the
 cap and the run to which it applies. A fresh dispatch requires fresh approval.
 
-Separate model-routing qualification from ordinary PR quotes. Persist a
-passing qualification record by its immutable assessment, routing, prompt and
-fixture identity without expiring it on an arbitrary 24-hour clock or
-invalidating it when spending-policy or reporting files change. Automatic PR
-runs quote only the PR's own frozen diff plan and pause for local review or
-explicit routing qualification (`qualify_routing`) when the configured routing
-lacks a matching qualification record.
+The attempt limit applies whether qualification is performed during the attempt
+or reused under a separately accepted policy. It grants no qualification reuse
+or exemption from evidence and spending admission.
 
 ## Invariants & Abstention
 
@@ -81,3 +97,8 @@ verified findings by PR size. Include reviews that timed out. Choosing only
 fast, completed runs would bias the sample, as described by Bruce, Bruce and
 Gedeck in *AI-Assisted Statistics for Data Scientists*, 3rd ed., ch. 2,
 “Selection Bias,” pp. 62–63.
+
+Nygard, *Release It!*, chapter 5, “Fail Fast,” pp. 106–108, motivates checking
+known prerequisites before consuming resources. Revalidating each adaptive
+request before dispatch is this proposal's application; that principle alone
+establishes neither source completeness nor review quality.
