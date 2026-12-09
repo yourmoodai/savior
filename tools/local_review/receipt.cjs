@@ -74,7 +74,7 @@ async function validate_check({github,context,pr,id}) {
   return validate_receipt({github,context,pr,id});
 }
 
-async function validate_receipt({github,context,pr,id}) {
+async function validate_receipt({github,context,pr,id}, conclusion='success') {
   if (context.ref!=='refs/heads/main' || context.payload.repository?.id!==repo_id ||
       pr.head.repo?.id!==repo_id || pr.base.repo?.id!==repo_id || !/^[1-9]\d*$/.test(id))
     throw Error('invalid local review target');
@@ -83,8 +83,8 @@ async function validate_receipt({github,context,pr,id}) {
   const artifact_id=binding.artifact_id;
   if (binding.pr!==pr.number || binding.base!==pr.base.sha || binding.head!==pr.head.sha || check.id!==Number(id) ||
       check.app?.id !== app_id || check.name !== check_name || check.head_sha !== pr.head.sha ||
-      check.status !== 'completed' || check.conclusion !== 'success' || !check.output?.text)
-    throw Error('current successful local App check required');
+      check.status !== 'completed' || check.conclusion !== conclusion || !check.output?.text)
+    throw Error('current matching local App check required');
   if (binding.login) {
     const {data:permission}=await github.rest.repos.getCollaboratorPermissionLevel({...context.repo,username:binding.login});
     if (binding.user_id!==permission.user?.id || !maintainer_session(pr,permission.user,permission))
@@ -105,4 +105,25 @@ function approval_id(reviews,pr) {
     ? /^<!-- savior-local-review:([1-9]\d*):/.exec(review.body || '')?.[1] : undefined;
 }
 
-module.exports = {repository,repo_id,app_id,is_review_bot,latest_reviews,check_name,sha256,run_base,cost_run,receipt_id,maintainer_receipt_id,maintainer_session,approval_id,receipt_binding,marker,assert_no_conflict,validate_receipt,validate_check};
+async function current_verdict({github,context,pr,id}) {
+  if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' ||
+      pr.head.repo?.id !== repo_id || pr.base.repo?.id !== repo_id) return;
+  const args = {...context.repo,pull_number:pr.number};
+  const latest = async()=>latest_reviews(await github.paginate(github.rest.pulls.listReviews,{...args,per_page:100})).find(row=>is_review_bot(row.user));
+  const review = await latest();
+  if (review?.commit_id !== pr.head.sha || !['APPROVED','CHANGES_REQUESTED'].includes(review.state)) return;
+  const check = /^<!-- savior-local-review:([1-9]\d*):/.exec(review.body || '')?.[1];
+  if (!check || (id && check !== String(id))) return;
+  const stamp = await validate_receipt({github,context,pr,id:check},review.state === 'APPROVED' ? 'success' : 'failure');
+  const fresh = (await github.rest.pulls.get(args)).data;
+  const final = await latest();
+  if (fresh.state !== 'open' || fresh.draft || fresh.base.ref !== 'main' || fresh.base.sha !== pr.base.sha ||
+      fresh.head.sha !== pr.head.sha || final?.id !== review.id || final.state !== review.state || !final.body?.startsWith(stamp)) return;
+  return {id:check, state:review.state, url:review.html_url};
+}
+
+function handoff_marker(pr) {
+  return `<!-- code-review-handoff:${repo_id}:${pr.number}:${pr.base.sha}:${pr.head.sha} -->`;
+}
+
+module.exports = {repository,repo_id,app_id,is_review_bot,latest_reviews,check_name,sha256,run_base,cost_run,receipt_id,maintainer_receipt_id,maintainer_session,approval_id,receipt_binding,marker,handoff_marker,current_verdict,assert_no_conflict,validate_receipt,validate_check};
