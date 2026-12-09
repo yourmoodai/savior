@@ -47,5 +47,6 @@ export function snapshot(pr) {
     migration = JSON.parse(execFileSync('python3',['-Es',script,pr.base.sha,pr.head.sha],
       {env:{...process.env,GIT_NO_REPLACE_OBJECTS:'1'},timeout:60_000,maxBuffer:1_000_000})); // 1 MB of binding metadata
   }
-  return {paths,read,patch:git([...diff,...range]),available:[...new Set([...trees.new.keys(),...trees.old.keys()])],migration};
+  const patch_for = scope => git([...diff,...range,'--',...scope]);
+  return {paths,read,patch:git([...diff,...range]),patch_for,available:[...new Set([...trees.new.keys(),...trees.old.keys()])],migration};
 }

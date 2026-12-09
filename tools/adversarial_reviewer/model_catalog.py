@@ -96,6 +96,13 @@ def input_capacity(role=None):
     return selected(role)['context_tokens'] - 4096
 
 
+def reserved_input_tokens(model, input_units):
+    """Bound reserved input tokens by the request's UTF-8 byte + framing ceiling."""
+    if type(input_units) is not int or input_units <= 0:
+        raise ValueError('positive integer input token bound required')
+    return min(model['context_tokens'], input_units)
+
+
 def cost(model, inputs, outputs):
     p = model['pricing']
     return inputs * p['input_nanodollars'] + outputs * p['output_nanodollars']

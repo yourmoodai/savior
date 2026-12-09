@@ -11,6 +11,15 @@ import ci_impact
 
 
 class ImpactTests(unittest.TestCase):
+    def test_early_windows_receiver_tracks_network_build_inputs(self):
+        for path in ('crates/network/tests/receiver.rs', 'crates/core/src/lib.rs', 'Cargo.lock',
+                     'rust-toolchain.toml', 'Cargo.toml', 'models/catalog.json',
+                     'fixtures/network/development-policy.json', '.cargo/config.toml'):
+            with self.subTest(path=path):
+                self.assertTrue(ci_impact.receiver_required(['README.md', path]))
+        self.assertTrue(ci_impact.receiver_required(None))
+        self.assertFalse(ci_impact.receiver_required(['inspector/app.js', 'README.md']))
+
     def test_pr_combines_build_neutral_changes_but_keeps_shipped_inputs(self):
         neutral = ['docs/adr/0014-bind-native-addons-to-reviewed-source.md', 'tests/pr-validation.spec.mjs',
                    'tools/adversarial_reviewer/native_loader.py', '.github/workflows/site.yml',

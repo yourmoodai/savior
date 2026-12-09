@@ -37,3 +37,8 @@ cc = "1.11.3"
 proptest = "1.12.0"
 tempfile = "3.27.0"
 libc = "0.2.191"
+
+[[bin]]
+name = "prompt_editor"
+path = "src/bin/prompt_editor/main.rs"
+required-features = ["training"]

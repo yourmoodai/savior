@@ -10,10 +10,8 @@ record's blanket persistence prohibition, permitting consented local inspection.
 [ADR 2](0002-release-and-quality-evidence.md) owns release evidence;
 [ADR 3](0003-future-egress-enforcement.md) owns the network gateway boundary.
 
-[ADR 16](0016-local-emotional-privacy.md) owns individual-word masking,
-contextual emotional neutralization, and the cold-inclusive p99 < 50 ms
-release gate through a 20,000-token evaluation ceiling. This record does not
-establish their implementation or qualification.
+[ADR 16](0016-local-emotional-privacy.md) defines which edits the core may
+return and the latency budget from adapter receipt to continuation or refusal.
 
 ## Context
 

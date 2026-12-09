@@ -14,7 +14,8 @@ STANDARD = {'assert', 'assert_eq', 'assert_ne', 'debug_assert', 'debug_assert_eq
             'unreachable', 'todo', 'unimplemented', 'cfg', 'concat', 'env', 'include_str', 'include_bytes'}
 FORMATTED = STANDARD - {'vec', 'matches', 'cfg', 'concat', 'env', 'include_str', 'include_bytes'}
 LIBRARIES = {'serde_json': {'json'}, 'rusqlite': {'params'}, 'duckdb': {'params'}, 'tokio': {'select'}}
-VERSIONS = {'serde_json': {'1.0.154'}, 'rusqlite': {'0.38.0', '0.43.0'},
+# Both serde_json archives have the same src/macros.rs (SHA-256 94dda91c847e819a95e64d655eb066dfa44ed69712064016c3fe862c34ef92e6).
+VERSIONS = {'serde_json': {'1.0.154', '1.0.157'}, 'rusqlite': {'0.38.0', '0.43.0'},
             'duckdb': {'1.10506.1', '1.20001.0'}, 'tokio': {'1.54.1'}}
 
 

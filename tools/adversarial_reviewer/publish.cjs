@@ -38,17 +38,20 @@ module.exports = async function publish({github, context, core, head, pr, phase,
   if (existing) {
     if (existing.body !== body) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body});
   } else await github.rest.issues.createComment({...context.repo, issue_number:Number(pr), body});
-  if (phase === 'complete' && report.blocked_reason === 'cost_limit') {
+  if (phase === 'complete' && ['cost_limit', 'qualification_required'].includes(report.blocked_reason)) {
     const pull = (await github.rest.pulls.get(args)).data;
-    require('./approval.cjs').cost_block(report.quote,pull,`${context.repo.owner}/${context.repo.repo}`);
+    require('./approval.cjs').handoff_block(report.quote,pull,`${context.repo.owner}/${context.repo.repo}`);
     if (!/^[0-9a-f]{64}$/.test(report.quote.id) ||
         quote_artifact !== `review-cost-block-${pr}-${head}-${report.quote.id}`) throw Error('missing budget handoff artifact');
     const notification = `<!-- savior-cost-notification:${head} -->`;
     if (!comments.some(c=>c.user?.login === 'github-actions[bot]' && c.user?.type === 'Bot' && c.body?.startsWith(notification))) {
       if (pull.base.sha !== report.quote.binding.base || !await current()) return;
       const owners = await require('./codeowners.cjs').owners({github,context,pr:pull});
+      const detail = report.blocked_reason === 'cost_limit'
+        ? require('./status.cjs').blocking_allowances(report.quote)
+        : 'Configured model routing requires qualification.';
       if (owners.length && await current()) await github.rest.issues.createComment({...context.repo,issue_number:Number(pr),
-        body:`${notification}\n${owners.join(' ')}: hosted review paused. ${require('./status.cjs').blocking_allowances(report.quote)} A maintainer can run a local review from trusted main with \`npm run review:local -- ${pr}\`. Automated approval remains required. See the review status for the reservation and allowances.`});
+        body:`${notification}\n${owners.join(' ')}: hosted review paused. ${detail} A maintainer can run a local review from trusted main with \`npm run review:local -- ${pr}\`. Automated approval remains required. See the review status for the reservation and allowances.`});
     }
     if (!report.findings?.length && !report.context_gaps?.length && !report.review_failures?.length) {
       core.notice('budget stop recorded; awaiting local review');

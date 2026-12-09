@@ -4,6 +4,9 @@ Date: 2026-11-11
 
 ## Status
 
+[ADR 19](0019-bound-review-attempts.md) proposes a maintainer-approved exception
+to the default PR spending cap.
+
 [ADR 17](0017-authorize-costly-pr-validation.md) supersedes cost-waiver approval
 and author authorization. Its required bot assessment cannot be waived.
 

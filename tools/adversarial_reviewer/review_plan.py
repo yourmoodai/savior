@@ -12,7 +12,7 @@ from bedrock_client import MAX_REQUEST_BYTES
 from egm import FOCUS
 from model_catalog import input_capacity
 
-SCHEMA = 7
+SCHEMA = 8
 MAX_PRIMARY_FILES = 6
 MAX_PRIMARY_UNITS = 20
 frozen_execution = ContextVar('frozen_review_plan', default=None)

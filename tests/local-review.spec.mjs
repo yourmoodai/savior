@@ -102,7 +102,7 @@ test('ground a finding only against exact evidence in the named revision',async(
 });
 
 test('context requests must add evidence and can follow transitive dependencies',async()=>{
-  const dependencies=['1.js','2.js','3.js','4.js'];
+  const dependencies=['1.js','2.js'];
   const input={...source,available:[...source.paths,...dependencies]};
   let round=0;
   const result=await assess(input,[claim],prompt=>{
@@ -115,7 +115,7 @@ test('context requests must add evidence and can follow transitive dependencies'
   await assert.rejects(assess(source,[claim],()=>({request:[{path:'add.js',side:'new'}]})),/already supplied/);
   await assert.rejects(assess(source,[claim],prompt=>{
     assert.match(prompt,/at most 20 path and side pairs/);
-    assert.equal(JSON.parse(prompt.split('\n').at(-1)).remaining_context_rounds,8);
+    assert.equal(JSON.parse(prompt.split('\n').at(-1)).remaining_context_rounds,2);
     return {request:Array(21).fill({path:'add.js',side:'old'})};
   }),/review context unresolved/);
 });
@@ -155,11 +155,12 @@ test('historical paths absent from both trees still require an explicit disposit
 
 test('a surviving defect can cite a changed destination from a different group',async()=>{
   const changed=['add.js','b','c','d','e','f'];
-  const input={...source,paths:changed,available:[...changed,'unchanged.js'],
+  const input={...source,paths:changed,available:[...changed,'unchanged.js'],patch_for:paths=>paths.join(' '),
     read:path=>path==='removed.js' ? null : 'return a-b;'};
   const original={...claim,path:'removed.js'};
   const review=(finding,tree=input)=>assess(tree,[original],prompt=>{
-    const {scope,prior}=JSON.parse(prompt.split('\n').at(-1));
+    const {scope,prior,grouping_allowed}=JSON.parse(prompt.split('\n').at(-1));
+    if (grouping_allowed) return {groups:[changed,['removed.js']]};
     const coverage=scope.map(path=>({path,reason:'assessed the complete patch'}));
     return prior.length ? {...defect,coverage,findings:[finding]} : {...clean,coverage,prior:[]};
   });
@@ -168,6 +169,69 @@ test('a surviving defect can cite a changed destination from a different group',
   for (const change of [{path:'unchanged.js'},{side:'old'},{prior_ids:[]},{evidence:'wrong line'}])
     await assert.rejects(review({...finding,...change}));
   await assert.rejects(review(finding,{...input,available:[...input.available,'removed.js'],read:source.read}));
+});
+
+test('whole change review accepts one verdict or a complete bounded partition',async()=>{
+  const paths=Array.from({length:10},(_,i)=>'path'+i);
+  const tree={...source,paths,available:paths,patch_for:scope=>scope.join(' ')};
+  const split=[paths.slice(0,4),paths.slice(4)];
+  for (const plan of [null,split]) {
+    let calls=0;
+    const report=await assess(tree,[],prompt=>{
+      const p=JSON.parse(prompt.split('\n').at(-1));
+      calls++;
+      if (calls===1) {
+        assert.equal(p.patch,tree.patch);
+        assert.deepEqual(p.scope,paths);
+        if (plan) return {groups:plan};
+      } else assert.equal(p.patch,p.scope.join(' '));
+      return {verdict:'approve',coverage:p.scope.map(path=>({path,reason:'verified all changes'})),prior:[],findings:[]};
+    });
+    assert.equal(calls,plan ? 3 : 1);
+    assert.equal(report.coverage.length,10);
+  }
+  for (const plan of [[paths],[[paths[0]],paths],[paths.slice(1,4),paths.slice(4)],[[...paths,'foreign'],[]]]) {
+    await assert.rejects(assess(tree,[],()=>({groups:plan})),/review groups/);
+  }
+  let calls=0;
+  await assert.rejects(assess(tree,[],()=>{calls++;return {groups:split};},()=>{},{turns:()=>12}),/32 provider turns/);
+  assert.equal(calls,1);
+});
+
+test('late verdicts and repeated context expansion cannot complete a review',async()=>{
+  let ms=0;
+  await assert.rejects(assess(source,[claim],(_input,_instructions,timeout)=>{
+    assert.equal(timeout,600000);
+    ms+=timeout;
+    return clean;
+  },()=>{},{now:()=>ms}),/deadline reached/);
+  const deps=['first','second','third'];
+  let calls=0;
+  await assert.rejects(assess({...source,available:[...source.paths,...deps]},[claim],
+    ()=>({request:[{path:deps[calls++],side:'new'}]})),/context unresolved/);
+  assert.equal(calls,3);
+});
+
+test('oversize source copies require a plan, and an oversize diff stops before inference',async()=>{
+  const paths=['left','right'];
+  const tree={...source,paths,available:paths,read:()=> 'x'.repeat(300_000),patch_for:scope=>scope[0]};
+  let calls=0;
+  await assess(tree,[],prompt=>{
+    calls++;
+    const p=JSON.parse(prompt.split('\n').at(-1));
+    if (calls===1) {
+      assert.equal(p.planning_only,true);
+      assert.deepEqual(p.files,[]);
+      assert.equal(p.patch,source.patch);
+      return {groups:[['left'],['right']]};
+    }
+    assert.equal(p.files.length,1);
+    assert.equal(p.files[0].text.length,300_002);
+    return {verdict:'approve',coverage:[{path:p.scope[0],reason:'checked complete source'}],prior:[],findings:[]};
+  });
+  assert.equal(calls,3);
+  await assert.rejects(assess(tree,[],()=>clean),/grouped plan required/);
+  await assert.rejects(assess({...tree,patch:'x'.repeat(600_000)},[],()=>assert.fail('unexpected inference')),/packet limit/);
 });
 
 function check_fixture() {

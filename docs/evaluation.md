@@ -29,6 +29,34 @@ example. Agreement with reference labels and agreement between models are
 separate results. Neither establishes account protection, provider approval, or
 complete control of traffic leaving the host.
 
+## Stale cache diagnostic
+
+On 2026-12-08 the CPU FP32 MUDES baseline changed seven of twelve
+synthetic prompts designated clean for this screen. At the default 0.5
+threshold it selected `stale` in “The cache is stale. Refresh it without
+deleting the data.” (0.516), but preserved the word in “Remove stale
+documentation and preserve the architecture decisions.” In a mixed task,
+omission produced `I am so frustrated with this. Refresh the  cache.`
+The extra space shows where the selected word was removed. A quoted
+profanity case correctly refused. The examples isolate selection errors.
+Their deliberately narrow distribution cannot estimate prevalence.
+
+| Apple M5, arm64, batch 1 | Attempts | Observed duration and outcome |
+| --- | ---: | --- |
+| Native addon model initialization | 1 | 249.75 ms |
+| Resident rewrite of a 50-byte clean prompt | 100 | Empirical p99 31.06 ms. All 100 rewrites changed the clean prompt. |
+| Resident rewrite of an 820-byte prompt | 5 | 136.66–146.36 ms, all unchanged |
+| Resident rewrite of 20,000 space-separated copies of `a` | 1 | 18.68 s, unchanged |
+| Fresh version-1 bridge process with the 50-byte prompt | 5 | 279.66–285.55 ms, all rewritten |
+
+The long fixture occupies 40,000 bytes. Its expected baseline WordPiece
+count is 20,000. The evaluation tokenizer for qualification still needs to
+be frozen. OS caches were uncontrolled. These component measurements precede
+an installed-client timing run and exclude a contextual decoder. The existing
+11 model regressions passed. Cached reference parity covered three other
+fixtures, leaving upstream parity on the new examples unverified.
+[Raw samples, synthetic outputs, build identity, and limitations](evidence/2026-12-08-prompt-editing.json)
+
 ## Read the results by type
 
 Exact-output checks compare rewritten text with an expected result. Parity

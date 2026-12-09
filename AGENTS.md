@@ -71,6 +71,13 @@ The App dispatches native validation after publishing an approval for the
 current base and head. Address findings on the PR before requesting another
 review.
 
+Bound a review attempt to ten minutes of inference. When using an older
+trusted base, apply the same wall-clock limit externally. A timeout, exhausted
+turn budget or repeated context request without new evidence means incomplete.
+Record elapsed time, coverage and the blocking reason before another attempt.
+Change the evidence plan or use an authorized provider with a more efficient
+transport. Polling alone must never restart inference.
+
 ## Evaluation language
 
 - Use **measured policy alignment** for provider-policy evaluations.
