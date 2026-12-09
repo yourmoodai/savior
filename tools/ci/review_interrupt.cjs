@@ -43,7 +43,7 @@ async function update_notice({github,context,core}) {
   core.notice('hosted code review superseded by local review '+verdict.id);
 }
 
-async function interrupted_by_controller({github,context,pr,run}) {
+async function interrupted_by_controller({github,context,pr,run,cancelled}) {
   const name = `interrupt hosted-code-review-${run.id}-${run.run_attempt}`;
   const checks = await github.paginate(github.rest.checks.listForRef,{...context.repo,ref:pr.base.sha,
     check_name:name,filter:'all',per_page:100});
@@ -51,6 +51,8 @@ async function interrupted_by_controller({github,context,pr,run}) {
     if (check.app?.slug !== 'github-actions' || check.name !== name || check.head_sha !== pr.base.sha ||
         !check.started_at || check.conclusion === 'skipped') continue;
     const {data:job} = await github.rest.actions.getJobForWorkflowRun({...context.repo,job_id:check.id});
+    // Acquiring the concurrency group can cancel its previous occupant before a runner starts.
+    if (!(Date.parse(job.created_at) <= Date.parse(cancelled.completed_at))) continue;
     const {data:owner} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:job.run_id});
     if (job.name === name && owner.repository?.id === repo_id && owner.head_repository?.id === repo_id &&
         owner.path === '.github/workflows/pr-controller.yml' && owner.event === 'workflow_dispatch' &&
@@ -65,9 +67,9 @@ async function restore_hosted_review({github,context,pr,run,url}) {
   const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
     {...args,attempt_number:run.run_attempt,per_page:100});
   const scope = jobs.find(job=>job.name === 'review / scope') || jobs.find(job=>job.name === 'review');
-  const cancelled = jobs.some(job=>['review','review / scope','review / code review'].includes(job.name) && job.conclusion === 'cancelled');
+  const cancelled = jobs.find(job=>['review','review / scope','review / code review'].includes(job.name) && job.conclusion === 'cancelled');
   if (!scope || !cancelled || !jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) return false;
-  if (!await interrupted_by_controller({github,context,pr,run})) return false;
+  if (!await interrupted_by_controller({github,context,pr,run,cancelled})) return false;
   const {data:fresh} = await github.rest.pulls.get({...context.repo,pull_number:pr.number});
   if (fresh.head.sha !== pr.head.sha || fresh.base.sha !== pr.base.sha ||
       !(await authorization({github,context},fresh)).authorized || await current_verdict({github,context,pr:fresh})) return false;
@@ -79,9 +81,9 @@ async function restore_hosted_review({github,context,pr,run,url}) {
   const status = combined.statuses.find(row=>row.context === 'pr readiness');
   if (status?.target_url !== url && !(status?.state === 'pending' && status.target_url === base_url+'/pull/'+pr.number)) return false;
   // GitHub reruns scope and its dependent verdict and readiness jobs. Native jobs are siblings.
-  await github.request('POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun',{...context.repo,job_id:scope.id});
   await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',
     description:'restoring hosted code review after local handoff',target_url:next_url});
+  await github.request('POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun',{...context.repo,job_id:scope.id});
   return true;
 }
 

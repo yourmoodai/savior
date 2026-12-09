@@ -34,6 +34,7 @@ module.exports = async function reconcile({github, context, core}) {
   }
   const runs = await github.paginate(github.rest.actions.listWorkflowRuns,
     {...context.repo, workflow_id:'pr-validation.yml', event:'workflow_dispatch', branch:'main', per_page:100});
+  const explicit_retry = Boolean(requested && !signal);
   let dispatched = false;
   for (const candidate of pulls) {
     const pr = (await github.rest.pulls.get({...context.repo, pull_number:candidate.number})).data;
@@ -63,8 +64,15 @@ module.exports = async function reconcile({github, context, core}) {
     const pr_url=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
     const reservation_url=url || pr_url;
     const local_id = latest && / local ([1-9]\d*)$/.exec(latest.display_title)?.[1];
-    if (policy.authorized && latest && status?.description === 'restoring hosted code review after local handoff' && status.state === 'pending' &&
-        status.target_url === url.replace(/\/attempts\/\d+$/, '/attempts/'+(latest.run_attempt+1))) continue;
+    if (policy.authorized && latest && status?.target_url === url.replace(/\/attempts\/\d+$/, '/attempts/'+(latest.run_attempt+1)) &&
+        ['restoring hosted code review after local handoff', 'hosted review recovery needs a maintainer retry'].includes(status.description)) {
+      if (Date.now()-Date.parse(status.created_at) < 120_000) continue;
+      if (!explicit_retry) {
+        if (status.state === 'pending') await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
+          state:'error',description:'hosted review recovery needs a maintainer retry',target_url:status.target_url});
+        continue;
+      }
+    }
     const accepted_id=local_id || /^required checks passed with local review ([1-9]\d*)$/.exec(status?.description)?.[1];
     const bot = reviews.find(review=>accepted_id ? receipt.is_review_bot(review.user) :
       review.user?.login === 'github-actions[bot]' && review.user.type === 'Bot');
@@ -98,11 +106,17 @@ module.exports = async function reconcile({github, context, core}) {
     }
     if (!policy.authorized || dispatched) continue;
     const local_review = reviews.find(row=>receipt.is_review_bot(row.user) && row.commit_id === pr.head.sha);
-    if (latest?.status === 'completed' && !local_id &&
-        (local_review?.state === 'DISMISSED' || (local_review?.state === 'APPROVED' && changes_requested)) &&
-        await restore_hosted_review({github,context,pr,run:latest,url})) {
-      dispatched = true;
-      continue;
+    if (!explicit_retry && latest?.status === 'completed' && !local_id &&
+        (local_review?.state === 'DISMISSED' || (local_review?.state === 'APPROVED' && changes_requested))) {
+      try {
+        if (await restore_hosted_review({github,context,pr,run:latest,url})) {
+          dispatched = true;
+          continue;
+        }
+      } catch (error) {
+        core.warning('hosted review recovery unavailable for PR '+pr.number+': '+error.message);
+        continue;
+      }
     }
     const approval_id=receipt.approval_id(reviews,pr);
     if (latest && !local_id && !changes_requested && approval_id && (!signal || signal===approval_id) &&
