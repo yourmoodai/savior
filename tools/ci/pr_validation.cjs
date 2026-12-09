@@ -52,7 +52,19 @@ async function publish_local_readiness({github,context,pr,target,url,expected_ur
   return true;
 }
 
-async function execute({github,context,core,phase,binding,results}) {
+function changed_files(base,merge) {
+  const {execFileSync}=require('node:child_process');
+  const output=execFileSync('git',['diff','--no-renames','--name-status','-z',base,merge,'--'],
+    {encoding:'utf8',maxBuffer:64*1024*1024}); // 64 MiB for large path lists.
+  const entries=output.split('\0');
+  const files=[];
+  for (let i=0;i<entries.length-1;i+=2) {
+    files.push({filename:entries[i+1],status:entries[i]==='M'?'modified':'changed'});
+  }
+  return files;
+}
+
+async function execute({github,context,core,phase,binding,results,read_changes=changed_files}) {
   const number=Number(binding?.pr || context.payload.pull_request?.number || context.payload.issue?.number || context.payload.inputs?.pr_number);
   if (!Number.isSafeInteger(number) || number<=0) throw Error('invalid pr');
   const args={...context.repo,pull_number:number};
@@ -141,13 +153,12 @@ async function execute({github,context,core,phase,binding,results}) {
     if (merge.parents.length!==2 || merge.parents[0].sha!==target.base || merge.parents[1].sha!==target.head)
       throw Error('merge revision does not match approval');
     assert_target((await github.rest.pulls.get(args)).data,target);
-    const files=await github.paginate(github.rest.pulls.listFiles,{...args,per_page:100});
-    if (files.length!==pr.changed_files) throw Error('incomplete pull request file list');
+    const files=read_changes(target.base,merge.sha);
     const {classifyChangedFiles}=await import('../../scripts/ci/check-deploy-boundary.mjs');
     const paths=files.flatMap(file=>file.previous_filename ? [file.previous_filename,file.filename] : [file.filename]);
     const {mode}=classifyChangedFiles(paths);
     if (mode==='mixed') throw Error('split infrastructure and application changes into separate pull requests');
-    core.setOutput('native_suite',mode==='deploy-only' ? 'deploy' : native_suite(files,pr.changed_files));
+    core.setOutput('native_suite',mode==='deploy-only' ? 'deploy' : native_suite(files,files.length));
     core.setOutput('manifest_candidate',String(mode!=='deploy-only' && files.length>0 && files.length<3000 &&
       files.every(f=>f.status==='modified' && /\.(json|toml)$/.test(f.filename))));
     assert_target((await github.rest.pulls.get(args)).data,target);
@@ -157,4 +168,4 @@ async function execute({github,context,core,phase,binding,results}) {
     throw error;
   }
 }
-module.exports={native_suite,execute,assert_target,assert_approval,publish_local_readiness};
+module.exports={changed_files,native_suite,execute,assert_target,assert_approval,publish_local_readiness};

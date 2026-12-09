@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {execFileSync} from 'node:child_process';
 import {appendFileSync, readFileSync} from 'node:fs';
+import {posix} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const DEPLOY_PREFIX = 'deploy/';
@@ -49,7 +50,7 @@ export function checkDeployLeaks(files, readText = (p) => readFileSync(p, 'utf8'
       violations.push(`forbidden state or plan file committed: ${file}`);
       continue;
     }
-    if (/\.(?:tf(?:\.json)?|tofu(?:\.json)?|tfvars\.example)$/.test(file)) {
+    if (/\.(?:hcl|tf(?:\.json)?|tofu(?:\.json)?|(?:tftest|tofutest|tfmock|tofumock)\.json|tfvars\.example)$/.test(file)) {
       const text = readText(file);
       if (AWS_ACCOUNT_ID_RE.test(text)) {
         violations.push(`possible hardcoded 12-digit aws account id in ${file}`);
@@ -67,11 +68,16 @@ function writeGitHubOutput(name, value) {
 
 function main() {
   const args = process.argv.slice(2);
-  if (args[0] === '--check-leaks') {
-    const tracked = execFileSync('git', ['ls-files', '-z', '--', DEPLOY_PREFIX], {encoding: 'utf8'})
+  if (args[0] === '--check-leaks' || args[0] === '--list-modules') {
+    const tracked = execFileSync('git', ['ls-tree', '-rz', '--name-only', 'HEAD', '--', DEPLOY_PREFIX], {encoding: 'utf8'})
       .split('\0')
       .filter(Boolean);
-    const violations = checkDeployLeaks(tracked);
+    if (args[0] === '--list-modules') {
+      const directories = new Set(tracked.filter(file=>/\.(?:tf|tofu)(?:\.json)?$/.test(file)).map(posix.dirname));
+      for (const directory of directories) process.stdout.write(directory+'\0');
+      return;
+    }
+    const violations = checkDeployLeaks(tracked,file=>execFileSync('git', ['show','HEAD:'+file], {encoding:'utf8'}));
     if (violations.length > 0) {
       for (const violation of violations) {
         console.error(`error: ${violation}`);

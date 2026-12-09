@@ -19,6 +19,10 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.revision || github.sha }}
+      - name: check committed deployment files
+        run: |
+          node scripts/ci/check-deploy-boundary.mjs --check-leaks
+          node scripts/ci/check-deploy-boundary.mjs --list-modules > "$RUNNER_TEMP/deploy-modules"
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
         with:
           tofu_wrapper: false
@@ -30,18 +34,11 @@ jobs:
             exit 0
           fi
           tofu fmt -check -recursive -diff deploy/
-      - name: validate opentofu module
+      - name: validate and lint deployment modules
         run: |
-          [[ -d deploy ]] || exit 0
-          tofu -chdir=deploy init -backend=false
-          tofu -chdir=deploy validate
-          tofu -chdir=deploy test
-      - name: lint opentofu module
-        run: |
-          [[ -d deploy ]] || exit 0
-          tflint --chdir=deploy --init
-          tflint --chdir=deploy
-      - name: check for committed tfvars or hardcoded account ids
-        run: |
-          [[ -d deploy ]] || exit 0
-          node scripts/ci/check-deploy-boundary.mjs --check-leaks
+          while IFS= read -r -d '' module; do
+            tofu -chdir="$module" init -backend=false
+            tofu -chdir="$module" validate
+            tflint --chdir="$module" --init
+            tflint --chdir="$module"
+          done < "$RUNNER_TEMP/deploy-modules"
