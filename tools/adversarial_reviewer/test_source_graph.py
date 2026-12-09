@@ -504,6 +504,49 @@ class SourceGraphTests(unittest.TestCase):
             self.assertEqual(report['blocked_reason'], 'planning_failed')
             self.assertIn('missing dependency', '\n'.join(report['review_failures']))
 
+    def test_nested_toml_arrays_keep_their_key_and_table(self):
+        section = '[review]\r\nvalues = [\r\n  [1, 2],\r\n  [[3]],\r\n]\r\n'
+        other = '  [[other]] # separate table\r\nenabled = true\r\n'
+        before = section + other
+        after = before.replace('[[3]]', '[[4]]')
+        graph = Graph(sources({'rules.toml': before}, {'rules.toml': after}))
+        for side, expected in [('old', section), ('new', section.replace('[[3]]', '[[4]]'))]:
+            parts = [graph.nodes[n].text for n in graph.module(side, 'rules.toml')]
+            self.assertEqual(parts, [expected, other])
+
+    def test_many_header_like_toml_rows_preserve_complete_evidence(self):
+        source = '[review]\nvalues = [\n' + '  [[1]],\n' * 100 + ']\n[other]\nenabled = true\n'
+        graph = Graph(sources({}, {'rules.toml': source}))
+        parts = [graph.nodes[n].text for n in graph.module('new', 'rules.toml')]
+        self.assertEqual(parts, [source])
+
+    def test_multiline_json_objects_and_toml_tables_pack_only_changed_members(self):
+        old_pkg = json.dumps({'name': 'savior', 'description': 'old', 'scripts': {f's{i}': 'echo '*20 for i in range(60)}, 'homepage': 'https://old.example'}, indent=2) + '\n'
+        new_pkg = old_pkg.replace('"old"', '"new"').replace('https://old.example', 'https://savior.yourmood.ai')
+        old_toml = '[workspace]\nmembers = ["crates/core"]\n\n[workspace.package]\nhomepage = "https://old.example"\nnote = """\n[not_a_table]\nvalue = 1\n"""\n\n[profile.release]\nlto = "thin"\n'
+        new_toml = old_toml.replace('https://old.example', 'https://savior.yourmood.ai')
+        diff = (
+            'diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n'
+            '@@ -2,2 +2,2 @@\n   "name": "savior",\n-  "description": "old",\n+  "description": "new",\n'
+            'diff --git a/Cargo.toml b/Cargo.toml\n--- a/Cargo.toml\n+++ b/Cargo.toml\n'
+            '@@ -4,2 +4,2 @@\n [workspace.package]\n-homepage = "https://old.example"\n+homepage = "https://savior.yourmood.ai"\n'
+        )
+        graph = Graph({'old': MemorySnapshot({'package.json': old_pkg, 'Cargo.toml': old_toml}),
+                       'new': MemorySnapshot({'package.json': new_pkg, 'Cargo.toml': new_toml})})
+        from chunk_plan import parse
+        roots = {n for u in parse(diff) for n in graph.roots(u)}
+        closed, issues = graph.closure(roots)
+        self.assertFalse(issues)
+        support = '\n'.join(graph.nodes[n].text for n in closed)
+        self.assertIn('"description": "new"', support)
+        self.assertNotIn('"scripts"', support)
+        self.assertIn('[workspace.package]', support)
+        self.assertIn('[not_a_table]', support)
+        self.assertNotIn('[profile.release]', support)
+        duplicate_json = '{\n  "a": 1,\n  "a": 2\n}\n'
+        dup_graph = Graph({'old': MemorySnapshot({}), 'new': MemorySnapshot({'dup.json': duplicate_json})})
+        self.assertEqual(len(dup_graph.module('new', 'dup.json')), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

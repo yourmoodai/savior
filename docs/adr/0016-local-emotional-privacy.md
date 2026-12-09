@@ -12,11 +12,18 @@ governs evidence and promotion.
 
 ## Context
 
-Emotional privacy means choosing how much emotional expression accompanies a
-task sent to an AI service. A frustrated draft can contain both useful task
-information and personal commentary the user does not wish to disclose.
-The task may require urgency, direct criticism, or emotion as subject matter.
-Removing those indiscriminately would change the user's meaning.
+Consider the draft “I am so frustrated with this. Refresh the stale cache.”
+Here the first sentence discloses how the author feels. The word `stale`
+identifies which cache to refresh. One valid result is “Refresh the stale
+cache.” In a synthetic reproduction, the development detector selected
+`stale` and left the first sentence intact. Its replacement engine preserved
+every byte outside the selected word. The choice of word lost the instruction.
+[Baseline observations](../evaluation.md#stale-cache-diagnostic)
+
+Change the task to “Translate ‘I am so frustrated with this’ into French.”
+Now the same words are the material the user needs translated. Both decisions
+must read the original draft in context. Urgency and direct criticism can
+also carry instructions.
 
 Consistent cartoon symbols obscure specific profane words while retaining a
 visible place for emphasis. They can still convey frustration. Protecting broader
@@ -46,7 +53,51 @@ needing a new model must qualify its license, provenance, offline runtime,
 resource use, contextual fidelity, and output validation before use. Detector
 or judge qualification does not confer permission to generate replacement text.
 
+### From a proposed edit to a submission
+
+The two decisions have different authority. A profanity selection identifies
+one source word. Rust supplies its mask. A contextual edit identifies a source
+range and the text that should take its place, which may be empty when an
+entire aside can be removed. Both refer to byte offsets in the same original
+UTF-8 input. Editing one model's output before the other sees the draft would
+change both the context and the meaning of those offsets.
+
+```mermaid
+flowchart LR
+    draft["Original submission"] --> word["Identify profane words"]
+    draft --> context["Identify incidental commentary"]
+    word --> check["Rust checks proposed edits"]
+    context --> check
+    check -->|valid| apply["Copy source and apply edits"]
+    apply -->|valid output and current submission| go["Adapter continues"]
+    check -->|ambiguous or conflicting| stop["Refuse"]
+    apply -->|empty, invalid, or cancelled| stop
+```
+
+Bind proposals to the submission that produced them. Check word and byte
+boundaries, protected material, and conflicts before applying edits. Copy
+the intervals between accepted edits verbatim. Before continuation, verify
+that a non-whitespace request remains and that the host still owns the same
+submission. A protected overlap or an ambiguous proposal refuses the whole
+attempt. Only a successfully processed clean draft may continue unchanged.
+
+Workshop uses the same distinction between a proposal and authority to act.
+Its harness checks a result's binding and rejects subsequent events after
+a terminal decision. Here, that discipline prevents a late edit from reaching
+a new draft. It cannot establish whether “stale” is essential to the task.
+That question requires reviewed examples. [Workshop ADR 27](https://github.com/yourmoodai/workshop/blob/219c68112d2ee0e359fa34bb11d874c728d83c52/docs/adr/0027-evidence-bound-agent-harness-kernel.md#invariants-and-abstention)
+
+This diagram specifies responsibilities. Separate models and a shared encoder
+are proposed implementations to compare on the same drafts. Keep initialized
+weights reusable and any draft-derived representation local to its submission
+in either experiment. Model admission remains subject to ADR 2.
+[Design alternatives and literature](../research/prompt-editing.md)
+
 ### Quality of service
+
+Use **p99 ≤ 100 ms** as an intermediate engineering milestone on the same
+boundary and cohorts as release qualification. Reaching it leaves the
+release gate below in force.
 
 Require **p99 < 50 ms** for the complete local submission filter on declared
 reference hardware for every advertised platform. The bound is strict: a p99
@@ -72,21 +123,16 @@ Inputs above the declared limit must visibly refuse; they cannot forward raw
 text. Qualification must include ceiling-sized prompts and report each input-size
 class separately so short prompts cannot conceal long-input failures.
 
-Freeze hardware, OS, client, artifact, detector, thread limits, input distribution,
-and concurrency. Report cold and warm cohorts separately on each target, including
-full-size, clean, dense, Unicode, protected, and mixed emotional/task fixtures.
-Cold samples start without the runtime process or initialized model; disclose
-OS cache conditions. Both cold and warm p99 values must pass. Include contention,
-cancellation, and unavailable-model behavior in dedicated scenarios.
+Both cold and warm p99 must pass on every supported size and platform cohort.
+Cold starts with no runtime process or initialized model. Require at least
+1,000 completed attempts per cohort. Empirical p99 is sorted rank
+`ceil(0.99 × n)`, indexed from one. Report all attempts and successful
+processing separately. Both applicable distributions must pass. Every eligible
+valid fixture must produce correct output. Score expected refusals separately
+and retain failures, timeouts, and unfinished attempts in the report.
 
-Use at least 1,000 completed attempts per declared latency cohort and publish
-sample counts, raw content-free durations, p50/p95/p99, maxima, failures, and
-refusals. Define empirical p99 as sorted sample rank `ceil(0.99 × n)`, indexed
-from one. Keep failed, timed-out, and refused attempts visible; unfinished work
-cannot be dropped from the report. All eligible valid fixtures must produce
-correct output. Fast refusal cannot qualify the product. Expected protected or
-ambiguous cases qualify refusal separately. Report successful-processing latency
-alongside all-attempt latency; the applicable cohorts must meet the gate.
+The [benchmarking guide](../benchmarking.md#measuring-edit-quality-and-submission-latency)
+owns the frozen configuration, fixture mix, raw durations, and reporting procedure.
 
 A percentile is not a hard per-request deadline. Bound execution and cancellation
 separately, disclose overruns, and never turn an error into original-text fallback.
@@ -98,7 +144,11 @@ this contract. Withhold promotion on a failing or incomplete platform.
 Test word boundaries, Unicode, dense profanity, emotional commentary,
 task-relevant emotion, protected text, criticism, urgency, and ambiguous cases.
 Review factual and instructional preservation separately from residual emotional
-disclosure. Detection scores and cross-model agreement do not prove either.
+disclosure. A validator can establish exact preservation of the unselected
+bytes even when the model selects the wrong word. Specify the property each
+check establishes, as in Nielson, Nielson, and Hankin's treatment of safe
+approximation in *Principles of Program Analysis*, chapter 4. Keep model
+agreement and reviewed task fidelity as distinct results.
 Observe success, refusal, cancellation, and draft recovery in each actual
 supported client with a controlled receiver.
 

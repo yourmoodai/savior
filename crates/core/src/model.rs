@@ -312,7 +312,7 @@ impl ModelDetector {
     }
 }
 
-fn window_ranges(length: usize) -> Vec<std::ops::Range<usize>> {
+pub fn window_ranges(length: usize) -> Vec<std::ops::Range<usize>> {
     let mut ranges = Vec::new();
     let mut start = 0;
     while start < length {

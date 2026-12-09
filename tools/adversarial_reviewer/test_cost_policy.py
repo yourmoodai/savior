@@ -1,4 +1,5 @@
 import concurrent.futures
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -61,6 +62,22 @@ class CostPolicyTests(unittest.TestCase):
             with self.assertRaises(BudgetExhausted):
                 self.reserve(1)
         self.assertEqual(Ledger(self.path).policy_budget()['pr_remaining_nanodollars'], 0)
+
+    def test_approved_cap_counts_prior_charges_and_expires_with_dispatch(self):
+        self.reserve(2_000_000_000)
+        grant = dict(repository='org/repo', pr=1, base='base', head='head', run='42',
+                     attempt='1', actor='owner', actor_id=7, cap_nanodollars=3_250_000_000)
+        with patch.dict(os.environ, BASE_SHA='base', HEAD_SHA='head', GITHUB_RUN_ID='42',
+                        GITHUB_RUN_ATTEMPT='1', SAVIOR_PR_ALLOWANCE=json.dumps(grant)):
+            self.assertEqual(self.ledger.policy_budget()['spending_approval'], grant)
+            self.reserve(1_250_000_000)
+            with self.assertRaises(BudgetExhausted):
+                self.reserve(1)
+            for changes in [dict(PR_NUMBER='2'), dict(HEAD_SHA='changed'), dict(GITHUB_RUN_ATTEMPT='2')]:
+                with patch.dict(os.environ, changes), self.assertRaises(BudgetError):
+                    self.reserve(1)
+        self.assertEqual(self.ledger.policy_budget()['daily_remaining_nanodollars'], 1_750_000_000)
+        self.assertEqual(self.ledger.policy_budget()['pr_remaining_nanodollars'], 0)
 
     def test_repository_daily_limit_across_prs(self):
         self.reserve(2_000_000_000)

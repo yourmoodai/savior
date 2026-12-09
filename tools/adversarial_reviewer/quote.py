@@ -24,12 +24,12 @@ def configuration():
 
 
 def item(name, inputs, outputs, role='elephant'):
-    from model_catalog import selected, cost
+    from model_catalog import selected, cost, reserved_input_tokens
     model = selected(role)
     attempts = (3 if model['adapter'] == 'chat_completions' else 1)*model.get('json_attempts', 1)
     return {'phase': name, 'role': role, 'calls': len(inputs)*attempts,
             'estimated_nanodollars': sum(cost(model, n, outputs) for n in inputs),
-            'reserved_nanodollars': len(inputs)*attempts*cost(model, model['context_tokens'], outputs)}
+            'reserved_nanodollars': sum(attempts*cost(model, reserved_input_tokens(model, n), outputs) for n in inputs)}
 
 
 def estimate(manifest):
@@ -85,8 +85,29 @@ def qualification_estimate():
                 snapshots.reset(token)
             chunks.extend(plan['manifest']['chunks'])
     items = estimate({'chunks': chunks})
-    return {'phase': 'qualification', **{k: sum(i[k] for i in items) for k in
-            ('calls', 'estimated_nanodollars', 'reserved_nanodollars')}}
+    from model_catalog import selected as selected_model, cost, reserved_input_tokens
+    first_model = selected_model('correctness')
+    first_call = cost(first_model, reserved_input_tokens(first_model, chunks[0]['input_tokens']), 1024) if chunks else 0
+    return {'phase': 'qualification',
+            'calls': sum(i['calls'] for i in items),
+            'estimated_nanodollars': sum(i['estimated_nanodollars'] for i in items if i['phase'] in FOCUS),
+            'reserved_nanodollars': sum(i['reserved_nanodollars'] for i in items),
+            'first_call_reserved_nanodollars': first_call}
+
+
+def candidate_strategy(manifests):
+    from review_plan import feasible, PlanningError
+    preference = os.environ.get('REVIEW_PLAN_PREFERENCE', 'cheapest')
+    if preference not in ('cheapest', 'baseline'):
+        raise PlanningError('unknown review plan preference')
+    if preference == 'baseline':
+        if not feasible(manifests.get('baseline', {})):
+            raise PlanningError('per-file baseline is infeasible')
+        return 'baseline'
+    options = [name for name in ('baseline', 'adaptive') if feasible(manifests.get(name, {}))]
+    if not options:
+        raise PlanningError('no feasible review plan')
+    return min(options, key=lambda name: (sizing(manifests[name])['first_pass_nanodollars'], name))
 
 
 def qualified_strategy(manifests, qualification):
@@ -133,18 +154,40 @@ def qualification_identity(qualification):
     return {k: v for k, v in qualification.items() if k not in ('budget', 'cache_hit')}
 
 
-def create(manifests, summary, qualification, *, now=None):
+def create(manifests, summary, qualification, *, now=None, qualify_inline=None):
     from review_plan import require_feasible
+    from egm import FOCUS
     require_feasible(manifests)
-    from model_catalog import manifest, selected as selected_model, cost
+    from model_catalog import manifest, selected as selected_model, cost, reserved_input_tokens
     routing = manifest()
     if os.environ['AWS_REGION'] != 'us-east-1':
         raise ValueError('unsupported_pricing')
     now = int(time.time() if now is None else now)
+    inline = (os.environ.get('QUALIFY_ROUTING') == 'true') if qualify_inline is None else bool(qualify_inline)
     selected = qualified_strategy(manifests, qualification)
-    items = estimate(manifests[selected]) if selected else []
-    items.insert(0, {'phase': 'qualification', 'calls': 0, 'estimated_nanodollars': 0, 'reserved_nanodollars': 0}
-                 if qualification else qualification_estimate())
+    planned = selected or candidate_strategy(manifests)
+    review_items = estimate(manifests[planned])
+    first_model = selected_model('correctness')
+    qualification_info = None
+    if selected:
+        items = [{'phase': 'qualification', 'calls': 0, 'estimated_nanodollars': 0, 'reserved_nanodollars': 0},
+                 *review_items]
+        first_chunk = next((c for c in manifests[selected]['chunks'] if not c.get('cached_assessment')), None)
+        next_reservation = (cost(first_model, reserved_input_tokens(first_model, first_chunk['input_tokens']), 1024)
+                            if first_chunk is not None else 0)
+        estimated_total = sum(i['estimated_nanodollars'] for i in review_items if i['phase'] in FOCUS)
+    else:
+        qualification_info = qualification_estimate()
+        if inline:
+            items = [{k: qualification_info[k] for k in ('phase', 'calls', 'estimated_nanodollars', 'reserved_nanodollars')},
+                     *review_items]
+            next_reservation = qualification_info['first_call_reserved_nanodollars']
+            estimated_total = (qualification_info['estimated_nanodollars']
+                               + sum(i['estimated_nanodollars'] for i in review_items if i['phase'] in FOCUS))
+        else:
+            items = list(review_items)
+            next_reservation = 0
+            estimated_total = sum(i['estimated_nanodollars'] for i in review_items if i['phase'] in FOCUS)
     binding = {'repository': os.environ['GITHUB_REPOSITORY'], 'pr': int(os.environ['PR_NUMBER']),
                'base': os.environ['BASE_SHA'], 'head': os.environ['HEAD_SHA'], 'configuration': configuration(),
                'model': 'elephant-goldfish', 'region': os.environ['AWS_REGION'],
@@ -153,16 +196,15 @@ def create(manifests, summary, qualification, *, now=None):
                'qualification': digest(qualification_identity(qualification)),
                'plans': {s: plan_digest(m) for s, m in manifests.items()}}
     maximum = sum(i['reserved_nanodollars'] for i in items)
-    needs_call = selected is None or any(not c.get('cached_assessment') for c in manifests[selected]['chunks'])
-    first_model = selected_model('correctness')
-    next_reservation = cost(first_model, first_model['context_tokens'], 1024) if needs_call else 0
     quote = {'schema': 3, 'binding': binding, 'issued_at': now, 'expires_at': now+86400,
              'phase': 'review' if selected else 'qualification_required',
+             'qualify_inline': bool(inline and not selected),
              'projection_informational': True, 'next_call_reserved_nanodollars': next_reservation,
              'review_sizing': {name: sizing(m) for name, m in manifests.items()},
+             **({'qualification_estimate': qualification_info} if qualification_info is not None else {}),
              'items': items, 'strategy': selected, 'chunks': len(manifests[selected]['chunks']) if selected else 0,
              'cached_assessments': sum(bool(c.get('cached_assessment')) for c in manifests[selected]['chunks']) if selected else 0,
-             'estimated_nanodollars': sum(i['estimated_nanodollars'] for i in items),
+             'estimated_nanodollars': estimated_total,
              'projected_nanodollars': maximum,
              'pilot_committed_nanodollars': summary['pilot_committed_nanodollars']}
     quote['id'] = digest(quote)
@@ -173,10 +215,13 @@ def apply_policy(quote, allowance):
     from cost_policy import check
     from budget import BudgetExhausted
     quote = {**quote, 'policy': allowance, 'blocked_reason': None}
-    try:
-        check(quote['next_call_reserved_nanodollars'], allowance)
-    except BudgetExhausted:
-        quote['blocked_reason'] = 'cost_limit'
+    if quote.get('phase') == 'qualification_required' and not quote.get('qualify_inline'):
+        quote['blocked_reason'] = 'qualification_required'
+    else:
+        try:
+            check(quote['next_call_reserved_nanodollars'], allowance)
+        except BudgetExhausted:
+            quote['blocked_reason'] = 'cost_limit'
     quote['id'] = digest({k:v for k,v in quote.items() if k != 'id'})
     return quote
 

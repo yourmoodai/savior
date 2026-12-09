@@ -49,6 +49,10 @@ try:
     manifests = {s: json.loads(Path(f'review-result/{s}-manifest.json').read_text())['manifest']
                  for s in ('baseline', 'adaptive')}
     admit(manifests, binding)
+    if preflight['quote'].get('phase') == 'qualification_required' and (
+            os.environ.get('QUALIFY_ROUTING') != 'true' or not preflight['quote'].get('qualify_inline')):
+        report['blocked_reason'] = 'qualification_required'
+        raise ValueError('routing qualification requires explicit authorization')
     qualification = qualify('review-result/qualification.json')
     report['qualified'] = qualification['qualified']
     if not qualification['qualified']:

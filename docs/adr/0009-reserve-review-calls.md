@@ -4,6 +4,9 @@ Date: 2026-11-12
 
 ## Status
 
+[ADR 19](0019-bound-review-attempts.md) proposes an explicitly authorized PR
+cap for one dispatch under the same atomic reservation rules.
+
 Proposed. Per-call reservation accounting is implemented on `main`; this record
 does not establish formal policy acceptance or live qualification. Proposes
 superseding ADR 6's requirement that the whole remaining worst-case projection
@@ -14,10 +17,10 @@ owns operational configuration and recovery.
 
 A reservation holds enough allowance to cover a call before its usage is known.
 Settlement replaces that hold with cost calculated from provider-reported tokens
-at frozen prices. A whole-plan projection sums every possible full-context call,
-including retries. It is useful for comparing plans but does not predict actual
-spending. Requiring its entire sum upfront can block work whose calls would settle
-for much less, preventing observation of both cost and quality.
+at frozen prices. A whole-plan projection sums every possible call in the frozen
+plan, including retries. It is useful for comparing plans but does not predict
+actual spending. Requiring its entire sum upfront can block work whose calls
+would settle for much less, preventing observation of both cost and quality.
 
 Removing spending checks entirely would admit unbounded concurrent work. The
 existing atomic ledger already provides a narrower boundary: each invocation
@@ -32,10 +35,12 @@ reservation separately; the transport's ledger owns authoritative admission:
 settled usage cost + outstanding reservations + next reservation <= cap
 ```
 
-Keep the $2 PR lifetime and $5 repository UTC-day caps. Reserve full model context
-and bounded output before each call. Settle reported usage at that reservation's
-prices. Report usage-priced cost and outstanding reservations separately; billing
-reconciliation requires provider billing evidence.
+Keep the $2 PR lifetime and $5 repository UTC-day caps. Reserve each request's
+deterministic UTF-8 byte and template-framing token upper bound (capped at the
+model's context window) plus its bounded `maxTokens` output before each call.
+Settle reported usage at that reservation's prices, and stop if provider-reported
+usage ever exceeds the reservation. Report usage-priced cost and outstanding
+reservations separately; billing reconciliation requires provider billing evidence.
 
 Quotes still bind the revision, evidence plan, configuration, routing, prices and
 qualification. Cache availability can change remaining work without altering that

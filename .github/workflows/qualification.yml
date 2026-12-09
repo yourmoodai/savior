@@ -60,6 +60,7 @@ jobs:
     if: inputs.test_sha != '' || github.ref == 'refs/heads/main'
     outputs:
       native_required: ${{ steps.impact.outputs.native_required }}
+      receiver_required: ${{ steps.impact.outputs.receiver_required }}
       linux_arm64: ${{ steps.platforms.outputs.linux_arm64 }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
@@ -91,6 +92,31 @@ jobs:
         working-directory: scripts/release
         run: |
           python3 -c 'from package import TARGETS; print("linux_arm64=" + str("linux-arm64" in TARGETS).lower())' >> "$GITHUB_OUTPUT"
+  windows-lint:
+    if: needs.gate.outputs.native_required == 'true'
+    needs: gate
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.test_sha || github.sha }}
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.100.0
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: native-windows-2022-${{ runner.arch }}
+          save-if: false
+      - name: test network receiver
+        if: needs.gate.outputs.receiver_required != 'false'
+        run: cargo test --locked --release -p savior-network --test receiver
+      - name: native release lint
+        run: cargo clippy --locked --release --workspace --features savior-review/judge,savior-review/inspector --all-targets -- -D warnings
   build:
     if: needs.gate.outputs.native_required == 'true'
     needs: gate
@@ -108,10 +134,11 @@ jobs:
         ${{ fromJSON('{"macos-15":"darwin-arm64","ubuntu-24.04":"linux-x64",
         "ubuntu-24.04-arm":"linux-arm64","windows-2022":"win32-x64"}')[matrix.os] }}
       runner_label: ${{ matrix.os }}
+      parallel_windows_lint: true
       run_training: ${{ github.event_name == 'workflow_dispatch' && inputs.test_sha == '' && !inputs.main_build }}
   package:
     timeout-minutes: 15
-    needs: build
+    needs: [build, windows-lint]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

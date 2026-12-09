@@ -8,8 +8,9 @@ import json
 import posixpath
 import re
 import subprocess
+import tomllib
 
-from lockfile_evidence import npm_records, scoped_registry_pin
+from lockfile_evidence import npm_records, object_members, scoped_registry_pin, unique_members
 import native_loader
 from rust_evidence import RustImports, cc_sources, use_bindings, use_paths
 from rust_macros import MacroDependencies
@@ -200,6 +201,29 @@ class Evidence:
     native_loader: bool = False
 
 
+def toml_spans(source):
+    tomllib.loads(source)
+    starts = [0]
+    remaining = 4 * len(source)
+    for header in re.finditer(r'(?m)^[ \t]*\[', source):
+        offset = header.start()
+        if not offset:
+            continue
+        # A header can only follow a complete section. Open arrays and
+        # multiline strings may contain lines that look exactly like headers.
+        remaining -= offset - starts[-1]
+        if remaining < 0:
+            # Bound reparsing when many header-like lines belong to one value.
+            return [(0, len(source))]
+        try:
+            tomllib.loads(source[starts[-1]:offset])
+        except tomllib.TOMLDecodeError:
+            continue
+        starts.append(offset)
+    starts.append(len(source))
+    return [(a, b) for a, b in zip(starts, starts[1:]) if a < b]
+
+
 class Graph:
     def __init__(self, sources):
         self.sources, self.nodes, self.modules, self.edges, self.issues = sources, {}, {}, {}, {}
@@ -238,7 +262,7 @@ class Graph:
                 spans = [(start, end) for start, end, _ in lock_records]
             elif path.endswith('.json'):
                 try:
-                    parsed = json.loads(source)
+                    parsed = json.loads(source, object_pairs_hook=unique_members)
                     if isinstance(parsed, list):
                         cursor = source.index('[')+1
                         decoder = json.JSONDecoder()
@@ -247,9 +271,20 @@ class Graph:
                             _, end = decoder.raw_decode(source, cursor)
                             spans.append((cursor, end))
                             cursor = end
+                    elif isinstance(parsed, dict) and parsed and '\n' in source.strip():
+                        start = len(source) - len(source.lstrip())
+                        spans.append((0, start + 1))
+                        for _, begin, _, end in object_members(source, start):
+                            spans.append((begin, end))
+                        spans.append((source.rfind('}'), len(source)))
                     else:
                         spans = [(0, len(source))]
                 except (ValueError, IndexError):
+                    spans = [(0, len(source))]
+            elif path.endswith('.toml'):
+                try:
+                    spans = toml_spans(source) or [(0, len(source))]
+                except ValueError:
                     spans = [(0, len(source))]
             elif path.endswith('.md'):
                 starts = sorted({0, *[m.start() for m in re.finditer(r'(?m)^#{1,6} ', source)], len(source)})

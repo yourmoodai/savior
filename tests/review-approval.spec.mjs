@@ -136,7 +136,9 @@ test('cost status is compact, notifies applicable owners once per revision and n
   assert.equal(f.comments.length,2);
   assert.match(f.comments[0].body,/Next-call reservation: \$3.00/);
   assert.match(f.comments[0].body,/Whole-plan worst-case projection \(informational\): \$134.00/);
-  assert.match(f.comments[0].body,/of \$2.00/);assert.match(f.comments[0].body,/of \$5.00/);
+  assert.match(f.comments[0].body,/Pull request \| \$2.00 \| \$2.00 \| Short/);
+  assert.match(f.comments[0].body,/UTC day \| \$5.00 \| \$5.00 \| Covered/);
+  assert.match(f.comments[0].body,/pr_budget_usd/);
   assert.doesNotMatch(f.comments[0].body,/new spend|max-usd|pilot|Verdict/);
   assert.match(f.comments[1].body,/@owner: hosted review paused/);
   assert.deepEqual(f.refs,['base']);assert.equal(f.created.length,0);
@@ -152,8 +154,42 @@ test('a shared pilot shortfall is explained on both comments for an otherwise af
   for(const {body} of f.comments) {
     assert.match(body,/Shared pilot allowance has \$0.104410945 left/);
     assert.match(body,/requires \$0.10601472 \(short by \$0.001603775\)/);
+    assert.doesNotMatch(body,/pr_budget_usd/);
   }
   assert.equal(f.comments.length,2);
+});
+
+test('additional PR funds require a fresh maintainer dispatch on the bound revisions',async t=>{
+  for (const [key,value] of Object.entries({GITHUB_RUN_ATTEMPT:'1',GITHUB_TRIGGERING_ACTOR:'owner'})) {
+    const old=process.env[key];
+    t.after(()=>{if (old===undefined) delete process.env[key]; else process.env[key]=old;});
+    process.env[key]=value;
+  }
+  const f=fixture();
+  Object.assign(f.context,{eventName:'workflow_dispatch',ref:'refs/heads/main',sha:'base',actor:'owner'});
+  const inputs={pr_number:'5',head_sha:head,base_sha:'base',pr_budget_usd:'3.25'};
+  f.context.payload.inputs=inputs;
+  f.github.rest.users={getByUsername:async()=>({data:f.comment.user})};
+  f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'maintain'}});
+  const grant=await approval.spending_approval(f);
+  assert.equal(grant.cap_nanodollars,3.25e9);
+  assert.equal(grant.actor_id,7);
+  const quote=structuredClone(f.quote);
+  Object.assign(quote.policy,{spending_approval:grant,pr_limit_nanodollars:3.25e9});
+  approval.cost_block(quote,f.pr,'org/repo');
+  quote.policy.spending_approval={...grant,head:'obsolete'};
+  assert.throws(()=>approval.cost_block(quote,f.pr,'org/repo'),/quote_stale/);
+  for (const changes of [{pr_budget_usd:'2'},{pr_budget_usd:'3.001'},{pr_budget_usd:'11.01'},{head_sha:'old'},{base_sha:'old'}]) {
+    f.context.payload.inputs={...inputs,...changes};
+    await assert.rejects(approval.spending_approval(f));
+  }
+  f.context.payload.inputs=inputs;
+  process.env.GITHUB_RUN_ATTEMPT='2';
+  await assert.rejects(approval.spending_approval(f),/invalid PR spending approval/);
+  process.env.GITHUB_RUN_ATTEMPT='1';
+  f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'write'}});
+  await assert.rejects(approval.spending_approval(f),/maintainer approval required/);
+  assert.equal(f.created.length,0);
 });
 
 test('a budget handoff requires the published quote for this revision',async()=>{
@@ -201,7 +237,23 @@ test('cost display rounds reservations up and available balances down',()=>{
   quote.policy.daily_remaining_nanodollars=4_999_999_999;
   const body=status.render('cost_limit',quote);
   assert.match(body,/Next-call reservation: \$2.01/);
-  assert.match(body,/Daily allowance remaining: \$4.99/);
+  assert.match(body,/UTC day \| \$4.99/);
+});
+
+test('qualification_required unlocks local review handoff without permitting a cost-skip waiver',async()=>{
+  const f=fixture();
+  f.quote={...f.quote,phase:'qualification_required',qualify_inline:false,blocked_reason:'qualification_required',
+    next_call_reserved_nanodollars:0,projected_nanodollars:1_080_000_000};
+  f.artifact.name=`review-cost-block-5-${head}-${f.quote.id}`;
+  approval.handoff_block(f.quote,f.pr,'org/repo');
+  assert.throws(()=>approval.cost_block(f.quote,f.pr,'org/repo'),/quote_stale/);
+  const body=status.render('qualification_required',f.quote);
+  assert.match(body,/qualify_routing/);
+  assert.match(body,/\$1\.08/);
+  const report={commit_id:head,blocked_reason:'qualification_required',quote:f.quote};
+  const approved=await publish({...f,head,pr:5,phase:'complete',report,quote_artifact:f.artifact.name});
+  assert.equal(approved,false);
+  assert.equal(f.outputs.awaiting_local_review,'true');
 });
 
 test('planning failures expose bounded diagnostics without submitting a review',async()=>{
@@ -240,6 +292,8 @@ test('workflow serializes waivers and spending, keeps trusted checkouts, and gat
   assert.deepEqual(workflow.jobs.review.concurrency,{group:'bedrock-review-spending',queue:'max'});
   assert.equal(workflow.jobs.review.env.REVIEW_COST_POLICY,'true');
   const steps=workflow.jobs.review.steps,index=name=>steps.findIndex(s=>s.name===name);
+  assert.equal(steps[index('qualify and assess')]['timeout-minutes'],10);
+  assert.ok(index('verify explicit PR spending approval')<index('estimate and authorize spending without inference'));
   assert.ok(index('estimate and authorize spending without inference')<index('revalidate before inference'));
   assert.ok(index('revalidate before inference')<index('persist pilot reservation'));
   assert.ok(index('persist pilot reservation')<index('assume bedrock review role'));

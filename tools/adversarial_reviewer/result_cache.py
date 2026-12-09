@@ -8,17 +8,30 @@ import time
 import zipfile
 
 ROOT = Path(__file__).parent
-SOURCES = ('result_cache.py', 'adversarial_review.py', 'adaptive_review.py', 'chunk_plan.py',
-           'source_graph.py', 'source_context.py', 'python_evidence.py', 'javascript_evidence.py', 'lockfile_evidence.py',
-           'rust_evidence.py', 'rust_macros.py', 'review_plan.py', 'verification.py', 'requirements.txt',
-           'bedrock_client.py', 'prompt_profiles.py', 'evidence.py', 'runtime_facts.py',
-           'qualify.py', 'evaluate_model.py', 'model_catalog.py', 'models.json', 'routing.json',
-           'egm.py', 'chat_transport.py', 'budget.py', 'cost_policy.py', 'quote.py', 'reporting.py')
+ASSESSMENT_SOURCES = (
+    'result_cache.py', 'adversarial_review.py', 'adaptive_review.py', 'chunk_plan.py',
+    'source_graph.py', 'source_context.py', 'python_evidence.py', 'javascript_evidence.py',
+    'lockfile_evidence.py', 'rust_evidence.py', 'rust_macros.py', 'review_plan.py',
+    'verification.py', 'requirements.txt', 'bedrock_client.py', 'prompt_profiles.py',
+    'evidence.py', 'runtime_facts.py', 'qualify.py', 'evaluate_model.py',
+    'model_catalog.py', 'models.json', 'routing.json', 'egm.py', 'chat_transport.py',
+)
+POLICY_SOURCES = ('budget.py', 'cost_policy.py', 'quote.py', 'reporting.py')
+SOURCES = ASSESSMENT_SOURCES + POLICY_SOURCES
+
+
+def behavioral_source_identity(path):
+    if path.name == 'models.json':
+        data = json.loads(path.read_text())
+        models = {n: {k: v for k, v in m.items() if k != 'pricing'} for n, m in data.get('models', {}).items()}
+        return json.dumps({**data, 'models': models}, sort_keys=True)
+    return source_identity(path)
 
 
 def fingerprint():
     from source_graph import analyzer_versions
-    identity = {'sources': {name: source_identity(ROOT / name) for name in SOURCES}, 'analyzers': analyzer_versions()}
+    identity = {'sources': {name: behavioral_source_identity(ROOT / name) for name in ASSESSMENT_SOURCES},
+                'analyzers': analyzer_versions()}
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 
@@ -38,7 +51,7 @@ def directory():
     return Path(path) if path else None
 
 
-def get(identity, ttl):
+def get(identity, ttl=None):
     root = directory()
     if root is None or os.environ.get('REVIEW_CACHE_DISABLED') == 'true':
         return None
@@ -47,7 +60,8 @@ def get(identity, ttl):
         if path.stat().st_size > 1_000_000:  # 1 MB per cached assessment
             return None
         item = json.loads(path.read_text())
-        if item['key'] != identity or not 0 <= time.time() - item['created'] <= ttl:
+        elapsed = time.time() - item['created']
+        if item['key'] != identity or elapsed < 0 or (ttl is not None and elapsed > ttl):
             return None
         return item['value']
     except (OSError, ValueError, TypeError, KeyError):
@@ -67,7 +81,7 @@ def put(identity, value):
     temporary.replace(root / (identity + '.json'))
 
 
-def restore(archives):
+def restore(archives, *, max_age=7*86400):
     root = directory()
     if root is None:
         return
@@ -87,7 +101,8 @@ def restore(archives):
                         continue
                     data = zipped.read(entry)
                     item = json.loads(data)
-                    if item['key'] != name[:-5] or not 0 <= time.time()-item['created'] <= 7*86400:
+                    elapsed = time.time()-item['created']
+                    if item['key'] != name[:-5] or elapsed < 0 or (max_age is not None and elapsed > max_age):
                         continue
                     # Newest trusted artifact wins; cache corruption is a miss.
                     if not (root / name).exists():

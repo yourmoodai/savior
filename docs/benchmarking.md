@@ -231,6 +231,38 @@ spacing, leetspeak, and Unicode obfuscation. Their content-free observations
 are diagnostic, with unresolved semantic expectations; only preservation and
 expected error handling are implementation checks.
 
+## Measuring edit quality and submission latency
+
+Freeze paired, reviewed fixtures before comparing model configurations. Mark
+each profane word, the clauses that may change, the information that must
+survive, and whether refusal is expected. Score word precision and recall
+before span merging. Report exact preservation outside edited ranges,
+reviewed preservation of meaning, residual emotional disclosure, and refusals
+on valid tasks separately. For an ambiguous case, check that the controlled
+receiver gets nothing and the installed client retains a recoverable draft.
+[Candidate comparison](research/prompt-editing.md#paired-experiment)
+
+For the complete local path, start the clock at adapter receipt and stop at
+the decision to continue or visibly refuse. Include queueing, IPC, cold
+initialization, token counting, every model pass, validation, and synchronous
+trace work. Capture phase timings in separate diagnostic runs. Freeze hardware,
+OS, client, artifacts, thread limits, concurrency, tokenizer, and fixtures.
+Record OS cache conditions. Cover cold and warm operation at each input size,
+including window boundaries and the 20,000-token ceiling. Include clean,
+dense, Unicode, protected, and mixed task/emotion fixtures. Exercise
+contention, cancellation, and unavailable models in dedicated scenarios.
+
+With 1,000 completed attempts in a cohort, empirical p99 is the 990th
+duration in ascending order. Publish raw durations, p50/p95/p99, maxima,
+outcome counts and unfinished attempts, plus a separate distribution for
+successful processing. Show sampling uncertainty for the percentile. An
+order-statistic interval based on binomial ranks assumes independent draws
+from the same distribution. If repeated runs share thermal or queue state,
+retain run order and report variation across independent runs. Fitting a
+tail distribution cannot supply missing observations for the release gate.
+[ADR 16 measurement contract](adr/0016-local-emotional-privacy.md#quality-of-service)
+· [Statistical source and limits](research/prompt-editing.md#sources-and-their-use)
+
 ## Performance interpretation
 
 The default screen requests three runs, two warmups, and ten samples for every

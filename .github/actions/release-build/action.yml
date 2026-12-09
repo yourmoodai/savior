@@ -10,6 +10,9 @@ inputs:
   run_training:
     description: Run optional training parity on an explicit qualification dispatch
     default: 'false'
+  parallel_windows_lint:
+    description: Windows lint is required by the caller in a parallel job
+    default: 'false'
   upload_stage:
     description: Upload the stage here when the caller does not collect provenance
     default: 'true'
@@ -53,6 +56,7 @@ runs:
       shell: bash
       run: python scripts/release/measure.py run native_build npm run build
     - name: native release lint
+      if: runner.os != 'Windows' || inputs.parallel_windows_lint != 'true'
       run: python scripts/release/measure.py run release_lint cargo clippy --locked --release --workspace --features savior-review/judge,savior-review/inspector --all-targets -- -D warnings
       shell: bash
     - name: shared formatting checks

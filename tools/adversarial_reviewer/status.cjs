@@ -5,6 +5,7 @@ const reasons = {
   disabled:'Review not performed: the Bedrock reviewer is disabled.',
   spending_unresolved:'Review blocked: earlier spending is missing or unattributed. Reconcile the ledger before new inference. A waiver cannot repair spending evidence.',
   cost_limit:'Hosted review reached its spending limit. Awaiting local review.',
+  qualification_required:'Hosted review paused: the configured model routing is not yet qualified. Run routing qualification or a local review.',
   budget_exhausted:'Review stopped at its spending limit. Coverage is incomplete.',
   qualification_failed:'Review not performed: live model qualification failed.',
   infrastructure_failed:'Review unavailable: an infrastructure prerequisite failed. Inspect the linked workflow; this is not a code finding.',
@@ -34,7 +35,33 @@ function blocking_allowances(quote) {
   }).join(' ');
 }
 function render(reason, quote, budget, report) {
-  const lines = [reasons[reason] || reasons.infrastructure_failed];
+  const lines = [];
+  if (reason === 'cost_limit' && quote?.policy) {
+    const p=quote.policy, reserved=quote.next_call_reserved_nanodollars;
+    lines.push('### Hosted review paused', '', blocking_allowances(quote), '',
+      '| Allowance | Available | Limit | Next call |','| --- | ---: | ---: | --- |');
+    for (const [label,key] of [['Pull request','pr'],['UTC day','daily'],['Shared pilot','pilot']]) {
+      const left=p[key+'_remaining_nanodollars'], cap=p[key+'_limit_nanodollars'];
+      if (Number.isSafeInteger(left))
+        lines.push(`| ${label} | ${usd(left)} | ${Number.isSafeInteger(cap) ? usd(cap) : '—'} | ${left<reserved ? 'Short' : 'Covered'} |`);
+    }
+    lines.push('', `Next-call reservation: ${usd(reserved,Math.ceil)}. The daily allowance resets at midnight UTC.`);
+    if (reserved>p.pr_remaining_nanodollars && reserved<=p.daily_remaining_nanodollars &&
+        (p.pilot_remaining_nanodollars===undefined || reserved<=p.pilot_remaining_nanodollars)) {
+      const needed=(p.pr_committed_nanodollars ?? (p.pr_limit_nanodollars-p.pr_remaining_nanodollars))+reserved;
+      if (needed<=11e9) lines.push('', `A maintainer can [run PR validation](https://github.com/${quote.binding.repository}/actions/workflows/pr-validation.yml) on \`main\` with \`pr_budget_usd\` set to **${usd(needed,Math.ceil).slice(1)}** or more for this revision.`);
+    }
+    lines.push('', `For local review, run \`npm run review:local -- ${quote.binding.pr}\` from the trusted base.`,
+      '', '<details><summary>Cost estimates</summary>', '',
+      `Whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
+  } else if (reason === 'qualification_required' && quote) {
+    lines.push('### Hosted review paused', '',
+      'The configured Bedrock routing has no cached qualification record for this assessment fingerprint. Ordinary PR runs do not spend PR allowance on 33-batch routing qualification.',
+      '', `For local review, run \`npm run review:local -- ${quote.binding.pr}\` from the trusted base.`,
+      `To qualify the routing in CI, [run PR validation](https://github.com/${quote.binding.repository}/actions/workflows/pr-validation.yml) on \`main\` with \`qualify_routing\` enabled.`,
+      '', '<details><summary>PR cost estimates (excluding routing qualification)</summary>', '',
+      `PR whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
+  } else lines.push(reasons[reason] || reasons.infrastructure_failed);
   const sizing = report?.review_sizing || quote?.review_sizing;
   if (sizing) {
     for (const strategy of ['baseline','adaptive']) {
@@ -43,16 +70,7 @@ function render(reason, quote, budget, report) {
         lines.push(`${strategy} first pass, ${plan.chunks} chunks: ${usd(plan.first_pass_nanodollars,Math.ceil)} (byte-based estimate, excluding qualification, verification and retries; ${plan.complete_evidence ? 'complete' : 'incomplete'} evidence).`);
     }
   }
-  if (reason === 'cost_limit' && quote?.policy) {
-    lines.push(blocking_allowances(quote), `Next-call reservation: ${usd(quote.next_call_reserved_nanodollars,Math.ceil)}`,
-      `Whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}`,
-      `PR allowance remaining: ${usd(quote.policy.pr_remaining_nanodollars)} of $2.00`,
-      `Daily allowance remaining: ${usd(quote.policy.daily_remaining_nanodollars)} of $5.00`,
-      'Daily reset: midnight UTC. The PR allowance does not reset.',
-      '', `Run a local review from trusted main: \`npm run review:local -- ${quote.binding.pr}\`.`,
-      'The default agent is agy. Append claude or codex to select another installed reviewer.',
-      '', 'Automated review remains required. A cost waiver cannot establish merge readiness.');
-  }
+  if ((reason === 'cost_limit' && quote?.policy) || (reason === 'qualification_required' && quote)) lines.push('','</details>');
   if (Number.isInteger(report?.total_chunks)) lines.push(`Coverage: ${report.completed_chunks || 0}/${report.total_chunks} chunks. Partial results remain in the report artifact.`);
   return lines.join('\n');
 }

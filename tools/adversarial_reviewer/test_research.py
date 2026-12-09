@@ -207,16 +207,19 @@ class TrialTests(unittest.TestCase):
         self.assertTrue(all(c['charged'] is not None for c in calls))
 
     def test_unaffordable_call_never_reaches_transport(self):
+        from model_catalog import reserved_input_tokens
         model = selected()
+        messages = [{'role': 'user', 'content': 'synthetic'}]
+        reserved_inputs = reserved_input_tokens(model, bedrock_client.count_tokens(messages))
         while True:
             try:
-                self.ledger.reserve(model['context_tokens'], 1024, 'review', 'uncertain', model=model)
+                self.ledger.reserve(reserved_inputs, 1024, 'review', 'uncertain', model=model)
             except ResearchStopped:
                 break
         with patch.object(bedrock_client, 'invoke') as transport:
             with research.research_transport(self.ledger, self.frozen):
                 with self.assertRaisesRegex(ResearchStopped, 'ceiling'):
-                    bedrock_client.complete([{'role': 'user', 'content': 'synthetic'}], time.monotonic() + 10)
+                    bedrock_client.complete(messages, time.monotonic() + 10)
         self.assertFalse(transport.called)
         self.assertLessEqual(self.ledger.summary()['outstanding_nanodollars'], CAP)
 

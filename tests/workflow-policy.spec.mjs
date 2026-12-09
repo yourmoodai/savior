@@ -31,6 +31,33 @@ test('native measurement checks out every recipe input before reading it offline
   assert.equal(steps.find(step => step.id === 'measure').env.GIT_NO_LAZY_FETCH, '1');
 });
 
+test('qualification requires the parallel Windows checks before packaging', () => {
+  const read = path => load(readFileSync(new URL('../.github/' + path, import.meta.url), 'utf8'));
+  const {jobs} = read('workflows/qualification.yml');
+  const lint = jobs['windows-lint'];
+  assert.equal(lint.needs, jobs.build.needs);
+  assert.equal(lint.if, jobs.build.if);
+  assert.equal(lint['runs-on'], 'windows-2022');
+  assert.deepEqual(jobs.package.needs, ['build', 'windows-lint']);
+  assert.equal(jobs.package.if, undefined);
+  const receiver = lint.steps.findIndex(step => step.run?.endsWith('--test receiver'));
+  const clippy = lint.steps.findIndex(step => step.run?.startsWith('cargo clippy '));
+  assert.ok(receiver >= 0 && clippy > receiver);
+  assert.equal(lint.steps[receiver].if, "needs.gate.outputs.receiver_required != 'false'");
+  assert.equal(lint.steps[clippy].if, undefined);
+
+  const stage = read('workflows/native-stage.yml');
+  const action = read('actions/release-build/action.yml');
+  const inline = action.runs.steps.find(step => step.name === 'native release lint');
+  assert.ok(inline.run.endsWith(' ' + lint.steps[clippy].run));
+  assert.equal(inline.if, "runner.os != 'Windows' || inputs.parallel_windows_lint != 'true'");
+  assert.equal(action.inputs.parallel_windows_lint.default, 'false');
+  assert.equal(stage.on.workflow_call.inputs.parallel_windows_lint.default, false);
+  const call = stage.jobs.build.steps.find(step => step.uses === './.github/actions/release-build');
+  assert.equal(call.with.parallel_windows_lint, '${{ inputs.parallel_windows_lint }}');
+  assert.equal(jobs.build.with.parallel_windows_lint, true);
+});
+
 function documents(uses=pinned) {
   return {'.github/workflows/ci.yml':{jobs:{check:{steps:[{uses:'./.github/actions/example'}]}}},
     '.github/actions/example/action.yml':{name:'example',description:'fixture',

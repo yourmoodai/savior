@@ -19,13 +19,32 @@ def fixture(index, case):
             f'@@ -1,{old} +1,{new} @@\n'+change), filename
 
 
+def routing_behavior():
+    from model_catalog import manifest
+    routed = manifest()
+    return {**routed, 'models': {name: {k: v for k, v in model.items() if k != 'pricing'}
+                                 for name, model in routed['models'].items()}}
+
+
+def persist_qualification_artifact(identity, value):
+    target = os.environ.get('REVIEW_QUALIFICATION_CACHE')
+    if not target or os.environ.get('REVIEW_CACHE_DISABLED') == 'true':
+        return
+    root = Path(target)
+    root.mkdir(parents=True, exist_ok=True)
+    data = json.dumps({'key': identity, 'created': time.time(), 'value': value})
+    if len(data.encode()) <= 1_000_000:
+        temporary = root / (identity + '.tmp')
+        temporary.write_text(data)
+        temporary.replace(root / (identity + '.json'))
+
+
 def cached_qualification():
     from result_cache import key, get
-    from model_catalog import manifest
     from prompt_profiles import settings
     from runtime_facts import runtime_facts
-    identity = key('qualification', [manifest(), settings.get()[:2], CASES, runtime_facts()])
-    cached = get(identity, 86400)
+    identity = key('qualification', [routing_behavior(), settings.get()[:2], CASES, runtime_facts()])
+    cached = get(identity, None)
     if isinstance(cached, dict) and cached.get('qualified') is True and cached.get('cases') and all(c.get('passed') is True for c in cached['cases']) and cached.get('comparison', {}).get('baseline', {}).get('passed') is True:
         return identity, cached
     return identity, None
@@ -36,6 +55,7 @@ def qualify(output):
     identity, cached = cached_qualification()
     if cached is not None:
         measure('hit')
+        persist_qualification_artifact(identity, cached)
         cached = {**cached, 'cache_hit': True, 'budget': Ledger(os.environ['REVIEW_BUDGET_LEDGER']).summary()}
         Path(output).write_text(json.dumps(cached, indent=2)+'\n')
         return cached
@@ -52,7 +72,9 @@ def qualify(output):
                 os.environ.pop('REVIEW_CACHE_DISABLED', None)
         if result['qualified']:
             # A cache hit reads the current ledger. Historical calls belong in the run artifact.
-            put(identity, {k: v for k, v in result.items() if k != 'budget'})
+            clean = {k: v for k, v in result.items() if k != 'budget'}
+            put(identity, clean)
+            persist_qualification_artifact(identity, clean)
         return result
 
 
