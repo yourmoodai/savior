@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import reconcile from '../tools/ci/pr_controller.cjs';
+import notice from '../tools/ci/dependabot_notice.cjs';
 
 function fixture() {
   const pr = {number:1, state:'open', draft:false, changed_files:1, user:{id:1, login:'maintainer', type:'User'},
@@ -217,31 +218,26 @@ test('a reviewer losing maintainer access suppresses an obsolete approval messag
   assert.deepEqual(f.edits, []);
 });
 
-test('scheduled polls retire the existing notice when Dependabot retargets away from main', async()=>{
+test('retarget and close events use live PR state to retire only the bot notice', async()=>{
   const f = dependabot_fixture();
   await reconcile(f);
+  f.context.payload.pull_request = {number:f.pr.number};
   f.pr.base.ref = 'release';
-  f.context.eventName = 'schedule';
-  const paginate = f.github.paginate;
-  f.github.rest.issues.listForRepo = async ({creator, request})=>{
-    assert.equal(creator, 'dependabot[bot]');
-    assert.ok(request.signal instanceof AbortSignal);
-    return {data:[{...f.pr, pull_request:{}}], headers:{}};
-  };
-  f.github.paginate = (method, args)=>method === f.github.rest.pulls.list && args.base === 'main' ? [] : paginate(method, args);
-  const get = f.github.rest.pulls.get;
-  f.github.rest.pulls.get = args=>{
-    assert.ok(args.request?.signal instanceof AbortSignal, 'retargeted lookups have a notice deadline');
-    return get(args);
-  };
-  await reconcile(f);
-  await reconcile(f);
+  await notice.retire_dependabot_notice(f);
+  await notice.retire_dependabot_notice(f);
   assert.match(f.comments[0].body, /no longer targets `main`/);
   assert.deepEqual(f.edits, [f.comments[0].id]);
-  assert.deepEqual(f.dispatches, []);
-  f.comments.length = 0;
+  f.pr.base.ref = 'main';
   await reconcile(f);
+  await notice.retire_dependabot_notice(f);
+  assert.match(f.comments[0].body, /waiting for approval/);
+  f.pr.state = 'closed';
+  await notice.retire_dependabot_notice(f);
+  assert.match(f.comments[0].body, /closed/);
+  f.comments.length = 0;
+  await notice.retire_dependabot_notice(f);
   assert.deepEqual(f.comments, []);
+  assert.deepEqual(f.dispatches, []);
 });
 
 test('an authorization outage updates an existing approval notice until access recovers', async()=>{
@@ -260,15 +256,14 @@ test('an authorization outage updates an existing approval notice until access r
   assert.match(f.comments[0].body, /approval received/);
 });
 
-test('main and retargeted Dependabot PRs share a bounded comment worker pool', async()=>{
+test('scheduled notices rotate through waiting PRs with bounded concurrency', async()=>{
   const f = dependabot_fixture();
   const pulls = Array.from({length:12}, (_, i)=>({
-    ...f.pr, number:i+1, base:{...f.pr.base, ref:i < 6 ? 'main' : 'release'},
+    ...f.pr, number:i+1,
   }));
   f.context.eventName = 'schedule';
   f.context.runNumber = 2;
   f.github.rest.pulls.get = async ({pull_number})=>({data:pulls[pull_number-1]});
-  f.github.rest.issues.listForRepo = async ()=>({data:pulls.map(pr=>({...pr, pull_request:{}})), headers:{}});
   const paginate = f.github.paginate;
   f.github.paginate = (method, args)=>method === f.github.rest.pulls.list
     ? pulls.filter(pr=>pr.base.ref === args.base) : paginate(method, args);
@@ -284,42 +279,11 @@ test('main and retargeted Dependabot PRs share a bounded comment worker pool', a
   await reconcile(f);
   assert.deepEqual([...seen].sort((a,b)=>a-b), pulls.map(pr=>pr.number));
   assert.equal(peak, 4);
-  assert.deepEqual(new Set(seen.slice(0,4)), new Set([3, 9, 4, 10]));
+  assert.deepEqual(new Set(seen.slice(0,4)), new Set([3, 4, 5, 6]));
   seen.length = 0;
   f.context.runNumber++;
   await reconcile(f);
-  assert.deepEqual(new Set(seen.slice(0,4)), new Set([4, 10, 5, 11]));
-});
-
-test('scheduled cleanup resumes its own page across unrelated workflow runs and failed fetches', async()=>{
-  const f = dependabot_fixture();
-  f.context.eventName = 'schedule';
-  const pages = [];
-  let cursor, previous, fail = false;
-  const runs = f.github.rest.actions.listWorkflowRuns;
-  f.github.rest.actions.listWorkflowRuns = async ({event, status})=>{
-    assert.equal(event, 'schedule');
-    assert.equal(status, 'success');
-    return {data:{workflow_runs:previous ? [{id:previous, run_attempt:1}] : []}};
-  };
-  const paginate = f.github.paginate;
-  f.github.paginate = (method, args)=>paginate(method === f.github.rest.actions.listWorkflowRuns ? runs : method, args);
-  f.github.rest.actions.listJobsForWorkflowRunAttempt = async ()=>({data:{jobs:[{id:12, name:'reconcile'}]}});
-  f.github.rest.checks = {listAnnotations:async ()=>({data:[{annotation_level:'notice', message:cursor}], headers:{}})};
-  f.core.notice = message=>{if (message.startsWith('next dependabot discovery page ')) cursor = message;};
-  f.core.warning = message=>assert.match(message, /temporarily unavailable/);
-  f.github.rest.issues.listForRepo = async ({page})=>{
-    pages.push(page);
-    if (fail && page > 1) throw Error('temporarily unavailable');
-    return {data:[], headers:{link:'<https://api.github.com/repos/org/repo/issues?page=4>; rel="last"'}};
-  };
-  for (const pass of [3, 9, 15, 21, 27]) {
-    f.context.runNumber = pass;
-    fail = pass === 9;
-    await reconcile(f);
-    previous = pass;
-  }
-  assert.deepEqual(pages, [1, 2, 1, 3, 1, 3, 1, 4, 1, 2]);
+  assert.deepEqual(new Set(seen.slice(0,4)), new Set([4, 5, 6, 7]));
 });
 
 test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{

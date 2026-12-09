@@ -8,6 +8,16 @@ import policy from '../scripts/release/workflow-policy.cjs';
 const dependabot = {updates:[{'package-ecosystem':'github-actions',directories:['/','/.github/actions/example']}]};
 const pinned = 'actions/example@'+'a'.repeat(40);
 
+test('Dependabot notice cleanup runs trusted main code with comment permissions', () => {
+  const workflow = load(readFileSync(new URL('../.github/workflows/dependabot-notice.yml', import.meta.url), 'utf8'));
+  assert.deepEqual(workflow.on.pull_request_target.types, ['edited', 'closed']);
+  const job = workflow.jobs.retire;
+  assert.equal(job.steps[0].with.ref, 'refs/heads/main');
+  assert.equal(job.steps[0].with['persist-credentials'], false);
+  assert.deepEqual(job.permissions, {contents:'read', 'pull-requests':'read', issues:'write'});
+  assert.match(job.steps[1].with.script, /retire_dependabot_notice/);
+});
+
 test('native qualification builds and install-tests the same hosted platforms', () => {
   const workflow = new URL('../.github/workflows/qualification.yml', import.meta.url);
   const {build, installed} = load(readFileSync(workflow, 'utf8')).jobs;

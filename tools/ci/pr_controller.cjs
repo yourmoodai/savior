@@ -1,92 +1,8 @@
-const {authorization, request_pages} = require('./review_policy.cjs');
+const {authorization} = require('./review_policy.cjs');
+const {is_dependabot, update_dependabot_notice, authorization_unavailable} = require('./dependabot_notice.cjs');
 const {publish_local_readiness} = require('./pr_validation.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
-const authorization_unavailable = 'unable to verify current review authorization';
-
-function is_dependabot(pr) {
-  return pr.user?.type === 'Bot' && pr.user.login === 'dependabot[bot]';
-}
-
-const cursor_prefix = 'next dependabot discovery page ';
-
-async function discovery_page({github, context}, request) {
-  const {data:{workflow_runs}} = await github.rest.actions.listWorkflowRuns({...context.repo,
-    workflow_id:'pr-controller.yml', branch:'main', event:context.eventName, status:'success', per_page:1, request});
-  const previous = workflow_runs[0];
-  if (!previous) return 2;
-  const {data:{jobs}} = await github.rest.actions.listJobsForWorkflowRunAttempt({...context.repo,
-    run_id:previous.id, attempt_number:previous.run_attempt, per_page:100, request});
-  const job = jobs.find(job=>job.name === 'reconcile');
-  if (job) {
-    for await (const annotations of request_pages(github.rest.checks.listAnnotations,
-      {...context.repo, check_run_id:job.id}, request)) {
-      for (const row of annotations) {
-        if (row.annotation_level !== 'notice' || !row.message?.startsWith(cursor_prefix)) continue;
-        const next = Number(row.message.slice(cursor_prefix.length));
-        if (Number.isSafeInteger(next) && next >= 2) return next;
-      }
-    }
-  }
-  return 2;
-}
-
-async function update_dependabot_notice({github, context}, {pr, policy, changes_requested}, request) {
-  const inactive = pr.state !== 'open' || pr.draft || pr.base.ref !== 'main';
-  const waiting = !inactive && policy.approval_needed && !changes_requested;
-  if (!waiting && pr.comments === 0) return;
-  const marker = '<!-- savior-dependabot-approval -->';
-  const thread = {...context.repo, issue_number:pr.number};
-  let existing;
-  for await (const comments of request_pages(github.rest.issues.listComments, thread, request)) {
-    existing = comments.find(comment => comment.user?.type === 'Bot' &&
-      comment.user.login === 'github-actions[bot]' && comment.body?.startsWith(marker));
-    if (existing) break;
-  }
-  if (!waiting && !existing) return;
-
-  const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
-  const revision = `\`${pr.head.sha.slice(0,12)}\``;
-  let message;
-  if (waiting) {
-    const approval = policy.approval_needed === 'codeowner'
-      ? 'A maintainer who owns the remaining paths must also approve.'
-      : 'A maintainer must approve this commit. Where CODEOWNERS applies, maintainer approvals must cover the changed paths.';
-    message = `**Hosted review is waiting for approval of ${revision}.**\n\n` +
-      `${approval} In [Files changed](${url}/files), select **Review changes → Approve**. ` +
-      `Approval authorizes hosted validation. Follow progress in [Checks](${url}/checks).`;
-  } else if (pr.base.ref !== 'main') {
-    message = 'Hosted review is inactive because this pull request no longer targets `main`.';
-  } else if (inactive) {
-    message = `This pull request is ${pr.state === 'closed' ? 'closed' : 'a draft'}. Hosted review is inactive.`;
-  } else if (changes_requested) {
-    message = `**Changes requested.** Address the findings in the [pull request conversation](${url}).`;
-  } else if (policy.authorized) {
-    message = `**Maintainer approval received for ${revision}.** Follow progress in [Checks](${url}/checks).`;
-  } else {
-    message = `Hosted review is on hold for ${revision} (${policy.reason}). See [Checks](${url}/checks).`;
-  }
-  const body = marker + '\n' + message;
-  if (existing?.body === body) return;
-  const pull = {...context.repo, pull_number:pr.number};
-  if (!inactive) {
-    try {
-      const history = [];
-      for await (const page of request_pages(github.rest.pulls.listReviews, pull, request)) history.push(...page);
-      const latest = receipt.latest_reviews(history);
-      if (changes_requested !== latest.some(review=>review.state === 'CHANGES_REQUESTED')) return;
-      const fresh = await authorization({github, context, options:{request}}, pr, latest);
-      if (fresh.authorized !== policy.authorized || fresh.approval_needed !== policy.approval_needed || fresh.reason !== policy.reason) return;
-    } catch (error) {
-      if (request.signal.aborted || policy.reason !== authorization_unavailable) throw error;
-    }
-  }
-  const {data:current} = await github.rest.pulls.get({...pull, request});
-  if (current.head.sha !== pr.head.sha || current.base.sha !== pr.base.sha || current.base.ref !== pr.base.ref ||
-      current.state !== pr.state || current.draft !== pr.draft) return;
-  if (existing) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request});
-  else await github.rest.issues.createComment({...thread, body, request});
-}
 
 async function continuation({github, context, pr, reviews, runs, title, retry}) {
   const review = reviews.find(row=>receipt.is_review_bot(row.user));
@@ -245,57 +161,15 @@ module.exports = async function reconcile({github, context, core}) {
   }
   // Comments share a deadline after readiness, cancellations and dispatch have been reconciled.
   const request = {signal:AbortSignal.timeout(15_000)};
-  const retired = [];
-  const pass = context.runNumber || 0;
-  if (context.eventName === 'schedule' || context.eventName === 'push') {
-    const known = new Set(notices.map(notice=>notice.pr.number));
-    const discovery = {signal:AbortSignal.any([request.signal, AbortSignal.timeout(5_000)])};
-    const args = {...context.repo, state:'open', creator:'dependabot[bot]', per_page:100, request:discovery};
-    const rows = [];
-    try {
-      const first = await github.rest.issues.listForRepo({...args, page:1});
-      rows.push(...first.data);
-      const last = first.headers.link?.match(/<([^>]+)>;\s*rel="last"/)?.[1];
-      const pages = last ? Number(new URL(last).searchParams.get('page')) : 1;
-      if (pages > 1) {
-        const saved = await discovery_page({github, context}, discovery);
-        let page = saved <= pages ? saved : 2;
-        try {
-          rows.push(...(await github.rest.issues.listForRepo({...args, page})).data);
-          page = page < pages ? page+1 : 2;
-        } finally {
-          core.notice(cursor_prefix + page);
-        }
-      }
-    } catch (error) {
-      core.warning(`unable to check retargeted dependabot notices: ${error.message}`);
-    }
-    for (const issue of rows) {
-      if (issue.pull_request && is_dependabot(issue) && !known.has(issue.number)) {
-        known.add(issue.number);
-        retired.push({number:issue.number});
-      }
-    }
-  }
-  function* candidates() {
-    for (let i=0; i<Math.max(notices.length, retired.length); i++) {
-      if (i < notices.length) yield notices[(pass+i) % notices.length];
-      if (i < retired.length) yield retired[(pass+i) % retired.length];
-    }
-  }
-  const queue = candidates();
+  const start = (context.runNumber || 0) % (notices.length || 1);
+  const queue = notices.slice(start).concat(notices.slice(0, start)).values();
   async function publish_notices() {
     for (const notice of queue) {
       if (request.signal.aborted) return;
       try {
-        if (!notice.pr) {
-          const {data:pr} = await github.rest.pulls.get({...context.repo, pull_number:notice.number, request});
-          if (pr.base.ref === 'main' || !is_dependabot(pr) || pr.base.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`) continue;
-          notice.pr = pr;
-        }
         await update_dependabot_notice({github, context}, notice, request);
       } catch (error) {
-        core.warning(`unable to update approval notice for pr #${notice.pr?.number || notice.number}: ${error.message}`);
+        core.warning(`unable to update approval notice for pr #${notice.pr.number}: ${error.message}`);
       }
     }
   }

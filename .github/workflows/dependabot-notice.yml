@@ -1,0 +1,26 @@
+name: dependabot approval notice
+on:
+  pull_request_target:
+    types: [edited, closed]
+permissions: {}
+jobs:
+  retire:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      (github.event.action == 'closed' || github.event.pull_request.base.ref != 'main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          retries: 2
+          script: await require('./tools/ci/dependabot_notice.cjs').retire_dependabot_notice({github, context});
