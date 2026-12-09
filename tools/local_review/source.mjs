@@ -1,5 +1,6 @@
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {workflow_evidence} from './workflow_evidence.mjs';
 
 export function git(args) {
   const data = execFileSync('git',['--no-replace-objects','--literal-pathspecs',...args],{maxBuffer:8_000_000});
@@ -48,5 +49,5 @@ export function snapshot(pr) {
       {env:{...process.env,GIT_NO_REPLACE_OBJECTS:'1'},timeout:60_000,maxBuffer:1_000_000})); // 1 MB of binding metadata
   }
   const patch_for = scope => git([...diff,...range,'--',...scope]);
-  return {paths,read,patch:git([...diff,...range]),patch_for,available:[...new Set([...trees.new.keys(),...trees.old.keys()])],migration};
+  return workflow_evidence({paths,read,patch:git([...diff,...range]),patch_for,available:[...new Set([...trees.new.keys(),...trees.old.keys()])],migration});
 }
