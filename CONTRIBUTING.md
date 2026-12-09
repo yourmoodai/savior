@@ -80,9 +80,9 @@ review. A global codeowner requirement would block that path.
 
 On Dependabot PRs, the bot posts a comment when hosted review needs human
 approval. Review the current commit under **Files changed → Review changes →
-Approve**. Once maintainer approvals cover the applicable paths, the controller
-updates the comment and starts validation automatically. A new commit needs
-fresh approval.
+Approve**. Maintainer approvals covering the applicable paths authorize hosted
+validation. The bot updates the comment when it sees approval. Follow **Checks**
+for the validation result. A new commit needs fresh approval.
 
 ## Lightweight checks
 

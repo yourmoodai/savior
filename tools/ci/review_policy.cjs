@@ -41,12 +41,12 @@ async function owns({github}, user, owner) {
   }
 }
 
-async function authorization(args, pr) {
+async function authorization(args, pr, current_reviews) {
   if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' ||
       pr.base.repo?.full_name !== `${args.context.repo.owner}/${args.context.repo.repo}`)
     return {authorized:false, reason:'pull request is closed, draft, or targets another repository'};
   const author_is_maintainer = await maintainer(args, pr.user);
-  const reviews = latest_reviews(await args.github.paginate(args.github.rest.pulls.listReviews,
+  const reviews = current_reviews ?? latest_reviews(await args.github.paginate(args.github.rest.pulls.listReviews,
     {...args.context.repo, pull_number:pr.number, per_page:100}));
   const approved = [];
   for (const review of reviews) {

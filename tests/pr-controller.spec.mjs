@@ -50,8 +50,10 @@ function dependabot_fixture() {
     type:'file', encoding:'base64', content:Buffer.from('* @owner').toString('base64'),
   }});
   f.github.rest.pulls.listFiles = 'files';
+  f.github.rest.pulls.listReviews = async ()=>({data:structuredClone(f.reviews), headers:{}});
   const paginate = f.github.paginate;
   f.github.paginate = async method=>{
+    if (method === f.github.rest.pulls.listReviews) return structuredClone(f.reviews);
     if (method === 'files') return [{filename:'package.json'}];
     return paginate(method);
   };
@@ -97,7 +99,7 @@ test('Dependabot approval notices ignore other authors, blockers and copied mark
       f.reviews[0].state = 'CHANGES_REQUESTED';
     }
     if (scenario === 'unavailable') f.github.paginate = async method=>{
-      if (method === 'reviews') throw Error('review history unavailable');
+      if (method === f.github.rest.pulls.listReviews) throw Error('review history unavailable');
       return method === 'pulls' ? [f.pr] : [];
     };
     await reconcile(f);
@@ -157,6 +159,28 @@ test('a bot change request takes precedence over a Dependabot approval prompt', 
   await reconcile(f);
   assert.match(f.comments[0].body, /Changes requested/);
   assert.deepEqual(f.edits, [f.comments[0].id]);
+});
+
+test('approval or dismissal during reconciliation suppresses an obsolete notice on the same commit', async()=>{
+  const f = dependabot_fixture();
+  const list = f.github.rest.issues.listComments;
+  f.github.rest.issues.listComments = async ()=>{
+    f.approve('owner', 3);
+    return list();
+  };
+  await reconcile(f);
+  assert.deepEqual(f.comments, []);
+  f.github.rest.issues.listComments = list;
+  f.reviews.length = 0;
+  await reconcile(f);
+  f.approve('owner', 4);
+  f.github.rest.issues.listComments = async ()=>{
+    f.reviews[0].state = 'DISMISSED';
+    return list();
+  };
+  await reconcile(f);
+  assert.match(f.comments[0].body, /waiting for approval/);
+  assert.deepEqual(f.edits, []);
 });
 
 test('notice lookup runs after readiness and stops at the first page with its comment', async()=>{
