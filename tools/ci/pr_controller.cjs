@@ -3,8 +3,13 @@ const {publish_local_readiness} = require('./pr_validation.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
 
+function is_dependabot(pr) {
+  return pr.user?.type === 'Bot' && pr.user.login === 'dependabot[bot]';
+}
+
 async function update_dependabot_notice({github, context}, {pr, policy, changes_requested}, request) {
-  const waiting = policy.approval_needed && !changes_requested;
+  const inactive = pr.state !== 'open' || pr.draft || pr.base.ref !== 'main';
+  const waiting = !inactive && policy.approval_needed && !changes_requested;
   if (!waiting && pr.comments === 0) return;
   const marker = '<!-- savior-dependabot-approval -->';
   const thread = {...context.repo, issue_number:pr.number};
@@ -26,7 +31,9 @@ async function update_dependabot_notice({github, context}, {pr, policy, changes_
     message = `**Hosted review is waiting for approval of ${revision}.**\n\n` +
       `${approval} In [Files changed](${url}/files), select **Review changes → Approve**. ` +
       `Approval authorizes hosted validation. Follow progress in [Checks](${url}/checks).`;
-  } else if (pr.state === 'closed' || pr.draft) {
+  } else if (pr.base.ref !== 'main') {
+    message = 'Hosted review is inactive because this pull request no longer targets `main`.';
+  } else if (inactive) {
     message = `This pull request is ${pr.state === 'closed' ? 'closed' : 'a draft'}. Hosted review is inactive.`;
   } else if (changes_requested) {
     message = `**Changes requested.** Address the findings in the [pull request conversation](${url}).`;
@@ -38,12 +45,14 @@ async function update_dependabot_notice({github, context}, {pr, policy, changes_
   const body = marker + '\n' + message;
   if (existing?.body === body) return;
   const pull = {...context.repo, pull_number:pr.number};
-  const history = [];
-  for await (const page of request_pages(github.rest.pulls.listReviews, pull, request)) history.push(...page);
-  const latest = receipt.latest_reviews(history);
-  if (changes_requested !== latest.some(review=>review.state === 'CHANGES_REQUESTED')) return;
-  const fresh = await authorization({github, context, options:{request}}, pr, latest);
-  if (fresh.authorized !== policy.authorized || fresh.approval_needed !== policy.approval_needed || fresh.reason !== policy.reason) return;
+  if (!inactive) {
+    const history = [];
+    for await (const page of request_pages(github.rest.pulls.listReviews, pull, request)) history.push(...page);
+    const latest = receipt.latest_reviews(history);
+    if (changes_requested !== latest.some(review=>review.state === 'CHANGES_REQUESTED')) return;
+    const fresh = await authorization({github, context, options:{request}}, pr, latest);
+    if (fresh.authorized !== policy.authorized || fresh.approval_needed !== policy.approval_needed || fresh.reason !== policy.reason) return;
+  }
   const {data:current} = await github.rest.pulls.get({...pull, request});
   if (current.head.sha !== pr.head.sha || current.base.sha !== pr.base.sha || current.base.ref !== pr.base.ref ||
       current.state !== pr.state || current.draft !== pr.draft) return;
@@ -74,7 +83,8 @@ module.exports = async function reconcile({github, context, core}) {
   const signal = context.payload.inputs?.local_check_id;
   if (signal && (!requested || !/^[1-9]\d*$/.test(signal))) throw Error('invalid local review signal');
   const pulls = requested ? [(await github.rest.pulls.get({...context.repo, pull_number:Number(requested)})).data] :
-    await github.paginate(github.rest.pulls.list, {...context.repo, state:'open', base:'main', per_page:100});
+    (await github.paginate(github.rest.pulls.list, {...context.repo, state:'open', per_page:100}))
+      .filter(pr=>pr.base.ref === 'main' || is_dependabot(pr));
   for (const hint of context.payload.workflow_run?.pull_requests || []) {
     if (Number.isSafeInteger(hint.number) && hint.number > 0 && !pulls.some(pr=>pr.number === hint.number))
       pulls.push({number:hint.number});
@@ -85,7 +95,11 @@ module.exports = async function reconcile({github, context, core}) {
   const notices = [];
   for (const candidate of pulls) {
     const pr = (await github.rest.pulls.get({...context.repo, pull_number:candidate.number})).data;
-    if (pr.base.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}` || pr.base.ref !== 'main') continue;
+    if (pr.base.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`) continue;
+    if (pr.base.ref !== 'main') {
+      if (is_dependabot(pr)) notices.push({pr});
+      continue;
+    }
     const prefix = `pr validation #${pr.number} `;
     const title = `${prefix}${pr.head.sha} ${pr.base.sha}`;
     const related = runs.filter(run=>run.display_title?.startsWith(prefix));
@@ -100,7 +114,7 @@ module.exports = async function reconcile({github, context, core}) {
       policy = {authorized:false, reason:'unable to verify current review authorization'};
     }
     const changes_requested = reviews.some(review=>review.state === 'CHANGES_REQUESTED');
-    if (pr.user?.type === 'Bot' && pr.user.login === 'dependabot[bot]')
+    if (is_dependabot(pr))
       notices.push({pr, policy, changes_requested});
     for (const run of related) {
       if (run.status !== 'completed' && (!policy.authorized || !current(run)))

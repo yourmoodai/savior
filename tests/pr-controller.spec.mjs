@@ -217,6 +217,22 @@ test('a reviewer losing maintainer access suppresses an obsolete approval messag
   assert.deepEqual(f.edits, []);
 });
 
+test('scheduled polls retire the existing notice when Dependabot retargets away from main', async()=>{
+  const f = dependabot_fixture();
+  await reconcile(f);
+  f.pr.base.ref = 'release';
+  const paginate = f.github.paginate;
+  f.github.paginate = (method, args)=>method === 'pulls' && args.base === 'main' ? [] : paginate(method, args);
+  await reconcile(f);
+  await reconcile(f);
+  assert.match(f.comments[0].body, /no longer targets `main`/);
+  assert.deepEqual(f.edits, [f.comments[0].id]);
+  assert.deepEqual(f.dispatches, []);
+  f.comments.length = 0;
+  await reconcile(f);
+  assert.deepEqual(f.comments, []);
+});
+
 test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{
   for (const status of ['in_progress','completed']) {
     const f=fixture();
