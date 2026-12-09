@@ -504,6 +504,22 @@ class SourceGraphTests(unittest.TestCase):
             self.assertEqual(report['blocked_reason'], 'planning_failed')
             self.assertIn('missing dependency', '\n'.join(report['review_failures']))
 
+    def test_nested_toml_arrays_keep_their_key_and_table(self):
+        section = '[review]\r\nvalues = [\r\n  [1, 2],\r\n  [[3]],\r\n]\r\n'
+        other = '  [[other]] # separate table\r\nenabled = true\r\n'
+        before = section + other
+        after = before.replace('[[3]]', '[[4]]')
+        graph = Graph(sources({'rules.toml': before}, {'rules.toml': after}))
+        for side, expected in [('old', section), ('new', section.replace('[[3]]', '[[4]]'))]:
+            parts = [graph.nodes[n].text for n in graph.module(side, 'rules.toml')]
+            self.assertEqual(parts, [expected, other])
+
+    def test_many_header_like_toml_rows_preserve_complete_evidence(self):
+        source = '[review]\nvalues = [\n' + '  [[1]],\n' * 100 + ']\n[other]\nenabled = true\n'
+        graph = Graph(sources({}, {'rules.toml': source}))
+        parts = [graph.nodes[n].text for n in graph.module('new', 'rules.toml')]
+        self.assertEqual(parts, [source])
+
     def test_multiline_json_objects_and_toml_tables_pack_only_changed_members(self):
         old_pkg = json.dumps({'name': 'savior', 'description': 'old', 'scripts': {f's{i}': 'echo '*20 for i in range(60)}, 'homepage': 'https://old.example'}, indent=2) + '\n'
         new_pkg = old_pkg.replace('"old"', '"new"').replace('https://old.example', 'https://savior.yourmood.ai')

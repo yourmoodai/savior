@@ -203,31 +203,23 @@ class Evidence:
 
 def toml_spans(source):
     tomllib.loads(source)
-    starts, offset, quote = [0], 0, None
-    for line in source.splitlines(keepends=True):
-        if quote is None and line.lstrip().startswith('[') and offset > 0:
-            starts.append(offset)
-        i = 0
-        while i < len(line):
-            if quote is None and line[i] == '#':
-                break
-            if quote in ('"', '"""') and line[i] == '\\':
-                i += 2
-                continue
-            if quote is None and line[i:i+3] in ('"""', "'''"):
-                quote = line[i:i+3]
-                i += 3
-                continue
-            if quote in ('"""', "'''") and line[i:i+3] == quote:
-                quote = None
-                i += 3
-                continue
-            if quote is None and line[i] in ('"', "'"):
-                quote = line[i]
-            elif quote == line[i]:
-                quote = None
-            i += 1
-        offset += len(line)
+    starts = [0]
+    remaining = 4 * len(source)
+    for header in re.finditer(r'(?m)^[ \t]*\[', source):
+        offset = header.start()
+        if not offset:
+            continue
+        # A header can only follow a complete section. Open arrays and
+        # multiline strings may contain lines that look exactly like headers.
+        remaining -= offset - starts[-1]
+        if remaining < 0:
+            # Bound reparsing when many header-like lines belong to one value.
+            return [(0, len(source))]
+        try:
+            tomllib.loads(source[starts[-1]:offset])
+        except tomllib.TOMLDecodeError:
+            continue
+        starts.append(offset)
     starts.append(len(source))
     return [(a, b) for a, b in zip(starts, starts[1:]) if a < b]
 
