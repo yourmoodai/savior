@@ -111,7 +111,7 @@ class SourceResolutionTests(unittest.TestCase):
 
     def test_registry_macro_contract_rejects_local_replacement(self):
         files = {'Cargo.toml': '[package]\nname="fixture"\nversion="1.0.0"\n[dependencies]\nserde_json="1.0"\n',
-                 'Cargo.lock': '[[package]]\nname="serde_json"\nversion="1.0.154"\nsource="registry+https://github.com/rust-lang/crates.io-index"\n',
+                 'Cargo.lock': '[[package]]\nname="serde_json"\nversion="1.0.157"\nsource="registry+https://github.com/rust-lang/crates.io-index"\n',
                  'src/lib.rs': 'pub fn value() { let _ = serde_json::json!({"value": 1}); }\n'}
         graph = Graph(sources({}, files))
         self.assertFalse(graph.closure(graph.module('new', 'src/lib.rs'))[1])
