@@ -92,10 +92,11 @@ module.exports = async function reconcile({github, context, core}) {
     if (!policy.authorized || dispatched) continue;
     let check;
     const retry = failed && signal===local_id;
-    const waiting = latest?.status==='completed' && !local_id && status?.target_url===url &&
-        ((expired && signal===reservation[1]) || (status.state==='pending' && ['awaiting local review before starting validation','local review required'].includes(status.description)) ||
-         (signal && status.state==='error' && status.description.startsWith('local validation dispatch failed')));
-    if (!changes_requested && (waiting || retry)) {
+    const budget_stop = status?.state==='pending' && status.target_url===url &&
+      ['awaiting local review before starting validation','local review required'].includes(status.description);
+    // The receipt proves the budget stop even if concurrent unit tests reported a failure.
+    const hosted = latest?.status==='completed' && !local_id && (signal || budget_stop);
+    if (!changes_requested && (hosted || retry)) {
       try {
         check = await continuation({github,context,pr,reviews,runs:related,title,retry});
       } catch (error) {

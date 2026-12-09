@@ -188,6 +188,13 @@ test('a budget stop resumes once for the approved receipt while run listing catc
     assert.equal(f.dispatches.length,0);
   }
   Object.assign(review,{state:'APPROVED',commit_id:f.pr.head.sha});
+  // The hosted review produced its budget artifact before the parallel unit job failed.
+  f.runs[0].conclusion='failure';
+  f.statuses.push({context:'pr readiness',state:'failure',description:'required checks failed: unit tests',target_url:url});
+  f.context.payload.inputs={};
+  await reconcile(f);
+  assert.equal(f.dispatches.length,0);
+  f.context.payload.inputs={pr_number:'1',local_check_id:'77'};
   await reconcile(f);
   await reconcile(f);
   f.context.payload.inputs={};
