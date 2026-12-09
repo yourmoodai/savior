@@ -59,6 +59,7 @@ test('the CLI rejects a rename across the deploy boundary', t => {
   writeFileSync(join(cwd,'deploy/staging/.terraform.lock.hcl'),'');
   writeFileSync(join(cwd,'deploy/staging/check.tftest.hcl'),'account = "123456789012"');
   mkdirSync(join(cwd,'deploy/modules/child'),{recursive:true});
+  writeFileSync(join(cwd,'deploy/modules/child/.tofu-child'),'');
   writeFileSync(join(cwd,'deploy/modules/child/main.tf'),'');
   git('add','deploy');
   git('commit','-qm','nested module');
@@ -68,6 +69,13 @@ test('the CLI rejects a rename across the deploy boundary', t => {
   assert.match(scan.stderr,/check\.tftest\.hcl/);
   assert.deepEqual(execFileSync(process.execPath,[cli,'--list-modules'],{cwd,encoding:'utf8'}).split('\0').filter(Boolean).sort(),
     ['deploy','deploy/staging']);
+  git('rm','deploy/staging/.terraform.lock.hcl');
+  git('commit','-qm','remove provider lock');
+  assert.match(spawnSync(process.execPath,[cli,'--list-modules'],{cwd,encoding:'utf8'}).stderr,/declare deploy\/staging/);
+  writeFileSync(join(cwd,'deploy/staging/.tofu-root'),'');
+  git('add','deploy/staging/.tofu-root');
+  git('commit','-qm','declare provider-free root');
+  assert.ok(execFileSync(process.execPath,[cli,'--list-modules'],{cwd,encoding:'utf8'}).includes('deploy/staging\0'));
 });
 
 test('git uses forward slashes and preserves literal filename bytes', () => {

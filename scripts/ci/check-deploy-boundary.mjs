@@ -81,10 +81,13 @@ function main() {
       return path;
     });
     if (args[0] === '--list-modules') {
-      // deploy/ is the primary root. Each independently initialized root owns its provider lock.
-      const directories = new Set(tracked.filter(file=>posix.basename(file)==='.terraform.lock.hcl').map(posix.dirname));
-      if (tracked.some(file=>posix.dirname(file)==='deploy' && /\.(?:tf|tofu)(?:\.json)?$/.test(file))) directories.add('deploy');
-      for (const directory of directories) process.stdout.write(Buffer.from(directory+'\0','latin1'));
+      const directories = new Set(tracked.filter(file=>/\.(?:tf|tofu)(?:\.json)?$/.test(file)).map(posix.dirname));
+      for (const directory of directories) {
+        const root=directory==='deploy' || blobs.has(directory+'/.terraform.lock.hcl') || blobs.has(directory+'/.tofu-root');
+        const child=blobs.has(directory+'/.tofu-child');
+        if (root===child) throw Error('declare '+directory+' as one deployment root (.tofu-root or provider lock) or child module (.tofu-child)');
+        if (root) process.stdout.write(Buffer.from(directory+'\0','latin1'));
+      }
       return;
     }
     const violations = checkDeployLeaks(tracked,file=>execFileSync('git', ['cat-file','blob',blobs.get(file)], git_options));
