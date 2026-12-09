@@ -114,9 +114,47 @@ test('native checks accept an independently published local verdict while hosted
   await execute({...args,phase:'checks'});
   assert.equal(statuses.at(-1).state,'success');
   assert.match(statuses.at(-1).description,/local review 19$/);
-  results.review={result:'failure'};
-  await execute({...args,phase:'finish'});
+  for (const result of ['cancelled','skipped','failure']) {
+    results.review={result};
+    await execute({...args,phase:'finish'});
+  }
   assert.equal(statuses.length,2);
+  const interrupt=require('../tools/ci/review_interrupt.cjs');
+  const control={...args,context:{...args.context,eventName:'workflow_dispatch',
+    payload:{...args.context.payload,inputs:{pr_number:'21',local_check_id:'19'}}}};
+  const outputs={};
+  control.core={setOutput:(key,value)=>outputs[key]=value, notice(){}};
+  github.rest.actions.listWorkflowRuns='runs';
+  const pages=github.paginate;
+  const runs=[{id:42,run_attempt:2,status:'in_progress',display_title:`pr validation #21 ${target.head} ${target.base}`,head_sha:target.base}];
+  const prompt={id:90,user:{type:'Bot',login:'github-actions[bot]'},body:`<!-- savior-cost-notification:${target.head} -->\nplease review`};
+  const comments=[prompt,{...prompt,id:91,user:{type:'User',login:'reader'}}];
+  const edits=[];
+  github.rest.issues={listComments:'comments',updateComment:async({comment_id,body})=>{edits.push(comment_id);prompt.body=body;}};
+  github.paginate=async(api,params)=>api==='runs'?runs:api==='comments'?comments:pages(api,params);
+  await interrupt.verify(control);
+  assert.equal(outputs.group,'hosted-code-review-42-2');
+  review.html_url='https://example.test/review/3';
+  await interrupt.update_notice(control);
+  await interrupt.update_notice(control);
+  assert.deepEqual(edits,[90]);
+  assert.match(prompt.body,/approved this commit/);
+  review.state='CHANGES_REQUESTED';
+  check.conclusion='failure';
+  await interrupt.verify(control);
+  assert.equal(outputs.group,'hosted-code-review-42-2');
+  runs[0].status='completed';
+  await interrupt.verify(control);
+  assert.equal(outputs.group,'local-review-notice-21');
+  await interrupt.update_notice(control);
+  assert.match(prompt.body,/requested changes/);
+  await assert.rejects(execute({...args,phase:'finish'}),/local code review requested changes/);
+  review.state='DISMISSED';
+  delete outputs.group;
+  await interrupt.verify(control);
+  assert.equal(outputs.group,undefined);
+  review.state='APPROVED';
+  check.conclusion='success';
   results.unit_tests.result='failure';
   await assert.rejects(execute({...args,phase:'finish'}),/unit tests/);
   assert.equal(statuses.at(-1).state,'failure');
@@ -124,6 +162,12 @@ test('native checks accept an independently published local verdict while hosted
 test('readiness waits for lint, unit tests and review without dispatching a product build',()=>{
   const workflow=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
   assert.deepEqual(workflow.jobs.review.needs,['start','admission']);
+  const controller=yaml.load(readFileSync('.github/workflows/pr-controller.yml','utf8'));
+  assert.match(workflow.jobs.review.concurrency.group,/github.run_id.*github.run_attempt/);
+  assert.deepEqual(controller.jobs.interrupt_hosted_review.concurrency,
+    {group:'${{ needs.verify_local_review.outputs.group }}','cancel-in-progress':true});
+  assert.match(workflow.jobs.review.if,/needs.admission.outputs.local_verdict/);
+  assert.equal(workflow.jobs.unit_tests.concurrency,undefined);
   assert.deepEqual(workflow.jobs.unit_tests.needs,['start','admission']);
   assert.ok(workflow.jobs.admission.needs.includes('preflight'));
   assert.ok(workflow.jobs.admission.needs.includes('commits'));

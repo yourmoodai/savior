@@ -285,7 +285,7 @@ test('cache on GitHub survives a retry and never revives dismissed approval',asy
     write:async()=>async(path,method,payload)=>{
       events.push(path);
       if (path==='/check-runs') {check={...check_fixture(),...payload};return check;}
-      if (method==='PATCH') {assert.deepEqual(payload,{details_url:check.html_url});Object.assign(check,payload);return;}
+      if (method==='PATCH') {assert.deepEqual(payload,{details_url:check.html_url,output:check.output});Object.assign(check,payload);return;}
       reviews.push({id:1,user:review_bot,state:'APPROVED',commit_id:pr.head.sha,body:payload.body});
     },reviews:async()=>reviews};
   await complete(args);
