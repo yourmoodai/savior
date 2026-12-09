@@ -223,9 +223,10 @@ test('scheduled polls retire the existing notice when Dependabot retargets away 
   f.pr.base.ref = 'release';
   f.context.eventName = 'schedule';
   const paginate = f.github.paginate;
-  f.github.rest.pulls.list = async ({request})=>{
+  f.github.rest.issues.listForRepo = async ({creator, request})=>{
+    assert.equal(creator, 'dependabot[bot]');
     assert.ok(request.signal instanceof AbortSignal);
-    return {data:[f.pr], headers:{}};
+    return {data:[{...f.pr, pull_request:{}}], headers:{}};
   };
   f.github.paginate = (method, args)=>method === f.github.rest.pulls.list && args.base === 'main' ? [] : paginate(method, args);
   const get = f.github.rest.pulls.get;
@@ -265,8 +266,9 @@ test('main and retargeted Dependabot PRs share a bounded comment worker pool', a
     ...f.pr, number:i+1, base:{...f.pr.base, ref:i < 6 ? 'main' : 'release'},
   }));
   f.context.eventName = 'schedule';
+  f.context.runNumber = 2;
   f.github.rest.pulls.get = async ({pull_number})=>({data:pulls[pull_number-1]});
-  f.github.rest.pulls.list = async ()=>({data:pulls, headers:{}});
+  f.github.rest.issues.listForRepo = async ()=>({data:pulls.map(pr=>({...pr, pull_request:{}})), headers:{}});
   const paginate = f.github.paginate;
   f.github.paginate = (method, args)=>method === f.github.rest.pulls.list
     ? pulls.filter(pr=>pr.base.ref === args.base) : paginate(method, args);
@@ -282,6 +284,26 @@ test('main and retargeted Dependabot PRs share a bounded comment worker pool', a
   await reconcile(f);
   assert.deepEqual([...seen].sort((a,b)=>a-b), pulls.map(pr=>pr.number));
   assert.equal(peak, 4);
+  assert.deepEqual(new Set(seen.slice(0,4)), new Set([3, 9, 4, 10]));
+  seen.length = 0;
+  f.context.runNumber++;
+  await reconcile(f);
+  assert.deepEqual(new Set(seen.slice(0,4)), new Set([4, 10, 5, 11]));
+});
+
+test('scheduled cleanup rotates additional Dependabot issue pages across runs', async()=>{
+  const f = dependabot_fixture();
+  f.context.eventName = 'schedule';
+  const pages = [];
+  f.github.rest.issues.listForRepo = async ({page})=>{
+    pages.push(page);
+    return {data:[], headers:{link:'<https://api.github.com/repos/org/repo/issues?page=4>; rel="last"'}};
+  };
+  for (const pass of [3, 4, 5]) {
+    f.context.runNumber = pass;
+    await reconcile(f);
+  }
+  assert.deepEqual(pages, [1, 2, 1, 3, 1, 4]);
 });
 
 test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{

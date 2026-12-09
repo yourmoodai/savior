@@ -222,31 +222,51 @@ module.exports = async function reconcile({github, context, core}) {
   }
   // Comments share a deadline after readiness, cancellations and dispatch have been reconciled.
   const request = {signal:AbortSignal.timeout(15_000)};
-  async function* candidates() {
-    yield* notices;
-    if (context.eventName !== 'schedule' && context.eventName !== 'push') return;
+  const retired = [];
+  const pass = context.runNumber || 0;
+  if (context.eventName === 'schedule' || context.eventName === 'push') {
     const known = new Set(notices.map(notice=>notice.pr.number));
+    const discovery = {signal:AbortSignal.any([request.signal, AbortSignal.timeout(3_000)])};
+    const args = {...context.repo, state:'open', creator:'dependabot[bot]', per_page:100, request:discovery};
+    const rows = [];
     try {
-      for await (const page of request_pages(github.rest.pulls.list, {...context.repo, state:'open'}, request)) {
-        for (const pr of page) {
-          if (pr.base.ref !== 'main' && is_dependabot(pr) && !known.has(pr.number)) {
-            known.add(pr.number);
-            yield {pr};
-          }
-        }
+      const first = await github.rest.issues.listForRepo({...args, page:1});
+      rows.push(...first.data);
+      const last = first.headers.link?.match(/<([^>]+)>;\s*rel="last"/)?.[1];
+      const pages = last ? Number(new URL(last).searchParams.get('page')) : 1;
+      if (pages > 1) {
+        const page = 2 + pass % (pages-1);
+        rows.push(...(await github.rest.issues.listForRepo({...args, page})).data);
       }
     } catch (error) {
       core.warning(`unable to check retargeted dependabot notices: ${error.message}`);
     }
+    for (const issue of rows) {
+      if (issue.pull_request && is_dependabot(issue) && !known.has(issue.number)) {
+        known.add(issue.number);
+        retired.push({number:issue.number});
+      }
+    }
+  }
+  function* candidates() {
+    for (let i=0; i<Math.max(notices.length, retired.length); i++) {
+      if (i < notices.length) yield notices[(pass+i) % notices.length];
+      if (i < retired.length) yield retired[(pass+i) % retired.length];
+    }
   }
   const queue = candidates();
   async function publish_notices() {
-    for await (const notice of queue) {
+    for (const notice of queue) {
       if (request.signal.aborted) return;
       try {
+        if (!notice.pr) {
+          const {data:pr} = await github.rest.pulls.get({...context.repo, pull_number:notice.number, request});
+          if (pr.base.ref === 'main' || !is_dependabot(pr) || pr.base.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`) continue;
+          notice.pr = pr;
+        }
         await update_dependabot_notice({github, context}, notice, request);
       } catch (error) {
-        core.warning(`unable to update approval notice for pr #${notice.pr.number}: ${error.message}`);
+        core.warning(`unable to update approval notice for pr #${notice.pr?.number || notice.number}: ${error.message}`);
       }
     }
   }
