@@ -133,8 +133,10 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
               {...context.repo,run_id:context.runId,attempt_number:Number(target.attempt),per_page:100});
             const problems=jobs.filter(j=>j.name.startsWith('unit_tests / ') &&
               ['failure','cancelled','timed_out','startup_failure','action_required'].includes(j.conclusion));
-            if (problems.length) detail+=': '+problems.map(j=>j.name.slice('unit_tests / '.length)+' '+j.conclusion+
-              (j.conclusion==='cancelled' && j.runner_name==='' && !j.steps?.length?' before runner assignment':'')).join(', ');
+            if (problems.length) detail+=': '+problems.map(job=>{
+              const unassigned=job.conclusion==='cancelled' && !job.runner_name && !job.runner_id && job.steps?.length===0;
+              return job.name.slice('unit_tests / '.length)+' '+job.conclusion+(unassigned?' before runner assignment':'');
+            }).join(', ');
           } catch {
             core.warning?.('unable to load unit test job details');
           }

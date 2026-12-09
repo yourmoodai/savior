@@ -57,14 +57,22 @@ test('a hosted budget stop leaves validation pending without starting builds',as
 });
 test('the PR readiness row identifies a matrix job cancelled before runner assignment',async()=>{
   const statuses=[];
+  const job={name:'unit_tests / rust (macos-15)',conclusion:'cancelled',runner_id:0,steps:[]};
   const github={rest:{pulls:{get:async()=>({data:pr})},actions:{listJobsForWorkflowRunAttempt:'jobs'},
     repos:{getCombinedStatusForRef:async()=>({data:{statuses:[{context:'pr readiness',target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}]}}),
       createCommitStatus:async row=>statuses.push(row)}},
-    paginate:async()=>[{name:'unit_tests / rust (macos-15)',conclusion:'cancelled',runner_name:'',steps:[]}]};
-  await assert.rejects(execute({github,context,core:{},phase:'finish',binding,
-    results:{admission:{result:'success'},commits:{result:'success'},unit_tests:{result:'cancelled'}}}),/macos-15/);
-  assert.match(statuses.at(-1).description,/rust \(macos-15\) cancelled before runner assignment/);
-  assert.equal(statuses.at(-1).state,'failure');
+    paginate:async()=>[job]};
+  const finish=()=>execute({github,context,core:{},phase:'finish',binding,
+    results:{admission:{result:'success'},commits:{result:'success'},unit_tests:{result:'cancelled'}}});
+  for (const runner of [undefined,null,'']) {
+    job.runner_name=runner;
+    await assert.rejects(finish(),/macos-15/);
+    assert.match(statuses.at(-1).description,/rust \(macos-15\) cancelled before runner assignment/);
+    assert.equal(statuses.at(-1).state,'failure');
+  }
+  job.runner_id=123;
+  await assert.rejects(finish(),/macos-15/);
+  assert.doesNotMatch(statuses.at(-1).description,/before runner assignment/);
 });
 
 test('failed and skipped required validation never establish readiness',async()=>{
