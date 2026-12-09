@@ -165,8 +165,16 @@ pub fn train(
     }
     std::fs::create_dir(output).map_err(|_| "output_exists_or_unavailable")?;
     let mut variables = VarMap::new();
+    let config: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(base.join("config.json")).map_err(|_| "base_model_unavailable")?,
+    )
+    .map_err(|_| "invalid_base_config")?;
+    let hidden_size = config["hidden_size"]
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or("invalid_base_config")?;
     let head = tensor(linear(
-        768,
+        hidden_size,
         2,
         VarBuilder::from_varmap(&variables, DType::F32, &Device::Cpu).pp("classifier"),
     ))?;
@@ -177,7 +185,7 @@ pub fn train(
     ))?;
     tensor(variables.set_one(
         "classifier.weight",
-        tensor(source.get((2, 768), "classifier.weight"))?,
+        tensor(source.get((2, hidden_size), "classifier.weight"))?,
     ))?;
     tensor(variables.set_one("classifier.bias", tensor(source.get(2, "classifier.bias"))?))?;
     let initial = tensor(head.weight().to_vec2::<f32>())?;

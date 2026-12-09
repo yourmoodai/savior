@@ -47,6 +47,10 @@ impl<'a> Submission<'a> {
         }
     }
 
+    pub fn source(&self) -> &'a str {
+        self.source
+    }
+
     pub fn apply(self, mut proposals: Vec<Proposal>) -> Result<String> {
         let source = self.source;
         if proposals.is_empty() {

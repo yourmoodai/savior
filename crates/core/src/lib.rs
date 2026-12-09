@@ -1,10 +1,14 @@
 //! Local span detection and deterministic replacement, independent of agent runtimes.
 mod artifact;
 mod bert;
+#[cfg(feature = "training")]
+pub use bert::Bert as ResearchEncoder;
 mod coreml;
 pub mod decision;
 pub mod editing;
 mod model;
+#[cfg(feature = "training")]
+pub use model::window_ranges;
 pub mod model_catalog;
 mod runtime;
 pub use artifact::{ModelManifest, Policy, artifact_digest};

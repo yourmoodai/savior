@@ -77,11 +77,51 @@ can share useful features is the hypothesis under test.
    cold load, peak memory and latency headroom. Record the tradeoff and the
    winning artifact identities for a separate promotion decision under ADR 2.
 
-The December audit measured only the baseline. Its 100 warm short rewrites
-all changed a clean prompt. Its fresh bridge samples each exceeded 100 ms.
-The next empirical comparison requires offline candidate artifacts,
-reviewed labels, and installed-client runs. Workshop's vision measurements
-cannot predict either candidate's text fidelity or its p99.
+## Reproduce the compact encoder screen
+
+The offline lab trains three encoders from Google's two-layer, 128-wide
+uncased BERT. The independent encoders train with one objective each. The
+shared encoder trains on the mean of both head losses. Each run starts from
+the same weights, seed, split and example order. The lowest validation loss
+selects the checkpoint for each architecture. The fixture file contains
+synthetic, provisional annotations partitioned by task family.
+[Pinned upstream checkpoint and Apache-2.0 model card](https://huggingface.co/google/bert_uncased_L-2_H-128_A-2/tree/30b0a37ccaaa32f332884b96992754e246e48c5f)
+
+From the repository root, explicitly fetch dependencies and weights. The
+training command runs offline after setup. Choose a new directory for each
+training run and a new filename for each screen. The baseline uses the
+pinned MUDES artifacts from the development setup.
+
+```sh
+uv run --script scripts/train-prompt-editor.py fetch
+uv run --offline --script scripts/train-prompt-editor.py train --output .cache/prompt-editor-v1
+cargo build --release --locked -p savior --example prompt_editor --features training
+python3 scripts/screen-prompt-editors.py .cache/prompt-editor-v1 .cache/prompt-edit-screen.json
+```
+
+Use `--profile profiling` in place of `--release` for symbols, or omit
+`--release` for debug execution. Exercise one boundary directly with
+`target/profiling/examples/prompt_editor shared .cache/prompt-editor-v1 ceiling`.
+On macOS, prefix that command with `/usr/bin/time -l` for peak process RSS.
+Run the four contract regressions with `cargo test --locked -p savior editing::`.
+
+Rust verifies pinned tokenizer and config bytes, checks each trained artifact
+against its local run manifest, and compares a Unicode probe's token offsets
+and head logits against the PyTorch export. Each word head chooses keep or
+mask. The contextual head chooses copy, remove, or capitalize. A maximum
+class probability below 0.55, conflicting window decisions, or an unsafe
+source edit refuses the attempt. This threshold is a fixed experiment setting.
+The installed release trust chain and adapter remain separate qualification
+requirements.
+
+The screen records source-relative proposals, exact output or refusal, and
+timings on identical held-out inputs. Word counts use exact proposed ranges.
+For the baseline, the available ranges are already merged and subject to
+protected-range refusal. A refused baseline can therefore supply no candidate
+words. On forwarded valid tasks the screen also counts edits outside the
+annotated ranges and cases with surviving bytes from the annotated aside.
+Both measures diagnose errors against provisional labels. Semantic review,
+including the review of unexpected additions, remains necessary.
 
 ## Sources and their use
 
