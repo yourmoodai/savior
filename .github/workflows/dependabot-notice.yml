@@ -29,8 +29,7 @@ jobs:
       (github.event_name == 'workflow_run' &&
        ((github.event.workflow_run.event == 'pull_request_review' &&
          (startsWith(github.event.workflow_run.display_title, 'dependabot review signal #') ||
-          (!startsWith(github.event.workflow_run.display_title, 'pr review signal #') &&
-           startsWith(github.event.workflow_run.head_branch, 'dependabot/')))) ||
+          startsWith(github.event.workflow_run.head_branch, 'dependabot/'))) ||
         (github.event.workflow_run.event == 'pull_request_target' &&
          startsWith(github.event.workflow_run.display_title, 'dependabot pr signal #'))))
     runs-on: ubuntu-24.04

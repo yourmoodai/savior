@@ -22,6 +22,7 @@ test('Dependabot notifications use trusted main and serialize all writes for eac
   assert.match(read('pr-review-signal.yml')['run-name'], /pull_request\.user\.login == 'dependabot\[bot\]' && format\('dependabot review signal #\{0\}'/);
   assert.match(workflow.jobs.enqueue.if, /startsWith\(github\.event\.workflow_run\.display_title, 'dependabot review signal #'\)/);
   assert.match(workflow.jobs.enqueue.if, /startsWith\(github\.event\.workflow_run\.head_branch, 'dependabot\/'\)/);
+  assert.doesNotMatch(workflow.jobs.enqueue.if, /!startsWith\(github\.event\.workflow_run\.display_title/);
   for (const job of Object.values(workflow.jobs)) {
     assert.equal(job.steps[0].with.ref, 'refs/heads/main');
     assert.equal(job.steps[0].with['persist-credentials'], false);

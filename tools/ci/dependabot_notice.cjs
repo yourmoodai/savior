@@ -106,7 +106,7 @@ async function enqueue({github, context}) {
     const from_title = pattern.exec(run.display_title || '');
     const associations = run.pull_requests || [];
     let hint = associations.length === 1 ? associations[0].number : Number(from_title?.[1]);
-    if (!associations.length && !from_title && run.event === 'pull_request_review')
+    if (associations.length !== 1 && run.event === 'pull_request_review' && run.head_branch?.startsWith('dependabot/'))
       hint = await legacy_review_pr(github, context, run);
     if (!Number.isSafeInteger(hint) || hint < 1) return;
     if (associations.length && !associations.some(pr=>pr.number === hint)) return;
