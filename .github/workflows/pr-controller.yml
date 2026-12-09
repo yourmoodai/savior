@@ -30,7 +30,6 @@ jobs:
       contents: read
       actions: write
       pull-requests: read
-      issues: write
       checks: read
       statuses: write
     steps:

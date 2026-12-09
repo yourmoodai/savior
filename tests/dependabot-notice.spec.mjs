@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import notice from '../tools/ci/dependabot_notice.cjs';
+
+const actions = {type:'Bot', login:'github-actions[bot]'};
+const dependabot = {type:'Bot', login:'dependabot[bot]', id:1};
+
+function fixture() {
+  const context = {repo:{owner:'org', repo:'repo'}, serverUrl:'https://github.com'};
+  const pr = {number:7, user:dependabot, state:'open', draft:false, changed_files:1,
+    head:{sha:'a'.repeat(40)}, base:{sha:'b'.repeat(40), ref:'main', repo:{full_name:'org/repo'}}};
+  const comments = [], reviews = [], edits = [], dispatches = [];
+  const page = data=>({data:structuredClone(data), headers:{}});
+  const issues = {
+    listComments:async ()=>page(comments),
+    createComment:async ({body})=>comments.push({id:comments.length+1,user:actions,body}),
+    updateComment:async ({comment_id,body})=>{edits.push(comment_id);comments.find(row=>row.id===comment_id).body=body;},
+  };
+  const github = {rest:{issues,
+    pulls:{get:async ()=>({data:structuredClone(pr)}),listReviews:async ()=>page(reviews),listFiles:async ()=>page([{filename:'package.json'}])},
+    repos:{getCollaboratorPermissionLevel:async ()=>({data:{role_name:'maintain'}}),
+      getContent:async ()=>({data:{type:'file',encoding:'base64',content:Buffer.from('* @owner').toString('base64')}})},
+    actions:{createWorkflowDispatch:async req=>dispatches.push(req.inputs.pr_number)},
+  }};
+  const submit = (login,id,state='APPROVED')=>reviews.push({id,user:{id,login,type:'User'},commit_id:pr.head.sha,state});
+  return {context,github,pr,comments,edits,reviews,submit,dispatches, publish:()=>notice.publish({github,context},7)};
+}
+
+test('one comment follows current-head maintainer approval, partial ownership and rebases',async()=>{
+  const f=fixture();
+  await f.publish();
+  const comment=f.comments[0];
+  assert.match(comment.body,/maintainer must approve/);
+  assert.match(comment.body,/https:\/\/github.com\/org\/repo\/pull\/7\/files/);
+  await f.publish();
+  assert.deepEqual(f.edits,[]);
+  f.submit('another-maintainer',2);
+  await f.publish();
+  assert.match(comment.body,/remaining changed paths/);
+  f.submit('owner',3);
+  await f.publish();
+  assert.match(comment.body,/approval received/);
+  f.pr.head.sha='c'.repeat(40);
+  await f.publish();
+  assert.match(comment.body,/waiting for approval of `cccccccccccc`/);
+  assert.equal(f.comments.length,1);
+  assert.deepEqual(f.edits,[1,1,1]);
+});
+
+test('only an actual Dependabot approval wait creates a comment',async()=>{
+  for (const state of ['human','other bot','draft','closed','retargeted','approved','changes','outage']) {
+    const f=fixture();
+    if(state==='human') f.pr.user={...dependabot,type:'User'};
+    if(state==='other bot') f.pr.user={...dependabot,login:'other[bot]'};
+    if(state==='retargeted') f.pr.base.ref='release';
+    if(state==='closed') f.pr.state='closed';
+    if(state==='draft') f.pr.draft=true;
+    if(state==='approved') f.submit('owner',2);
+    if(state==='changes') f.reviews.push({id:2,user:actions,state:'CHANGES_REQUESTED'});
+    if(state==='outage') f.github.rest.pulls.listReviews=async()=>{throw Error('unavailable');};
+    await f.publish();
+    assert.deepEqual(f.comments,[],state);
+  }
+});
+
+test('the current PR and reviews supersede stale events and copied comment markers',async()=>{
+  const f=fixture();
+  const copy={id:1,user:{type:'User',login:'reader'},body:'<!-- savior-dependabot-approval -->'};
+  f.comments.push(copy);
+  await f.publish();
+  const own=f.comments[1];
+  const list=f.github.rest.issues.listComments;
+  f.github.rest.issues.listComments=async()=>{
+    f.submit('owner',2);
+    return list();
+  };
+  await f.publish();
+  assert.match(own.body,/approval received/);
+  f.github.rest.issues.listComments=list;
+  f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'read'}});
+  await f.publish();
+  assert.match(own.body,/maintainer must approve/);
+  f.github.rest.pulls.listReviews=async()=>{throw Error('unavailable');};
+  await f.publish();
+  assert.match(own.body,/could not verify approval/);
+  f.pr.state='closed';
+  await f.publish();
+  assert.match(own.body,/inactive/);
+  assert.equal(copy.body,'<!-- savior-dependabot-approval -->');
+  assert.deepEqual(f.edits,[2,2,2,2]);
+});
+
+test('a comment on a later page is reused and a PR change before writing aborts cleanly',async()=>{
+  const f=fixture();
+  await f.publish();
+  const pages=[];
+  f.github.rest.issues.listComments=async({page,request})=>{
+    assert.ok(request.signal instanceof AbortSignal);
+    pages.push(page);
+    return {data:page===2?f.comments:[],headers:{link:'<next>; rel="next"'}};
+  };
+  f.pr.base.ref='release';
+  await f.publish();
+  assert.deepEqual(pages,[1,2]);
+  assert.match(f.comments[0].body,/inactive/);
+  f.pr.base.ref='main';
+  const get=f.github.rest.pulls.get;
+  let reads=0;
+  f.github.rest.pulls.get=async()=>{if(++reads===3) f.pr.state='closed'; return get();};
+  await assert.rejects(f.publish(),/pr changed/);
+  assert.match(f.comments[0].body,/inactive/);
+  assert.equal(f.comments.length,1);
+});
+
+test('backfill dispatches each Dependabot PR independently, including recently closed PRs',async()=>{
+  const f=fixture(), queries=[];
+  f.context.eventName='schedule';
+  f.github.paginate={iterator:async function* (_method,args) {
+    assert.equal(args.creator,dependabot.login);
+    queries.push(args);
+    yield {data:[{number:7,user:dependabot,pull_request:{}}]};
+    yield {data:[{number:args.state==='open'?8:9,user:dependabot,pull_request:{}},{number:10,user:dependabot}]};
+  }};
+  await notice.enqueue(f);
+  assert.deepEqual(f.dispatches,['7','8','9']);
+  assert.equal(queries[1].state,'closed');
+  assert.ok(Date.parse(queries[1].since) < Date.now());
+});
+
+test('review signals use GitHub PR metadata or the run title and verify the author',async()=>{
+  const f=fixture();
+  f.context.eventName='workflow_run';
+  const run={event:'pull_request_review',pull_requests:[{number:7}]};
+  f.context.payload={workflow_run:run};
+  await notice.enqueue(f);
+  run.pull_requests=[];
+  run.display_title='pr review signal #7';
+  await notice.enqueue(f);
+  f.pr.user=actions;
+  await notice.enqueue(f);
+  run.display_title='not a review signal';
+  await notice.enqueue(f);
+  assert.deepEqual(f.dispatches,['7','7']);
+});

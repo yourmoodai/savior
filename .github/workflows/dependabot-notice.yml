@@ -1,15 +1,56 @@
 name: dependabot approval notice
 on:
   pull_request_target:
-    types: [edited, closed]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited, closed]
+  workflow_run:
+    workflows: [pr review signal]
+    types: [completed]
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/dependabot-notice.yml
+      - .github/workflows/pr-review-signal.yml
+      - tools/ci/dependabot_notice.cjs
+      - tools/ci/review_policy.cjs
+      - .github/CODEOWNERS
+  schedule:
+    - cron: '43 3 * * *'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Reconcile the approval notice on this PR
+        type: string
+        required: true
 permissions: {}
 jobs:
-  retire:
-    if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      (github.event.action == 'closed' || github.event.pull_request.base.ref != 'main')
+  enqueue:
+    if: github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_run'
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      actions: write
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          retries: 2
+          script: await require('./tools/ci/dependabot_notice.cjs').enqueue({github, context});
+  notify:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request_target' && github.event.pull_request.user.login == 'dependabot[bot]')
+    concurrency:
+      group: dependabot-approval-${{ github.event.pull_request.number || inputs.pr_number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
     cache-mode: none
     permissions:
       contents: read
@@ -21,6 +62,8 @@ jobs:
           ref: refs/heads/main
           persist-credentials: false
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          NOTICE_PR: ${{ github.event.pull_request.number || inputs.pr_number }}
         with:
           retries: 2
-          script: await require('./tools/ci/dependabot_notice.cjs').retire_dependabot_notice({github, context});
+          script: await require('./tools/ci/dependabot_notice.cjs').publish({github, context}, process.env.NOTICE_PR);

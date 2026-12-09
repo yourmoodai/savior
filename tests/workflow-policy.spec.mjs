@@ -8,14 +8,20 @@ import policy from '../scripts/release/workflow-policy.cjs';
 const dependabot = {updates:[{'package-ecosystem':'github-actions',directories:['/','/.github/actions/example']}]};
 const pinned = 'actions/example@'+'a'.repeat(40);
 
-test('Dependabot notice cleanup runs trusted main code with comment permissions', () => {
-  const workflow = load(readFileSync(new URL('../.github/workflows/dependabot-notice.yml', import.meta.url), 'utf8'));
-  assert.deepEqual(workflow.on.pull_request_target.types, ['edited', 'closed']);
-  const job = workflow.jobs.retire;
-  assert.equal(job.steps[0].with.ref, 'refs/heads/main');
-  assert.equal(job.steps[0].with['persist-credentials'], false);
+test('Dependabot notifications use trusted main and serialize all writes for each PR', () => {
+  const read = name => load(readFileSync(new URL('../.github/workflows/' + name, import.meta.url), 'utf8'));
+  const workflow = read('dependabot-notice.yml');
+  assert.ok(workflow.on.pull_request_target.types.includes('closed'));
+  assert.deepEqual(workflow.on.workflow_run.workflows, ['pr review signal']);
+  assert.equal(read('pr-review-signal.yml')['run-name'], 'pr review signal #${{ github.event.pull_request.number }}');
+  for (const job of Object.values(workflow.jobs)) {
+    assert.equal(job.steps[0].with.ref, 'refs/heads/main');
+    assert.equal(job.steps[0].with['persist-credentials'], false);
+  }
+  const job = workflow.jobs.notify;
+  assert.equal(job.concurrency.group, 'dependabot-approval-${{ github.event.pull_request.number || inputs.pr_number }}');
   assert.deepEqual(job.permissions, {contents:'read', 'pull-requests':'read', issues:'write'});
-  assert.match(job.steps[1].with.script, /retire_dependabot_notice/);
+  assert.equal(workflow.jobs.enqueue.permissions.issues, 'read');
 });
 
 test('native qualification builds and install-tests the same hosted platforms', () => {

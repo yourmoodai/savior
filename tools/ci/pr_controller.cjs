@@ -1,5 +1,4 @@
 const {authorization} = require('./review_policy.cjs');
-const {is_dependabot, update_dependabot_notice, authorization_unavailable} = require('./dependabot_notice.cjs');
 const {publish_local_readiness} = require('./pr_validation.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
@@ -35,14 +34,9 @@ module.exports = async function reconcile({github, context, core}) {
   const runs = await github.paginate(github.rest.actions.listWorkflowRuns,
     {...context.repo, workflow_id:'pr-validation.yml', event:'workflow_dispatch', branch:'main', per_page:100});
   let dispatched = false;
-  const notices = [];
   for (const candidate of pulls) {
     const pr = (await github.rest.pulls.get({...context.repo, pull_number:candidate.number})).data;
-    if (pr.base.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`) continue;
-    if (pr.base.ref !== 'main') {
-      if (is_dependabot(pr)) notices.push({pr});
-      continue;
-    }
+    if (pr.base.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}` || pr.base.ref !== 'main') continue;
     const prefix = `pr validation #${pr.number} `;
     const title = `${prefix}${pr.head.sha} ${pr.base.sha}`;
     const related = runs.filter(run=>run.display_title?.startsWith(prefix));
@@ -50,15 +44,13 @@ module.exports = async function reconcile({github, context, core}) {
       (run.display_title === title || new RegExp(`^${title} local [1-9]\\d*$`).test(run.display_title));
     let policy, reviews = [];
     try {
+      policy = await authorization({github, context}, pr);
       reviews = receipt.latest_reviews(await github.paginate(
         github.rest.pulls.listReviews, {...context.repo, pull_number:pr.number, per_page:100}));
-      policy = await authorization({github, context}, pr, reviews);
     } catch {
-      policy = {authorized:false, reason:authorization_unavailable};
+      policy = {authorized:false, reason:'unable to verify current review authorization'};
     }
     const changes_requested = reviews.some(review=>review.state === 'CHANGES_REQUESTED');
-    if (is_dependabot(pr))
-      notices.push({pr, policy, changes_requested});
     for (const run of related) {
       if (run.status !== 'completed' && (!policy.authorized || !current(run)))
         await github.rest.actions.cancelWorkflowRun({...context.repo, run_id:run.id});
@@ -159,19 +151,4 @@ module.exports = async function reconcile({github, context, core}) {
     dispatched = true;
     core.notice(`requested validation for pr #${pr.number}`);
   }
-  // Comments share a deadline after readiness, cancellations and dispatch have been reconciled.
-  const request = {signal:AbortSignal.timeout(15_000)};
-  const start = (context.runNumber || 0) % (notices.length || 1);
-  const queue = notices.slice(start).concat(notices.slice(0, start)).values();
-  async function publish_notices() {
-    for (const notice of queue) {
-      if (request.signal.aborted) return;
-      try {
-        await update_dependabot_notice({github, context}, notice, request);
-      } catch (error) {
-        core.warning(`unable to update approval notice for pr #${notice.pr.number}: ${error.message}`);
-      }
-    }
-  }
-  await Promise.all(Array.from({length:4}, publish_notices));
 };
