@@ -26,9 +26,23 @@ fi
 TFVARS_FILE="$(cd -- "$(dirname -- "$TFVARS_FILE")" && pwd -P)/$(basename -- "$TFVARS_FILE")"
 : "${AWS_PROFILE:?set AWS_PROFILE to the intended account profile}"
 : "${AWS_REGION:?set AWS_REGION to the intended region}"
+if [[ ! "$AWS_REGION" =~ ^[a-z0-9-]+$ || "${TF_WORKSPACE:-default}" != default ]]; then
+  echo "error: use a valid aws region and the default local workspace" >&2
+  exit 1
+fi
 
+export TF_WORKSPACE=default
 echo "active aws identity:"
-aws sts get-caller-identity --output table
+identity="$(aws sts get-caller-identity --query '[Account,Arn]' --output text)"
+read -r account arn <<< "$identity"
+[[ "$account" =~ ^[0-9]{12}$ && -n "$arn" ]] || { echo "error: invalid aws caller identity" >&2; exit 1; }
+printf '%s\n' "$arn"
+STATE_FILE="${TFVARS_FILE}.${account}.${AWS_REGION}.tfstate"
+if [[ -e "$DEPLOY_DIR/terraform.tfstate" ]]; then
+  echo "error: migrate the existing default state to its deployment state file before continuing" >&2
+  exit 1
+fi
+umask 077
 
 echo
 echo "Formatting and initializing OpenTofu..."
@@ -41,7 +55,7 @@ trap 'rm -f "$PLAN_FILE"' EXIT
 
 echo
 echo "Planning infrastructure changes..."
-tofu -chdir="$DEPLOY_DIR" plan -var-file="$TFVARS_FILE" -var="aws_region=$AWS_REGION" -out="$PLAN_FILE"
+tofu -chdir="$DEPLOY_DIR" plan -state="$STATE_FILE" -var-file="$TFVARS_FILE" -var="aws_region=$AWS_REGION" -out="$PLAN_FILE"
 
 echo
 read -r -p "Apply this plan? Type 'apply' to continue: " confirm
@@ -50,4 +64,4 @@ if [[ "$confirm" != "apply" ]]; then
   exit 0
 fi
 
-tofu -chdir="$DEPLOY_DIR" apply "$PLAN_FILE"
+tofu -chdir="$DEPLOY_DIR" apply -state="$STATE_FILE" "$PLAN_FILE"

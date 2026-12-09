@@ -33,11 +33,18 @@ cp deploy/terraform.tfvars.example deploy/local.tfvars
 ./deploy/scripts/apply.sh
 ```
 
+Use one tfvars file per store. The script keeps its local state beside that
+file as `<tfvars-path>.<account>.<region>.tfstate`. Back it up securely and
+move it with the tfvars file when renaming or relocating a deployment. Use
+the default OpenTofu workspace. Each store needs a distinct IAM role name
+prefix in the same account.
+
 The writer roles accept GitHub OIDC subjects for `refs/heads/main`. Set
 `github_org` to the owner segment used in your tokens. For immutable subjects
 this is `owner@owner_id`. For an isolated role, add `repo@repo_id` to
-`repositories`. Legacy subjects use plain owner and repository names. Role
-names and S3 prefixes always use the plain repository name.
+`repositories`. Its keys go under `repo@repo_id/`, so a repository recreated
+under the same name gets its own objects. Legacy subjects use plain owner
+and repository names with a `repo/` prefix. Role names use the plain name.
 
 Set the GitHub Actions variable `ARTIFACT_STORE_BUCKET` to the `bucket_name`
 output. With an empty repository set, use `org_role_arn` for the organization

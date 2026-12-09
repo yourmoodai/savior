@@ -26,6 +26,9 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 resource "aws_s3_bucket" "artifact_store" {
   bucket = var.bucket_name
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "artifact_store" {
@@ -207,7 +210,7 @@ data "aws_iam_policy_document" "repo_s3_access" {
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["${each.key}/*"]
+      values   = ["${each.value}/*"]
     }
   }
 
@@ -219,7 +222,7 @@ data "aws_iam_policy_document" "repo_s3_access" {
       "s3:PutObject",
       "s3:AbortMultipartUpload",
     ]
-    resources = ["${aws_s3_bucket.artifact_store.arn}/${each.key}/*"]
+    resources = ["${aws_s3_bucket.artifact_store.arn}/${each.value}/*"]
   }
 }
 

@@ -16,10 +16,10 @@ run "org_role" {
     error_message = "An empty repository list selects one organization role."
   }
   assert {
-    condition = contains(flatten([
-      for c in one(data.aws_iam_policy_document.org_trust[0].statement).condition : tolist(c.values)
+    condition = one([
+      for c in one(data.aws_iam_policy_document.org_trust[0].statement).condition : c.test == "StringLike" && toset(c.values) == toset(["repo:example@123/*:ref:refs/heads/main"])
       if c.variable == "token.actions.githubusercontent.com:sub"
-    ]), "repo:example@123/*:ref:refs/heads/main")
+    ])
     error_message = "Only main branch subjects in the configured organization can write to the shared store."
   }
 }
@@ -34,11 +34,19 @@ run "immutable_repository" {
     error_message = "Immutable IDs belong in OIDC subjects and the plain repository name identifies its role."
   }
   assert {
-    condition = contains(flatten([
-      for c in one(data.aws_iam_policy_document.repo_trust["project"].statement).condition : tolist(c.values)
+    condition = one([
+      for c in one(data.aws_iam_policy_document.repo_trust["project"].statement).condition : c.test == "StringEquals" && toset(c.values) == toset(["repo:example@123/project@456:ref:refs/heads/main"])
       if c.variable == "token.actions.githubusercontent.com:sub"
-    ]), "repo:example@123/project@456:ref:refs/heads/main")
+    ])
     error_message = "The per-repository trust must match the complete immutable main branch subject."
+  }
+  assert {
+    condition = one(flatten([
+      for s in data.aws_iam_policy_document.repo_s3_access["project"].statement : [
+        for c in s.condition : toset(c.values) == toset(["project@456/*"]) if c.variable == "s3:prefix"
+      ]
+    ]))
+    error_message = "The immutable repository segment identifies its cache prefix."
   }
 }
 
