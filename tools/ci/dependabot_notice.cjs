@@ -55,13 +55,12 @@ async function publish({github, context}, number) {
   const pull = {...context.repo, pull_number:Number(number)};
   const read = async request=>(await github.rest.pulls.get({...pull, request})).data;
   const eligible = pr=>is_dependabot(pr) && pr.base.repo?.full_name === `${context.repo.owner}/${context.repo.repo}`;
-  const pr = await read(discovery);
-  if (!eligible(pr)) return;
-  const thread = {...context.repo, issue_number:pr.number};
+  const thread = {...context.repo, issue_number:pull.pull_number};
   const existing = await find_notice(github, thread, discovery);
   const verification = {signal:AbortSignal.timeout(60_000)};
-  let current = pr, message;
+  let message;
   try {
+    let current = await read(verification);
     for (let attempt = 0; attempt < 3; attempt++) {
       if (!eligible(current)) return;
       const candidate = await notice_message({github, context}, current, verification);
@@ -78,7 +77,7 @@ async function publish({github, context}, number) {
     }
     if (!message) throw Error('pr or reviews changed repeatedly while preparing approval notice');
   } catch (error) {
-    const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}/checks`;
+    const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pull.pull_number}/checks`;
     const body = marker+`\nSavior could not verify approval. See [Checks](${url}).`;
     if (existing && existing.body !== body)
       await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request:{signal:AbortSignal.timeout(30_000)}});

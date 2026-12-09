@@ -188,7 +188,7 @@ test('a head push during the final review listing recomputes authorization',asyn
   assert.doesNotMatch(f.comments[0].body,/approval received/);
 });
 
-test('a failed PR refresh withdraws an existing approval notice',async()=>{
+for (const failure of [1,2]) test('PR lookup failure '+failure+' withdraws an existing approval notice',async()=>{
   const f=fixture();
   await f.publish();
   f.submit('owner',2);
@@ -197,7 +197,7 @@ test('a failed PR refresh withdraws an existing approval notice',async()=>{
   const read=f.github.rest.pulls.get;
   let count=0;
   f.github.rest.pulls.get=async args=>{
-    if (++count===2) throw Error('PR lookup unavailable');
+    if (++count===failure) throw Error('PR lookup unavailable');
     return read(args);
   };
   await assert.rejects(f.publish(),/PR lookup unavailable/);
