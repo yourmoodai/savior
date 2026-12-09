@@ -103,7 +103,11 @@ Use `--profile profiling` in place of `--release` for symbols, or omit
 `--release` for debug execution. Exercise one boundary directly with
 `target/profiling/prompt_editor shared .cache/prompt-editor-v1 ceiling`.
 On macOS, prefix that command with `/usr/bin/time -l` for peak process RSS.
-Run the four contract regressions with `cargo test --locked -p savior editing::`.
+Run the edit contract regressions with `cargo test --locked -p savior editing::`.
+Exercise the timing report and its exit status with
+`python3 -m unittest discover -s scripts -p test_prompt_editor_screen.py`.
+The screen records a percentile only when every requested timed attempt
+succeeds. Holdout refusals are scored against their individual fixtures.
 
 Rust verifies pinned tokenizer and config bytes, checks each trained artifact
 against its local run manifest, and compares a Unicode probe's token offsets

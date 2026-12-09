@@ -77,6 +77,7 @@ impl<'a> Submission<'a> {
         proposals.dedup_by(|a, b| a.range == b.range && a.edit == b.edit);
         let mut out = String::with_capacity(source.len());
         let mut cursor = 0;
+        let mut sentence_start = true;
         let mut regions = protected.iter().peekable();
         for Proposal { range, edit, .. } in proposals {
             let selected = source.get(range.clone()).ok_or(Error::InvalidSpan)?;
@@ -89,10 +90,15 @@ impl<'a> Submission<'a> {
             if regions.peek().is_some_and(|r| r.start < range.end) {
                 return Err(Error::ProtectedSpan);
             }
-            out.push_str(&source[cursor..range.start]);
+            let retained = &source[cursor..range.start];
+            if let Some(last) = retained.trim_end().chars().next_back() {
+                sentence_start = matches!(last, '.' | '!' | '?');
+            }
+            out.push_str(retained);
             match edit {
                 Edit::MaskWord if words.contains(&(range.start, range.end)) => {
-                    out.push_str(PROFANITY_MASK)
+                    out.push_str(PROFANITY_MASK);
+                    sentence_start = false;
                 }
                 Edit::RemoveAside if boundaries.contains(&range.end) => (),
                 Edit::CapitalizeStart
@@ -102,13 +108,10 @@ impl<'a> Submission<'a> {
                             .range((range.start, 0)..)
                             .next()
                             .is_some_and(|w| w.0 == range.start)
-                        && out
-                            .trim_end()
-                            .chars()
-                            .next_back()
-                            .is_none_or(|c| matches!(c, '.' | '!' | '?')) =>
+                        && sentence_start =>
                 {
-                    out.push_str(&selected.to_ascii_uppercase())
+                    out.push_str(&selected.to_ascii_uppercase());
+                    sentence_start = false;
                 }
                 _ => return Err(Error::InvalidSpan),
             }
@@ -146,6 +149,22 @@ mod tests {
             s.propose(start..start + 1, Edit::CapitalizeStart),
         ];
         assert_eq!(s.apply(edits).unwrap(), "This failed again. Fix it.");
+    }
+
+    #[test]
+    fn only_retained_punctuation_starts_a_sentence_after_a_mask() {
+        for (source, expected) in [
+            ("damn cache", Err(Error::InvalidSpan)),
+            ("damn! cache", Ok("@#$%!! Cache".to_owned())),
+        ] {
+            let s = begin_submission(source).unwrap();
+            let start = source.find("cache").unwrap();
+            let edits = vec![
+                s.propose(0..4, Edit::MaskWord),
+                s.propose(start..start + 1, Edit::CapitalizeStart),
+            ];
+            assert_eq!(s.apply(edits), expected);
+        }
     }
 
     #[test]

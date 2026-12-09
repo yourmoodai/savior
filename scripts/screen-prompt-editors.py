@@ -97,6 +97,26 @@ def run(mode, scenario, repeats, directory):
     return result
 
 
+def record_timing(result, scenario, repeats):
+    if "error" in result:
+        return
+    rows = result.get("rows")
+    if not isinstance(rows, list) or len(rows) != repeats:
+        result["error"] = "incomplete_timing"
+        return
+    times = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("id") != scenario or "error" in row:
+            result["error"] = "invalid_timing_attempt"
+            return
+        elapsed = row.get("elapsed_ms")
+        if type(elapsed) not in (float, int) or not math.isfinite(elapsed) or elapsed < 0:
+            result["error"] = "invalid_elapsed_time"
+            return
+        times.append(elapsed)
+    result["empirical_p99_ms"] = sorted(times)[math.ceil(.99 * repeats)-1]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -119,13 +139,13 @@ def main():
         report["holdout"].append(result)
         if "rows" in result:
             result["scores"] = score(holdout, result["rows"])
+        elif "error" not in result:
+            result["error"] = "incomplete_holdout"
         for scenario, repeats, processes in [("short", 10, 1), ("short", 1, 5), ("window", 3, 1), ("ceiling", 1, 1)]:
             for _ in range(processes):
                 result = run(mode, scenario, repeats, options.directory)
+                record_timing(result, scenario, repeats)
                 report["timings"].append(result)
-                times = sorted(r["elapsed_ms"] for r in result.get("rows", []))
-                if times:
-                    result["empirical_p99_ms"] = times[math.ceil(.99 * len(times))-1]
     with options.output.open("x") as out:
         json.dump(report, out, indent=2, ensure_ascii=False)
         out.write("\n")
