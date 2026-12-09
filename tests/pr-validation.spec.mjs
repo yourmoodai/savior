@@ -151,3 +151,19 @@ test('metadata-only readiness permits the three build skips after review',async(
   delete results.admission.outputs.metadata_only;
   await assert.rejects(finish());
 });
+
+test('affected native tests fail broad for unknown files, renames and truncated listings',()=>{
+  const {native_suite}=require('../tools/ci/pr_validation.cjs');
+  for (const [paths,suite] of [
+    [['docs/design.md','site/a.html'],'none'],
+    [['crates/network/src/lib.rs','docs/design.md'],'network'],
+    [['crates/network/src/lib.rs','Cargo.lock'],'workspace'],
+    [['unknown'],'workspace'],[['crates/core/src/lib.rs'],'workspace'],
+  ]) {
+    assert.equal(native_suite(paths.map(filename=>({filename})),paths.length),suite);
+  }
+  assert.equal(native_suite([{filename:'site/data',previous_filename:'build.rs'}],1),'workspace');
+  assert.equal(native_suite([{filename:'site/data'}],2),'workspace');
+  const workflow=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
+  assert.equal(workflow.jobs.qualification.uses,'./.github/workflows/pr-native-tests.yml');
+});

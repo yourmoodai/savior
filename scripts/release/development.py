@@ -8,13 +8,14 @@ import shutil
 import subprocess
 
 from archive import validate
-from version_gate import development_version, reject_existing_release, validate_tag
+from version_gate import development_version, reject_existing_release, require_qualified_main, validate_tag
 
 
 def gate():
     version = validate_tag(Path.cwd(), os.environ['GITHUB_REF'], os.environ['GITHUB_SHA'])
     if not development_version(version):
         raise ValueError('development_version_required')
+    require_qualified_main(os.environ['GITHUB_REPOSITORY'], os.environ['GITHUB_SHA'])
     reject_existing_release(os.environ['GITHUB_REPOSITORY'], version)
     return version
 

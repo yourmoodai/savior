@@ -1,0 +1,78 @@
+name: affected native tests
+on:
+  workflow_call:
+    inputs:
+      suite: {required: true, type: string}
+      test_sha: {required: true, type: string}
+      pr_number: {required: true, type: string}
+      head_sha: {required: true, type: string}
+      base_sha: {required: true, type: string}
+permissions:
+  contents: read
+  pull-requests: read
+cache-mode: read
+env:
+  VALIDATION_TEST: ${{ inputs.test_sha }}
+  VALIDATION_PR: ${{ inputs.pr_number }}
+  VALIDATION_HEAD: ${{ inputs.head_sha }}
+  VALIDATION_BASE: ${{ inputs.base_sha }}
+jobs:
+  authorize:
+    uses: ./.github/workflows/authorize-validation.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      test_sha: ${{ inputs.test_sha }}
+  tests:
+    needs: authorize
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.test_sha }}
+          fetch-depth: 2
+      - name: verify admitted revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release/pr_context.py
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.100.0
+          components: rustfmt,clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: native-${{ matrix.os }}-${{ runner.arch }}
+          save-if: false
+      - if: runner.os == 'Windows'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo test --locked --release -p savior-network --test receiver
+      - if: runner.os == 'Linux' && inputs.suite == 'network'
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked -p savior-network --all-targets -- -D warnings
+          cargo test --locked -p savior-network
+      - if: runner.os == 'Linux' && inputs.suite != 'network'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.13.1
+      - if: runner.os == 'Linux' && inputs.suite != 'network'
+        uses: ./.github/actions/model-cache
+      - if: runner.os == 'Linux' && inputs.suite != 'network'
+        env:
+          SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          cargo fmt --all --check
+          cargo clippy --locked --release --workspace --all-targets --features savior-review/judge,savior-review/inspector -- -D warnings
+          npm run check
+          npm run build:test-runners
+          cargo test --locked --release --workspace --features savior-review/judge,savior-review/inspector
+          node --test tests/*.spec.mjs
+          node scripts/test-bootstrap-runtime.mjs

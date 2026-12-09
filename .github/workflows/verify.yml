@@ -29,6 +29,10 @@ on:
         type: string
   workflow_call:
     inputs:
+      native_suite:
+        description: Affected tests selected by trusted PR admission
+        default: workspace
+        type: string
       test_sha:
         required: true
         type: string
@@ -63,7 +67,7 @@ jobs:
     needs: authorize
     if: inputs.test_sha != '' || github.ref == 'refs/heads/main'
     outputs:
-      native_required: ${{ steps.impact.outputs.native_required }}
+      native_required: ${{ inputs.pr_number && (inputs.native_suite == 'network' || inputs.native_suite == 'none') && 'false' || steps.impact.outputs.native_required }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:

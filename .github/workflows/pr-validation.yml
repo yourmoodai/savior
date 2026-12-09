@@ -103,6 +103,7 @@ jobs:
       pull-requests: read
       statuses: write
     outputs:
+      native_suite: ${{ steps.control.outputs.native_suite }}
       metadata_only: ${{ steps.metadata.outputs.metadata_only }}
       pr: ${{ steps.control.outputs.pr }}
       head: ${{ steps.control.outputs.head }}
@@ -137,8 +138,8 @@ jobs:
             python3 scripts/release/manifest_metadata.py "$BASE_SHA" "$TEST_SHA" >> "$GITHUB_OUTPUT"
           fi
   commits:
-    if: needs.start.outputs.authorized == 'true' && needs.preflight.result == 'success'
-    needs: [start, preflight]
+    if: needs.start.outputs.authorized == 'true'
+    needs: start
     permissions:
       contents: read
       actions: read
@@ -161,6 +162,7 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/verify.yml
     with:
+      native_suite: ${{ needs.admission.outputs.native_suite }}
       test_sha: ${{ needs.admission.outputs.test_sha }}
       pr_number: ${{ needs.start.outputs.pr }}
       head_sha: ${{ needs.start.outputs.head }}
@@ -168,16 +170,17 @@ jobs:
   qualification:
     if: >-
       !cancelled() && needs.start.result == 'success' && needs.admission.result == 'success' &&
-      needs.admission.outputs.metadata_only != 'true' &&
+      needs.admission.outputs.metadata_only != 'true' && needs.admission.outputs.native_suite != 'none' &&
       ((needs.review.result == 'success' && needs.review.outputs.approved == 'true') || (needs.review.result == 'skipped' && needs.start.outputs.local_check != ''))
     needs: [start, admission, review]
     permissions:
       contents: read
       actions: read
       pull-requests: read
-    uses: ./.github/workflows/qualification.yml
+    uses: ./.github/workflows/pr-native-tests.yml
     with:
       test_sha: ${{ needs.admission.outputs.test_sha }}
+      suite: ${{ needs.admission.outputs.native_suite }}
       pr_number: ${{ needs.start.outputs.pr }}
       head_sha: ${{ needs.start.outputs.head }}
       base_sha: ${{ needs.start.outputs.base }}

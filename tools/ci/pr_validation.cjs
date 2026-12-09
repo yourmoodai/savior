@@ -15,6 +15,14 @@ function assert_approval(reviews, binding, local_marker) {
       !r.body?.startsWith(marker)) throw Error('current adversarial approval required');
 }
 
+function native_suite(files, count) {
+  if (!files.length || files.length!==count || files.length>=3000) return 'workspace';
+  const paths=files.flatMap(file=>[file.filename,...(file.previous_filename ? [file.previous_filename] : [])]);
+  const native=paths.filter(path=>!(/^(?:docs\/.*\.md$|(?:README|CONTRIBUTING|SECURITY)\.md$|site\/|tools\/(?:adversarial_reviewer|review_routing_research|local_review|ci)\/)/.test(path)));
+  if (!native.length) return 'none';
+  return native.every(path=>path.startsWith('crates/network/') || path.startsWith('fixtures/network/')) ? 'network' : 'workspace';
+}
+
 async function execute({github,context,core,phase,binding,results}) {
   const number=Number(binding?.pr || context.payload.pull_request?.number || context.payload.issue?.number || context.payload.inputs?.pr_number);
   if (!Number.isSafeInteger(number) || number<=0) throw Error('invalid pr');
@@ -78,16 +86,17 @@ async function execute({github,context,core,phase,binding,results}) {
           ['admission','commits'].every(k=>results[k]?.result==='success') &&
           ['verify','qualification','site'].every(k=>results[k]?.result==='skipped')) {
         assert_target((await github.rest.pulls.get(args)).data,target);
-        await status('pending','awaiting local review before starting validation');
+        await status('pending','local review required');
         return;
       }
       const metadata_only=results?.admission?.outputs?.metadata_only==='true';
       if (!results || results.review?.result !== (local ? 'skipped' : 'success') ||
           (metadata_only && !local && results.review.outputs?.approved!=='true') ||
           !['admission','commits'].every(k=>results[k]?.result==='success') ||
-          !['verify','qualification'].every(k=>results[k]?.result===(metadata_only ? 'skipped' : 'success')) ||
+          results.verify?.result !== (metadata_only ? 'skipped' : 'success') ||
+          results.qualification?.result !== (metadata_only || results.admission.outputs.native_suite==='none' ? 'skipped' : 'success') ||
           results.site?.result !== (!metadata_only && results.admission.outputs.site_required==='true' ? 'success' : 'skipped'))
-        throw Error('review or downstream validation failed');
+        throw Error('validation failed: '+(Object.entries(results || {}).filter(([,job])=>['failure','cancelled'].includes(job.result)).map(([name])=>name).join(', ') || 'required job incomplete'));
       assert_target((await github.rest.pulls.get(args)).data,target);
       await approval();
       await status('success',metadata_only ? 'approved manifest metadata; builds skipped' : 'approved revision passed all applicable validation');
@@ -98,6 +107,7 @@ async function execute({github,context,core,phase,binding,results}) {
       throw Error('merge revision does not match approval');
     assert_target((await github.rest.pulls.get(args)).data,target);
     const files=await github.paginate(github.rest.pulls.listFiles,{...args,per_page:100});
+    core.setOutput('native_suite',native_suite(files,pr.changed_files));
     core.setOutput('manifest_candidate',String(files.length>0 && files.length<3000 &&
       files.every(f=>f.status==='modified' && /\.(json|toml)$/.test(f.filename))));
     const site_path=p=>p.startsWith('site/') || /^package.*\.json$/.test(p) ||
@@ -111,4 +121,4 @@ async function execute({github,context,core,phase,binding,results}) {
     throw error;
   }
 }
-module.exports={execute,assert_target,assert_approval};
+module.exports={native_suite,execute,assert_target,assert_approval};

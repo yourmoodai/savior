@@ -14,10 +14,33 @@ from unittest.mock import patch
 
 from pr_context import resolve_context, validation_context
 from prepare import prepare, version_changes
-from version_gate import parse_version, reject_existing_release, release_version, validate_tag
+from version_gate import parse_version, reject_existing_release, require_qualified_main, release_version, validate_tag
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class MainQualificationTests(unittest.TestCase):
+    def test_release_requires_completed_builds_for_its_exact_main_revision(self):
+        revision = 'a' * 40
+        run = dict(head_sha=revision, head_branch='main', event='push', repository={'full_name': 'org/repo'},
+                   conclusion='success', id=9, run_attempt=2)
+        for overrides, package, accepted in [
+                ({}, 'success', True), ({'event': 'workflow_dispatch'}, 'success', False),
+                ({'head_sha': 'b' * 40}, 'success', False), ({'conclusion': 'failure'}, 'success', False),
+                ({}, 'skipped', False)]:
+            def api(path):
+                if '/workflows/qualification.yml/' in path:
+                    return {'workflow_runs': [{**run, **overrides}]}
+                self.assertIn('/runs/9/attempts/2/jobs?', path)
+                return {'jobs': [{'name': 'qualification', 'conclusion': 'success'},
+                                 {'name': 'package', 'conclusion': package}]}
+            with self.subTest(overrides=overrides, package=package):
+                if accepted:
+                    require_qualified_main('org/repo', revision, api)
+                else:
+                    with self.assertRaises(ValueError):
+                        require_qualified_main('org/repo', revision, api)
 
 
 def fixture(root):

@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from archive import validate
 from configure_github import gh_api
+from version_gate import require_qualified_main
 
 
 def qualified_run(repository, run_id, revision, tag, api=gh_api):
@@ -88,6 +89,7 @@ def main():
     tag = 'v'+args.version
     revision = subprocess.check_output(['git','rev-parse',f'refs/tags/{tag}^{{commit}}'],text=True).strip()
     subprocess.run(['git','merge-base','--is-ancestor',revision,'origin/main'],check=True)
+    require_qualified_main(repository,revision)
     attempt = qualified_run(repository,args.run_id,revision,tag)
     release = gh_api(f'repos/{repository}/releases/tags/{tag}')
     if release.get('draft') or release.get('prerelease') or not release.get('immutable'):

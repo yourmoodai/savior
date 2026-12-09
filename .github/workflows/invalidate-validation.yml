@@ -5,6 +5,7 @@ permissions:
   pull-requests: read
   statuses: write
   actions: write
+  checks: read
 concurrency:
   group: pr-controller
   cancel-in-progress: false
