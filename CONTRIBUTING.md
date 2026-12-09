@@ -83,7 +83,7 @@ approval. Review the current commit under **Files changed → Review changes →
 Approve**. Maintainer approvals covering the applicable paths authorize hosted
 validation. The bot updates the comment when it sees approval. Follow **Checks**
 for the validation result. A new commit needs fresh approval. Maintainers can
-refresh the comment on any PR with
+refresh the comment on any Dependabot PR with
 `gh workflow run dependabot-notice.yml --ref main -f pr_number=<number>`.
 
 ## Lightweight checks

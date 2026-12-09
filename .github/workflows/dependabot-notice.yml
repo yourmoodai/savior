@@ -65,5 +65,5 @@ jobs:
         env:
           NOTICE_PR: ${{ github.event.pull_request.number || inputs.pr_number }}
         with:
-          retries: 2
+          retries: 0
           script: await require('./tools/ci/dependabot_notice.cjs').publish({github, context}, process.env.NOTICE_PR);

@@ -6,6 +6,13 @@ function is_dependabot(pr) {
   return pr.user?.type === 'Bot' && pr.user.login === 'dependabot[bot]';
 }
 
+async function find_notice(github, thread, request) {
+  for await (const rows of request_pages(github.rest.issues.listComments, thread, request)) {
+    const comment = rows.find(row=>row.user?.type === 'Bot' && row.user.login === 'github-actions[bot]' && row.body?.startsWith(marker));
+    if (comment) return comment;
+  }
+}
+
 async function notice_message({github, context}, pr, request) {
   const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
   const revision = `\`${pr.head.sha.slice(0,12)}\``;
@@ -45,11 +52,7 @@ async function publish({github, context}, number) {
   const pr = await read();
   if (!eligible(pr)) return;
   const thread = {...context.repo, issue_number:pr.number};
-  let existing;
-  for await (const rows of request_pages(github.rest.issues.listComments, thread, request)) {
-    existing = rows.find(row=>row.user?.type === 'Bot' && row.user.login === 'github-actions[bot]' && row.body?.startsWith(marker));
-    if (existing) break;
-  }
+  const existing = await find_notice(github, thread, request);
   const current = await read();
   if (!eligible(current)) return;
   const message = await notice_message({github, context}, current, request);
@@ -59,8 +62,16 @@ async function publish({github, context}, number) {
   const fresh = await read();
   if (fresh.head.sha !== current.head.sha || fresh.base.sha !== current.base.sha || fresh.base.ref !== current.base.ref ||
       fresh.state !== current.state || fresh.draft !== current.draft) throw Error('pr changed while preparing approval notice');
-  if (existing) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request});
-  else await github.rest.issues.createComment({...thread, body, request});
+  if (existing) {
+    await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request});
+    return;
+  }
+  try {
+    await github.rest.issues.createComment({...thread, body, request});
+  } catch (error) {
+    // GitHub may have committed the POST before a gateway lost the response.
+    if ((await find_notice(github, thread, {signal:AbortSignal.timeout(10_000)}))?.body !== body) throw error;
+  }
 }
 
 async function enqueue({github, context}) {

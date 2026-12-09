@@ -21,6 +21,7 @@ test('Dependabot notifications use trusted main and serialize all writes for eac
   const job = workflow.jobs.notify;
   assert.equal(job.concurrency.group, 'dependabot-approval-${{ github.event.pull_request.number || inputs.pr_number }}');
   assert.deepEqual(job.permissions, {contents:'read', 'pull-requests':'read', issues:'write'});
+  assert.equal(job.steps[1].with.retries, 0);
   assert.equal(workflow.jobs.enqueue.permissions.issues, 'read');
 });
 

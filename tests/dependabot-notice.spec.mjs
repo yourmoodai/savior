@@ -63,6 +63,23 @@ test('only an actual Dependabot approval wait creates a comment',async()=>{
   }
 });
 
+test('an ambiguous comment POST is reconciled by reading before it can be retried',async()=>{
+  const f=fixture(), create=f.github.rest.issues.createComment;
+  let writes=0;
+  f.github.rest.issues.createComment=async args=>{
+    writes++;
+    await create(args);
+    throw Error('gateway lost response');
+  };
+  await f.publish();
+  await f.publish();
+  assert.equal(writes,1);
+  assert.equal(f.comments.length,1);
+  f.comments.length=0;
+  f.github.rest.issues.createComment=async()=>{throw Error('creation failed');};
+  await assert.rejects(f.publish(),/creation failed/);
+});
+
 test('the current PR and reviews supersede stale events and copied comment markers',async()=>{
   const f=fixture();
   const copy={id:1,user:{type:'User',login:'reader'},body:'<!-- savior-dependabot-approval -->'};
