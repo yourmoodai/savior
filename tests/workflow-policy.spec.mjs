@@ -66,6 +66,12 @@ function documents(uses=pinned) {
 test('review dispatch controls reach the pinned reviewer and Linux linker setup preserves caller flags',()=>{
   const read = path => load(readFileSync(new URL('../.github/'+path,import.meta.url),'utf8'));
   const review=read('workflows/pr-validation.yml').jobs.review;
+  const discovery=read('workflows/reviewer-model-discovery.yml').jobs.discover;
+  assert.equal(review.with.review_config_dir,'tools/adversarial_reviewer');
+  for (const job of [review,discovery]) {
+    assert.equal(job.with.reviewer_ref,job.uses.split('@')[1]);
+    assert.equal(job.with.allowed_account_ids,"${{ vars.BEDROCK_ALLOWED_ACCOUNT_IDS || '463509296941' }}");
+  }
   for (const input of ['pr_number','pr_budget_usd','review_model','review_plan','qualify_routing'])
     assert.equal(review.with[input], '${{ inputs.'+input+' }}');
   const steps=read('actions/release-build/action.yml').runs.steps;

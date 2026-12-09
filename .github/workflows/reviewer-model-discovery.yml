@@ -10,8 +10,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: yourmoodai/code-review-action/.github/workflows/discover-models.yml@d492c6187c4bbe65cf282c30652b2c0b793832a4 # v1.1.0
+    uses: yourmoodai/code-review-action/.github/workflows/discover-models.yml@7e1e6608698bdd66b8f20aeb118595b25b961038
     with:
       role_to_assume: ${{ vars.BEDROCK_DISCOVERY_ROLE_ARN }}
       allowed_account_ids: ${{ vars.BEDROCK_ALLOWED_ACCOUNT_IDS || '463509296941' }}
-      reviewer_ref: d492c6187c4bbe65cf282c30652b2c0b793832a4
+      reviewer_ref: 7e1e6608698bdd66b8f20aeb118595b25b961038

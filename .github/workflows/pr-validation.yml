@@ -89,18 +89,19 @@ jobs:
       actions: read
       pull-requests: write
       id-token: write
-    uses: yourmoodai/code-review-action/.github/workflows/review.yml@d492c6187c4bbe65cf282c30652b2c0b793832a4 # v1.1.0
+    uses: yourmoodai/code-review-action/.github/workflows/review.yml@7e1e6608698bdd66b8f20aeb118595b25b961038
     with:
       command_prefix: /savior review
       marker_prefix: savior
       pilot_prefix: haiku45-pilot-20261015
+      review_config_dir: tools/adversarial_reviewer
       allowed_account_ids: ${{ vars.BEDROCK_ALLOWED_ACCOUNT_IDS || '463509296941' }}
       pr_number: ${{ inputs.pr_number }}
       review_model: ${{ inputs.review_model }}
       review_plan: ${{ inputs.review_plan }}
       qualify_routing: ${{ inputs.qualify_routing }}
       pr_budget_usd: ${{ inputs.pr_budget_usd }}
-      reviewer_ref: d492c6187c4bbe65cf282c30652b2c0b793832a4
+      reviewer_ref: 7e1e6608698bdd66b8f20aeb118595b25b961038
   admission:
     needs: [start, preflight, commits]
     if: needs.start.outputs.authorized == 'true' && needs.preflight.result == 'success' && needs.commits.result == 'success'
