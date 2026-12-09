@@ -18,6 +18,9 @@ on:
       run_training:
         type: boolean
         default: false
+      parallel_windows_lint:
+        type: boolean
+        default: false
     outputs:
       darwin-arm64:
         value: ${{ jobs.measure.outputs.darwin-arm64 }}
@@ -50,6 +53,7 @@ jobs:
           target: ${{ inputs.target }}
           runner_label: ${{ inputs.runner_label }}
           run_training: ${{ inputs.run_training }}
+          parallel_windows_lint: ${{ inputs.parallel_windows_lint }}
           upload_stage: 'false'
       - id: toolchain
         shell: python
