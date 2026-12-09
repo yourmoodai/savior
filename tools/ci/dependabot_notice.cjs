@@ -88,10 +88,13 @@ async function enqueue({github, context}) {
     const pattern = titles[run.event];
     if (!pattern) return;
     const from_title = pattern.exec(run.display_title || '');
-    const association = run.pull_requests?.length === 1 ? run.pull_requests[0].number : undefined;
-    const hint = from_title ? Number(from_title[1]) : association;
+    const associations = run.pull_requests || [];
+    const hint = associations.length === 1 ? associations[0].number : Number(from_title?.[1]);
     if (!Number.isSafeInteger(hint) || hint < 1) return;
+    if (associations.length && !associations.some(pr=>pr.number === hint)) return;
     const {data:pr} = await github.rest.pulls.get({...context.repo, pull_number:hint});
+    if (!associations.length && run.event === 'pull_request_review' &&
+        (!run.head_repository?.id || run.head_repository.id !== pr.head.repo?.id || run.head_branch !== pr.head.ref)) return;
     if (is_dependabot(pr)) await dispatch(pr.number);
     return;
   }

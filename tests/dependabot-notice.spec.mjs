@@ -161,24 +161,32 @@ test('backfill dispatches each Dependabot PR independently, including recently c
 test('lifecycle and review signals use GitHub PR metadata or the run title and verify the author',async()=>{
   const f=fixture();
   f.context.eventName='workflow_run';
-  const run={event:'pull_request_review',pull_requests:[{number:7}]};
+  const run={event:'pull_request_review',pull_requests:[{number:7}],display_title:'pr review signal #99',
+    head_repository:{id:123},head_branch:'dependabot/npm'};
+  f.pr.head.repo={id:123};
+  f.pr.head.ref='dependabot/npm';
+  const reads=[];
+  const get=f.github.rest.pulls.get;
+  f.github.rest.pulls.get=async args=>{reads.push(args.pull_number);return get(args);};
   f.context.payload={workflow_run:run};
   await notice.enqueue(f);
   run.pull_requests=[];
   run.display_title='pr review signal #7';
   await notice.enqueue(f);
+  run.head_repository.id=456;
+  await notice.enqueue(f);
   run.event='pull_request_target';
   run.display_title='dependabot pr signal #7';
-  run.pull_requests=[{number:9},{number:8}];
-  const reads=[];
-  const get=f.github.rest.pulls.get;
-  f.github.rest.pulls.get=async args=>{reads.push(args.pull_number);return get(args);};
+  run.pull_requests=[{number:9},{number:7}];
   await notice.enqueue(f);
+  run.display_title='dependabot pr signal #8';
+  await notice.enqueue(f);
+  run.display_title='dependabot pr signal #7';
   f.pr.user=actions;
   await notice.enqueue(f);
   run.display_title='not a review signal';
   await notice.enqueue(f);
-  assert.deepEqual(reads,[7,7]);
+  assert.deepEqual(reads,[7,7,7,7,7]);
   assert.deepEqual(f.dispatches,['7','7','7']);
 });
 
