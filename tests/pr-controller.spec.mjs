@@ -64,6 +64,11 @@ test('a lost handoff dispatches a fresh validation after native checks pass',asy
   github.paginate=list;
   reviews[0]=dismissed;
   assert.equal(await restore(),false);
+  jobs[1]={id:11,name:'review',conclusion:'skipped'};
+  assert.equal(await restore(),false);
+  jobs.push({name:'admission',conclusion:'success',steps:[{name:'Record verified local review handoff',conclusion:'success'}]});
+  assert.equal(await restore(),true);
+  jobs[1]={id:11,name:'review / code review',conclusion:'cancelled',completed_at:'2026-12-09T00:00:10Z'};
   annotations.push({...annotations[0],message:'Canceling since a higher priority waiting request for hosted-code-review-30-1 exists'});
   controller.path='.github/workflows/other.yml';
   assert.equal(await restore(),false);

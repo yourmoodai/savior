@@ -71,8 +71,11 @@ async function lost_handoff({github,context,pr,run}) {
   const args = {...context.repo,run_id:run.id};
   const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...args,attempt_number:run.run_attempt,per_page:100});
   const cancelled = jobs.find(job=>['review','review / scope','review / code review'].includes(job.name) && job.conclusion === 'cancelled');
-  if (!cancelled || !jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) return false;
-  if (!await interrupted_by_controller({github,context,pr,run,cancelled})) return false;
+  if (!jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) return false;
+  const admitted = jobs.some(job=>job.name === 'admission' && job.conclusion === 'success' &&
+    job.steps?.some(step=>step.name === 'Record verified local review handoff' && step.conclusion === 'success'));
+  const skipped = admitted && jobs.some(job=>job.name === 'review' && job.conclusion === 'skipped');
+  if (!skipped && !(cancelled && await interrupted_by_controller({github,context,pr,run,cancelled}))) return false;
   const {data:fresh} = await github.rest.pulls.get({...context.repo,pull_number:pr.number});
   if (fresh.head.sha !== pr.head.sha || fresh.base.sha !== pr.base.sha ||
       !(await authorization({github,context},fresh)).authorized || await current_verdict({github,context,pr:fresh})) return false;

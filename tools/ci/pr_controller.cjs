@@ -143,9 +143,10 @@ module.exports = async function reconcile({github, context, core}) {
     const bot_missing=approval_missing(latest?.id,latest?.run_attempt,accepted_id);
     const local_review = reviews.find(row=>receipt.is_review_bot(row.user) && row.commit_id === pr.head.sha);
     if (policy.authorized && !dispatched && !requested && !signal && latest?.status === 'completed' &&
-        ['cancelled','failure'].includes(latest.conclusion) && status?.target_url === url && !local_id && local_review) {
+        status?.target_url === url && !local_id && local_review) {
       try {
         if (await lost_handoff({github,context,pr,run:latest})) {
+          await revoke_success('local review no longer authorizes readiness');
           await request_replacement(true);
           continue;
         }
