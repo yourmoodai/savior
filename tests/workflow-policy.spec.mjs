@@ -96,9 +96,11 @@ test('deploy lint authenticates GitHub.com plugin downloads in a dedicated step'
   assert.ok(steps.slice(0, install).every(step => step.uses && !step.uses.startsWith('./')));
   assert.match(steps[install].env.GITHUB_TOKEN_github_com, /head\.repo\.full_name == github\.repository/);
   assert.match(steps[install].run, /tflint .*--init/);
+  assert.equal(steps[install]['continue-on-error'], true);
   const validation = steps.find(step => step.run?.includes('tofu -chdir="$module" validate'));
   assert.match(validation.run, /tflint --chdir=/);
   assert.equal(validation.env, undefined);
+  assert.notEqual(validation['continue-on-error'], true);
 });
 
 test('pin policy includes dependencies inside composites and update coverage',()=>{

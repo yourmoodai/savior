@@ -285,17 +285,31 @@ test('cache on GitHub survives a retry and never revives dismissed approval',asy
     write:async()=>async(path,method,payload)=>{
       events.push(path);
       if (path==='/check-runs') {check={...check_fixture(),...payload};return check;}
+      if (method==='PATCH') {assert.deepEqual(payload,{details_url:check.html_url});Object.assign(check,payload);return;}
       reviews.push({id:1,user:review_bot,state:'APPROVED',commit_id:pr.head.sha,body:payload.body});
     },reviews:async()=>reviews};
   await complete(args);
   await complete({...args,existing:[check]});
   assert.equal(calls,1);
-  assert.deepEqual(events,['/check-runs','/pulls/42/reviews']);
+  assert.deepEqual(events,['/check-runs','/pulls/42/reviews','/check-runs/44']);
   reviews[0].state='DISMISSED';
   await assert.rejects(complete({...args,existing:[check]}),/dismissed/);
   reviews.push({id:2,user:{login:'maintainer'},state:'CHANGES_REQUESTED'});
   await assert.rejects(complete({...args,existing:[check]}),/outstanding/);
-  assert.equal(events.length,2);
+  assert.equal(events.length,3);
+});
+
+test('the PR review shows an actionable finding and links to its revision and line',async()=>{
+  let review;
+  const check=await complete({pr,agent,evidence:{artifact},existing:[],checks:async()=>[],reviews:async()=>[],
+    refresh:async()=>{},inspect:async()=>defect,write:async()=>async(path,method,payload)=>{
+      if(path==='/check-runs') return {...check_fixture(),...payload};
+      if(method==='POST') review=payload;
+    }});
+  assert.match(check.output.title,/add\.js:1.*addition now subtracts/);
+  assert.ok(review.body.startsWith(receipt.marker(check)));
+  assert.ok(review.body.includes('/blob/'+pr.head.sha+'/add.js#L1'));
+  assert.match(review.body,/addition now subtracts/);
 });
 
 test('a signed-in maintainer reviews a same-repository PR before any hosted run',async()=>{
@@ -314,6 +328,7 @@ test('a signed-in maintainer reviews a same-repository PR before any hosted run'
   await complete({pr:target,agent,evidence,existing:[],checks:async()=>[],reviews:async()=>[],
     refresh:async()=>{},inspect:async()=>clean,write:async()=>async(path,method,payload)=>{
       if (path==='/check-runs') return check={...check_fixture(),...payload};
+      if (method==='PATCH') return Object.assign(check,payload);
       assert.equal(payload.event,'APPROVE');
     }});
   const github={rest:{checks:{get:async()=>({data:check})},repos:{getCollaboratorPermissionLevel:async()=>({data:permission})}}};
