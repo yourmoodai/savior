@@ -1,7 +1,10 @@
 """Statically named accesses to imported Python namespaces."""
 from functools import lru_cache
+import json
+from pathlib import Path
 import posixpath
 import re
+import sys
 
 from native_loader import unambiguous_checkout
 
@@ -18,6 +21,40 @@ _tree = ast.parse(_source)
 return sorted({min([_node.lineno, *[_d.lineno for _d in getattr(_node, 'decorator_list', [])]]) - 1
                for _node in _tree.body} - {0})
 """
+
+
+RESEARCH = 'tools/review_routing_research/'
+REVIEWER = 'tools/adversarial_reviewer/'
+
+
+@lru_cache(maxsize=1)
+def qualified_initializers():
+    """Reviewed module sources that initialize the two archived research trials."""
+    return json.loads(Path(__file__).with_name('research_import_inputs.json').read_text())
+
+
+def known_research_environment(snapshot, path):
+    if path not in {RESEARCH + name for name in ('cost_calibration.py', 'live_packing.py', 'packing.py')}:
+        return False
+    inputs = qualified_initializers()
+    if snapshot.blob_ids is None or not all(snapshot.blob_ids.get(source) in blobs for source, blobs in inputs.items()):
+        return False
+    # These are the only local import roots used during the qualified setup.
+    # Reject shadow packages, extension modules, cached bytecode and startup hooks.
+    protected = {posixpath.basename(p)[:-3] for p in inputs} | sys.stdlib_module_names | {'sitecustomize', 'usercustomize'}
+    for entry in snapshot.files:
+        for prefix in ('', RESEARCH, REVIEWER):
+            if not entry.startswith(prefix):
+                continue
+            relative = entry[len(prefix):].casefold()
+            if not relative.endswith(('.py', '.pyw', '.pth', '.pyc', '.pyd', '.so')):
+                continue
+            first = relative.split('/')[0]
+            if first == '__pycache__' or first.endswith(('.pth', '.pyc', '.pyd', '.so')):
+                return False
+            if first.split('.')[0] in protected and entry not in inputs:
+                return False
+    return True
 
 
 @lru_cache(maxsize=2)
@@ -99,6 +136,12 @@ def file_loader_sites(root, snapshot, path, walk, parser):
     prefix = statements[:start]
     if target not in snapshot.files or len(protected) != 6 or {n.text for n in prefix} & expected != expected:
         return {}
+    extra_imports = any(n.type in ('import_statement', 'import_from_statement') and n.text not in expected for n in prefix)
+    if extra_imports:
+        if not known_research_environment(snapshot, path):
+            return {}
+    elif not stdlib_available(snapshot, sys.stdlib_module_names | {'sitecustomize', 'usercustomize'}):
+        return {}
     if any(n.type == 'identifier' and n.text in protected for entry in prefix
            if entry.text not in expected for n in walk(entry)):
         return {}
@@ -107,9 +150,10 @@ def file_loader_sites(root, snapshot, path, walk, parser):
     return {n: target for stmt in loader for n in walk(stmt) if n.type == 'identifier' and n.text == b'importlib'}
 
 
-def decorator_lookup_sites(root, snapshot, walk, parser):
+def decorator_lookup_sites(root, snapshot, path, walk, parser):
     """Resolve the optional decorator list only on nodes from the immediately preceding parse."""
-    if b'decorator_list' not in root.text or not stdlib_available(snapshot, {'ast'}):
+    if (b'decorator_list' not in root.text or not stdlib_available(snapshot, {'ast'})
+            or not known_research_environment(snapshot, path)):
         return set()
     imports = [n for n in root.named_children if n.type == 'import_statement' and n.text == b'import ast']
     if len(imports) != 1:

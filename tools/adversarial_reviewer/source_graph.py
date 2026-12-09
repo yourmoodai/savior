@@ -63,6 +63,7 @@ def git_snapshots(base, head):
 class GitSnapshot:
     def __init__(self, revision, files, modes, excluded=()):
         self.revision, self.files, self.cache = revision, files, {}
+        self.blob_ids = files
         self.modes = modes
         self.excluded = frozenset(excluded)
 
@@ -83,6 +84,8 @@ class GitSnapshot:
 
 
 class MemorySnapshot:
+    blob_ids = None
+
     def __init__(self, files):
         self.files = files
         self.excluded = frozenset()
@@ -288,7 +291,7 @@ class Graph:
         loaders = file_loader_sites(root, self.sources[side], path, walk, parser) if language == 'python' else {}
         resolved = set(loaders)
         if language == 'python':
-            resolved.update(decorator_lookup_sites(root, self.sources[side], walk, parser))
+            resolved.update(decorator_lookup_sites(root, self.sources[side], path, walk, parser))
         for node, scope in declarations(root, language, wrappers=wrappers):
             if node.type in ('comment', 'line_comment', 'block_comment'):
                 continue
