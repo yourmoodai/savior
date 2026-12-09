@@ -27,6 +27,20 @@ class CacheTests(unittest.TestCase):
                         path.write_text(before+'\nCACHE_CHANGE = True\n')
                         self.assertNotEqual(key('assessment', ['same diff and evidence']), original)
                         path.write_text(before)
+                for name in ['budget.py', 'cost_policy.py', 'quote.py', 'reporting.py']:
+                    with self.subTest(policy_module=name):
+                        path = root/name
+                        before = path.read_text()
+                        path.write_text(before+'\nPOLICY_CHANGE = True\n')
+                        self.assertEqual(key('assessment', ['same diff and evidence']), original)
+                        path.write_text(before)
+                models_path = root/'models.json'
+                before_models = models_path.read_text()
+                models_data = json.loads(before_models)
+                models_data['models']['amazon_ergo']['pricing']['checked'] = '2026-12-08'
+                models_path.write_text(json.dumps(models_data, indent=2))
+                self.assertEqual(key('qualification', ['same routing']), key('qualification', ['same routing']))
+                models_path.write_text(before_models)
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -72,7 +86,8 @@ class CacheTests(unittest.TestCase):
                  'comparison': {'baseline': {'passed': True}}, 'strategy': 'baseline'}
         with patch.dict(os.environ, REVIEW_BUDGET_LEDGER=ledger), patch('qualify._qualify', return_value=value) as model:
             qualify(str(Path(self.directory)/'qualification.json'))
-            result = qualify(str(Path(self.directory)/'qualification.json'))
+            with patch('result_cache.time.time', return_value=10**10):
+                result = qualify(str(Path(self.directory)/'qualification.json'))
             self.assertEqual(model.call_count, 1)
             self.assertTrue(result['cache_hit'])
 

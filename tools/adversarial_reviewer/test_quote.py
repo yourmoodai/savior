@@ -33,13 +33,21 @@ class QuoteTests(unittest.TestCase):
 
     def test_offline_projection_covers_retries_verification_and_summaries(self):
         with patch('bedrock_client.complete', side_effect=AssertionError('inference forbidden')):
-            quote = create(MANIFESTS, self.ledger.summary(), None)
-        self.assertGreater(quote['items'][0]['calls'], 0)
-        self.assertEqual(quote['phase'], 'qualification_required')
-        self.assertIsNone(quote['strategy'])
-        self.assertEqual(len(quote['items']), 1)
-        self.assertEqual(quote['projected_nanodollars'], sum(i['reserved_nanodollars'] for i in quote['items']))
-        self.assertGreater(quote['projected_nanodollars'], quote['estimated_nanodollars'])
+            pr_only = create(MANIFESTS, self.ledger.summary(), None)
+            inline = create(MANIFESTS, self.ledger.summary(), None, qualify_inline=True)
+        self.assertEqual(pr_only['phase'], 'qualification_required')
+        self.assertFalse(pr_only['qualify_inline'])
+        self.assertIsNone(pr_only['strategy'])
+        self.assertEqual(pr_only['next_call_reserved_nanodollars'], 0)
+        self.assertEqual(len(pr_only['items']), 12)
+        self.assertIn('qualification_estimate', pr_only)
+        self.assertLess(pr_only['projected_nanodollars'], inline['projected_nanodollars'])
+        self.assertEqual(apply_policy(pr_only, self.ledger.policy_budget())['blocked_reason'], 'qualification_required')
+        self.assertTrue(inline['qualify_inline'])
+        self.assertGreater(inline['items'][0]['calls'], 0)
+        self.assertEqual(len(inline['items']), 13)
+        self.assertEqual(inline['projected_nanodollars'], sum(i['reserved_nanodollars'] for i in inline['items']))
+        self.assertGreater(inline['projected_nanodollars'], inline['estimated_nanodollars'])
         cached = estimate({'chunks':[{'input_tokens':1000,'cached_assessment':True}]})
         self.assertEqual([i['calls'] for i in cached], [0]*12)
 
@@ -73,7 +81,7 @@ class QuoteTests(unittest.TestCase):
             validate(quote)
 
     def test_large_whole_plan_projection_does_not_block_qualification(self):
-        quote = apply_policy(create(MANIFESTS, self.ledger.summary(), None), self.ledger.policy_budget())
+        quote = apply_policy(create(MANIFESTS, self.ledger.summary(), None, qualify_inline=True), self.ledger.policy_budget())
         self.assertGreater(quote['projected_nanodollars'], 2_000_000_000)
         self.assertLess(quote['next_call_reserved_nanodollars'], 2_000_000_000)
         self.assertTrue(quote['projection_informational'])
@@ -98,10 +106,9 @@ class QuoteTests(unittest.TestCase):
         self.assertEqual(json.loads((self.directory/'report.json').read_text())['blocked_reason'],'spending_unresolved')
 
     def test_qualified_execution_uses_policy_reservations_and_settles(self):
-        manifests = copy.deepcopy(MANIFESTS)
-        for manifest in manifests.values():
-            manifest['chunks'] *= 3
-            manifest['review_plan'] = {'test': 'execution is mocked in this integration test'}
+        manifests = {s: {'chunks':[{'input_tokens':150_000, 'verification_input_units':160_000, 'cached_assessment':False}] * 3,
+                         'review_plan': {'test': 'execution is mocked in this integration test'}}
+                     for s in ('baseline', 'adaptive')}
         self.quote = apply_policy(create(manifests, self.ledger.summary(), QUALIFIED), self.ledger.policy_budget())
         script = Path(__file__).with_name('run_ci.py').resolve()
         previous = Path.cwd()

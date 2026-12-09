@@ -46,6 +46,8 @@ def restore_history():
     attribute(ledger)
     from result_cache import restore as restore_cache
     os.environ['REVIEW_RESULT_CACHE'] = str((DIRECTORY/'cache').resolve())
+    os.environ['REVIEW_QUALIFICATION_CACHE'] = str((DIRECTORY/'qualification-cache').resolve())
+    restore_cache((DIRECTORY/'previous-qualifications').glob('*.zip'), max_age=90*86400)
     restore_cache((DIRECTORY/'previous-caches').glob('*.zip'))
     return ledger
 

@@ -212,13 +212,14 @@ def subdivide(group):
 
 
 def manifest(planned):
+    from model_catalog import reserved_input_tokens
     chunks = [{'index': i, 'unit_ids': [u.id for u in c['units']],
                'files': sorted({u.path for u in c['units']}),
                'analysis_limitations': c.get('analysis_limitations', []),
                'evidence_ids': [a['id'] for a in anchors(c['units'])],
                **{k: c[k] for k in ('verification_input_units', 'request_bytes_bound') if k in c},
                **{k: c[k] for k in ('input_tokens', 'support_tokens', 'omitted_support', 'prompt_sha256')},
-               'maximum_assessment_usd': sum(cost(selected(role), selected(role)['context_tokens'], 4096)
+               'maximum_assessment_usd': sum(cost(selected(role), reserved_input_tokens(selected(role), c['input_tokens']), 4096)
                                              for role in ('correctness', 'security', 'compatibility'))/1e9}
               for i, c in enumerate(planned['chunks'], 1)]
     return {**{k: v for k, v in planned.items() if k != 'chunks'}, 'chunks': chunks,

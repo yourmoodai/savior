@@ -5,6 +5,7 @@ const reasons = {
   disabled:'Review not performed: the Bedrock reviewer is disabled.',
   spending_unresolved:'Review blocked: earlier spending is missing or unattributed. Reconcile the ledger before new inference. A waiver cannot repair spending evidence.',
   cost_limit:'Hosted review reached its spending limit. Awaiting local review.',
+  qualification_required:'Hosted review paused: the configured model routing is not yet qualified. Run routing qualification or a local review.',
   budget_exhausted:'Review stopped at its spending limit. Coverage is incomplete.',
   qualification_failed:'Review not performed: live model qualification failed.',
   infrastructure_failed:'Review unavailable: an infrastructure prerequisite failed. Inspect the linked workflow; this is not a code finding.',
@@ -53,6 +54,13 @@ function render(reason, quote, budget, report) {
     lines.push('', `For local review, run \`npm run review:local -- ${quote.binding.pr}\` from the trusted base.`,
       '', '<details><summary>Cost estimates</summary>', '',
       `Whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
+  } else if (reason === 'qualification_required' && quote) {
+    lines.push('### Hosted review paused', '',
+      'The configured Bedrock routing has no cached qualification record for this assessment fingerprint. Ordinary PR runs do not spend PR allowance on 33-batch routing qualification.',
+      '', `For local review, run \`npm run review:local -- ${quote.binding.pr}\` from the trusted base.`,
+      `To qualify the routing in CI, [run PR validation](https://github.com/${quote.binding.repository}/actions/workflows/pr-validation.yml) on \`main\` with \`qualify_routing\` enabled.`,
+      '', '<details><summary>PR cost estimates (excluding routing qualification)</summary>', '',
+      `PR whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
   } else lines.push(reasons[reason] || reasons.infrastructure_failed);
   const sizing = report?.review_sizing || quote?.review_sizing;
   if (sizing) {
@@ -62,7 +70,7 @@ function render(reason, quote, budget, report) {
         lines.push(`${strategy} first pass, ${plan.chunks} chunks: ${usd(plan.first_pass_nanodollars,Math.ceil)} (byte-based estimate, excluding qualification, verification and retries; ${plan.complete_evidence ? 'complete' : 'incomplete'} evidence).`);
     }
   }
-  if (reason === 'cost_limit' && quote?.policy) lines.push('','</details>');
+  if ((reason === 'cost_limit' && quote?.policy) || (reason === 'qualification_required' && quote)) lines.push('','</details>');
   if (Number.isInteger(report?.total_chunks)) lines.push(`Coverage: ${report.completed_chunks || 0}/${report.total_chunks} chunks. Partial results remain in the report artifact.`);
   return lines.join('\n');
 }

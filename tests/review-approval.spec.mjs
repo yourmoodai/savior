@@ -240,6 +240,22 @@ test('cost display rounds reservations up and available balances down',()=>{
   assert.match(body,/UTC day \| \$4.99/);
 });
 
+test('qualification_required unlocks local review handoff without permitting a cost-skip waiver',async()=>{
+  const f=fixture();
+  f.quote={...f.quote,phase:'qualification_required',qualify_inline:false,blocked_reason:'qualification_required',
+    next_call_reserved_nanodollars:0,projected_nanodollars:1_080_000_000};
+  f.artifact.name=`review-cost-block-5-${head}-${f.quote.id}`;
+  approval.handoff_block(f.quote,f.pr,'org/repo');
+  assert.throws(()=>approval.cost_block(f.quote,f.pr,'org/repo'),/quote_stale/);
+  const body=status.render('qualification_required',f.quote);
+  assert.match(body,/qualify_routing/);
+  assert.match(body,/\$1\.08/);
+  const report={commit_id:head,blocked_reason:'qualification_required',quote:f.quote};
+  const approved=await publish({...f,head,pr:5,phase:'complete',report,quote_artifact:f.artifact.name});
+  assert.equal(approved,false);
+  assert.equal(f.outputs.awaiting_local_review,'true');
+});
+
 test('planning failures expose bounded diagnostics without submitting a review',async()=>{
   for (const details of [undefined, null, {reason:'invalid'},
     'no feasible evidence plan: required semantic closure exceeds request capacity; unresolved dynamic dependency: bridge/bootstrap.mjs:107',

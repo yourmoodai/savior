@@ -44,6 +44,14 @@ computes the remaining balance. The $5 daily allowance and cumulative $11 pilot
 bound what the repository can spend. The approval records who authorized the
 cap and the run to which it applies. A fresh dispatch requires fresh approval.
 
+Separate model-routing qualification from ordinary PR quotes. Persist a
+passing qualification record by its immutable assessment, routing, prompt and
+fixture identity without expiring it on an arbitrary 24-hour clock or
+invalidating it when spending-policy or reporting files change. Automatic PR
+runs quote only the PR's own frozen diff plan and pause for local review or
+explicit routing qualification (`qualify_routing`) when the configured routing
+lacks a matching qualification record.
+
 ## Invariants & Abstention
 
 - A plan must assign every path exactly once. Each prior finding still needs a

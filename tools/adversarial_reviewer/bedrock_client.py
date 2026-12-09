@@ -11,7 +11,7 @@ import time
 from budget import Ledger, BudgetError, BudgetExhausted
 from diagnostics import record
 from prompt_profiles import settings
-from model_catalog import selected, input_capacity, cost as model_cost
+from model_catalog import selected, input_capacity, reserved_input_tokens, cost as model_cost
 
 MAX_RESPONSE_BYTES = 1048576  # 1 MiB
 MAX_REQUEST_BYTES = 524288  # 512 KiB
@@ -107,12 +107,13 @@ def complete(messages, deadline, *, purpose='assessment', identity=None, expande
     inputs = count_tokens(messages, deadline)
     if inputs > input_capacity():
         raise BedrockError('prompt exceeds token budget; subdivision required')
+    reserved_inputs = reserved_input_tokens(model, inputs)
     ledger = Ledger(path)
     identity = identity or hashlib.sha256(json.dumps(messages, sort_keys=True).encode()).hexdigest()
     if before_call is not None:
-        before_call(model_cost(model, model['context_tokens'], payload['inferenceConfig']['maxTokens']))
+        before_call(model_cost(model, reserved_inputs, payload['inferenceConfig']['maxTokens']))
     try:
-        key = ledger.reserve(model['context_tokens'], payload['inferenceConfig']['maxTokens'],
+        key = ledger.reserve(reserved_inputs, payload['inferenceConfig']['maxTokens'],
                              os.environ.get('REVIEW_BUDGET_PHASE', 'review'), purpose+':'+identity, model=model)
         started = time.monotonic()
         if model['adapter'] == 'converse':
@@ -137,7 +138,7 @@ def complete(messages, deadline, *, purpose='assessment', identity=None, expande
     except BudgetError as error:
         (Path(path).parent / 'budget-blocked.json').write_text(json.dumps({
             'reason': 'budget_exhausted' if isinstance(error, BudgetExhausted) else 'spending_unresolved',
-            'required_nanodollars': model_cost(model, model['context_tokens'], payload['inferenceConfig']['maxTokens'])}))
+            'required_nanodollars': model_cost(model, reserved_inputs, payload['inferenceConfig']['maxTokens'])}))
         raise BedrockError(str(error)) from None
     try:
         if envelope['usage']['inputTokens'] > input_capacity():

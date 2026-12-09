@@ -8,8 +8,9 @@ import json
 import posixpath
 import re
 import subprocess
+import tomllib
 
-from lockfile_evidence import npm_records, scoped_registry_pin
+from lockfile_evidence import npm_records, object_members, scoped_registry_pin, unique_members
 import native_loader
 from rust_evidence import RustImports, cc_sources, use_bindings, use_paths
 from rust_macros import MacroDependencies
@@ -200,6 +201,37 @@ class Evidence:
     native_loader: bool = False
 
 
+def toml_spans(source):
+    tomllib.loads(source)
+    starts, offset, quote = [0], 0, None
+    for line in source.splitlines(keepends=True):
+        if quote is None and line.lstrip().startswith('[') and offset > 0:
+            starts.append(offset)
+        i = 0
+        while i < len(line):
+            if quote is None and line[i] == '#':
+                break
+            if quote in ('"', '"""') and line[i] == '\\':
+                i += 2
+                continue
+            if quote is None and line[i:i+3] in ('"""', "'''"):
+                quote = line[i:i+3]
+                i += 3
+                continue
+            if quote in ('"""', "'''") and line[i:i+3] == quote:
+                quote = None
+                i += 3
+                continue
+            if quote is None and line[i] in ('"', "'"):
+                quote = line[i]
+            elif quote == line[i]:
+                quote = None
+            i += 1
+        offset += len(line)
+    starts.append(len(source))
+    return [(a, b) for a, b in zip(starts, starts[1:]) if a < b]
+
+
 class Graph:
     def __init__(self, sources):
         self.sources, self.nodes, self.modules, self.edges, self.issues = sources, {}, {}, {}, {}
@@ -238,7 +270,7 @@ class Graph:
                 spans = [(start, end) for start, end, _ in lock_records]
             elif path.endswith('.json'):
                 try:
-                    parsed = json.loads(source)
+                    parsed = json.loads(source, object_pairs_hook=unique_members)
                     if isinstance(parsed, list):
                         cursor = source.index('[')+1
                         decoder = json.JSONDecoder()
@@ -247,9 +279,20 @@ class Graph:
                             _, end = decoder.raw_decode(source, cursor)
                             spans.append((cursor, end))
                             cursor = end
+                    elif isinstance(parsed, dict) and parsed and '\n' in source.strip():
+                        start = len(source) - len(source.lstrip())
+                        spans.append((0, start + 1))
+                        for _, begin, _, end in object_members(source, start):
+                            spans.append((begin, end))
+                        spans.append((source.rfind('}'), len(source)))
                     else:
                         spans = [(0, len(source))]
                 except (ValueError, IndexError):
+                    spans = [(0, len(source))]
+            elif path.endswith('.toml'):
+                try:
+                    spans = toml_spans(source) or [(0, len(source))]
+                except ValueError:
                     spans = [(0, len(source))]
             elif path.endswith('.md'):
                 starts = sorted({0, *[m.start() for m in re.finditer(r'(?m)^#{1,6} ', source)], len(source)})

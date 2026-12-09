@@ -19,7 +19,7 @@ def claims(data, head, quote_id):
             if not isinstance(report['findings'], list):
                 raise ValueError('invalid findings')
             return report['findings']
-        if (report.get('blocked_reason') == 'cost_limit'
+        if (report.get('blocked_reason') in ('cost_limit', 'qualification_required')
                 and set(report) == {'commit_id', 'quote', 'budget', 'blocked_reason'}
                 and archive.namelist().count('preflight.json') == 1
                 and archive.getinfo('preflight.json').file_size <= 64_000_000
