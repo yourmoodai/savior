@@ -3,6 +3,41 @@ const {publish_local_readiness} = require('./pr_validation.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
 
+async function update_dependabot_notice({github, context}, pr, policy) {
+  if (pr.user?.type !== 'Bot' || pr.user.login !== 'dependabot[bot]') return;
+  const marker = '<!-- savior-dependabot-approval -->';
+  const thread = {...context.repo, issue_number:pr.number};
+  const comments = await github.paginate(github.rest.issues.listComments, {...thread, per_page:100});
+  const existing = comments.find(comment => comment.user?.type === 'Bot' &&
+    comment.user.login === 'github-actions[bot]' && comment.body?.startsWith(marker));
+  if (!policy.approval_needed && !existing) return;
+
+  const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
+  const revision = `\`${pr.head.sha.slice(0,12)}\``;
+  let message;
+  if (policy.approval_needed) {
+    const approval = policy.approval_needed === 'codeowner'
+      ? 'A maintainer who owns the remaining paths must also approve.'
+      : 'A maintainer must approve this commit. Where CODEOWNERS applies, maintainer approvals must cover the changed paths.';
+    message = `**Hosted review is waiting for approval of ${revision}.**\n\n` +
+      `${approval} In [Files changed](${url}/files), select **Review changes → Approve**. ` +
+      'Hosted validation proceeds automatically after approval.';
+  } else if (policy.authorized) {
+    message = `**Maintainer approval received for ${revision}.** Follow progress in [Checks](${url}/checks).`;
+  } else if (pr.state === 'closed' || pr.draft) {
+    message = `This pull request is ${pr.state === 'closed' ? 'closed' : 'a draft'}. Hosted review is inactive.`;
+  } else {
+    message = `Hosted review is on hold for ${revision} (${policy.reason}). See [Checks](${url}/checks).`;
+  }
+  const body = marker + '\n' + message;
+  if (existing?.body === body) return;
+  const {data:current} = await github.rest.pulls.get({...context.repo, pull_number:pr.number});
+  if (current.head.sha !== pr.head.sha || current.base.sha !== pr.base.sha || current.base.ref !== pr.base.ref ||
+      current.state !== pr.state || current.draft !== pr.draft) return;
+  if (existing) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body});
+  else await github.rest.issues.createComment({...thread, body});
+}
+
 async function continuation({github, context, pr, reviews, runs, title, retry}) {
   const review = reviews.find(row=>receipt.is_review_bot(row.user));
   if (review?.state!=='APPROVED' || review.commit_id!==pr.head.sha) return;
@@ -49,6 +84,11 @@ module.exports = async function reconcile({github, context, core}) {
         github.rest.pulls.listReviews, {...context.repo, pull_number:pr.number, per_page:100}));
     } catch {
       policy = {authorized:false, reason:'unable to verify current review authorization'};
+    }
+    try {
+      await update_dependabot_notice({github, context}, pr, policy);
+    } catch (error) {
+      core.warning(`unable to update approval notice for pr #${pr.number}: ${error.message}`);
     }
     const changes_requested = reviews.some(review=>review.state === 'CHANGES_REQUESTED');
     for (const run of related) {

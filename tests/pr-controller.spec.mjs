@@ -33,6 +33,117 @@ test('contributor waits without dispatch; a stale run is cancelled', async()=>{
   assert.match(f.statuses.at(-1).description,/awaiting maintainer approval/);
 });
 
+function dependabot_fixture() {
+  const f = fixture();
+  f.pr.user = {id:1, login:'dependabot[bot]', type:'Bot'};
+  const bot = {login:'github-actions[bot]', type:'Bot'};
+  const comments = [], edits = [];
+  f.github.rest.issues = {
+    listComments:'comments',
+    createComment:async ({body})=>comments.push({id:comments.length+1, user:bot, body}),
+    updateComment:async ({comment_id, body})=>{
+      edits.push(comment_id);
+      comments.find(c=>c.id === comment_id).body = body;
+    },
+  };
+  f.github.rest.repos.getContent = async ()=>({data:{
+    type:'file', encoding:'base64', content:Buffer.from('* @owner').toString('base64'),
+  }});
+  f.github.rest.pulls.listFiles = 'files';
+  const paginate = f.github.paginate;
+  f.github.paginate = async method=>{
+    if (method === 'comments') return comments;
+    if (method === 'files') return [{filename:'package.json'}];
+    return paginate(method);
+  };
+  function approve(login, id) {
+    f.reviews.push({id, user:{id, login, type:'User'}, state:'APPROVED', commit_id:f.pr.head.sha});
+  }
+  return {...f, comments, edits, approve};
+}
+
+test('one Dependabot notice follows approval, code ownership and rebases', async()=>{
+  const f = dependabot_fixture();
+  await reconcile(f);
+  const notice = f.comments[0];
+  assert.match(notice.body, /maintainer must approve/);
+  assert.match(notice.body, /https:\/\/github.com\/org\/repo\/pull\/1\/files/);
+  await reconcile(f);
+  assert.deepEqual(f.edits, []);
+  f.approve('another-maintainer', 2);
+  await reconcile(f);
+  assert.match(notice.body, /owns the remaining paths/);
+  assert.deepEqual(f.dispatches, []);
+  f.approve('owner', 3);
+  await reconcile(f);
+  assert.match(notice.body, /approval received/);
+  assert.equal(f.dispatches.length, 1);
+  f.pr.head.sha = 'c'.repeat(40);
+  await reconcile(f);
+  assert.match(notice.body, /waiting for approval of `cccccccccccc`/);
+  assert.equal(f.dispatches.length, 1);
+  assert.equal(f.comments.length, 1);
+  assert.deepEqual(f.edits, [notice.id, notice.id, notice.id]);
+});
+
+test('Dependabot approval notices ignore other authors, blockers and copied markers', async()=>{
+  for (const scenario of ['human', 'other bot', 'draft', 'changes requested', 'approved', 'unavailable']) {
+    const f = dependabot_fixture();
+    if (scenario === 'human') f.pr.user.type = 'User';
+    if (scenario === 'other bot') f.pr.user.login = 'other[bot]';
+    if (scenario === 'draft') f.pr.draft = true;
+    if (scenario === 'approved') f.approve('owner', 3);
+    if (scenario === 'changes requested') {
+      f.approve('owner', 3);
+      f.reviews[0].state = 'CHANGES_REQUESTED';
+    }
+    if (scenario === 'unavailable') f.github.paginate = async method=>{
+      if (method === 'reviews') throw Error('review history unavailable');
+      return method === 'pulls' ? [f.pr] : [];
+    };
+    await reconcile(f);
+    assert.deepEqual(f.comments, [], scenario);
+  }
+  const f = dependabot_fixture();
+  const copied = '<!-- savior-dependabot-approval -->\noriginal';
+  f.comments.push({id:1, user:{login:'other[bot]', type:'Bot'}, body:copied});
+  await reconcile(f);
+  assert.equal(f.comments[0].body, copied);
+  assert.equal(f.comments.length, 2);
+});
+
+test('a comment outage preserves authorization and the next reconciliation retries the notice', async()=>{
+  const f = dependabot_fixture();
+  const create = f.github.rest.issues.createComment;
+  f.github.rest.issues.createComment = async ()=>{throw Error('unavailable');};
+  const warnings = [];
+  f.core.warning = msg=>warnings.push(msg);
+  await reconcile(f);
+  assert.match(warnings[0], /unable to update approval notice/);
+  assert.equal(f.statuses[0].state, 'pending');
+  assert.deepEqual(f.dispatches, []);
+  f.github.rest.issues.createComment = create;
+  await reconcile(f);
+  assert.equal(f.comments.length, 1);
+  f.approve('owner', 3);
+  f.github.rest.issues.updateComment = async ()=>{throw Error('unavailable');};
+  await reconcile(f);
+  assert.equal(f.dispatches.length, 1);
+});
+
+test('a rebase during comment pagination suppresses the obsolete approval prompt', async()=>{
+  const f = dependabot_fixture();
+  const paginate = f.github.paginate;
+  f.github.paginate = async method=>{
+    if (method === 'comments') f.pr.head.sha = 'd'.repeat(40);
+    return paginate(method);
+  };
+  await reconcile(f);
+  assert.deepEqual(f.comments, []);
+  await reconcile(f);
+  assert.match(f.comments[0].body, /waiting for approval of `dddddddddddd`/);
+});
+
 test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{
   for (const status of ['in_progress','completed']) {
     const f=fixture();

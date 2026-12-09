@@ -57,13 +57,13 @@ async function authorization(args, pr) {
   }
   const reviewed_at = Math.max(0, ...approved.map(review=>Date.parse(review.submitted_at) || 0));
   if (author_is_maintainer) return {authorized:true, mode:'maintainer', reviewed_at};
-  if (!approved.length) return {authorized:false, reason:'awaiting maintainer approval of this revision'};
+  if (!approved.length) return {authorized:false, approval_needed:'maintainer', reason:'awaiting maintainer approval of this revision'};
   for (const owners of await ownership(args, pr)) {
     let covered = false;
     for (const review of approved) {
       for (const owner of owners) if (await owns(args, review.user, owner)) covered = true;
     }
-    if (!covered) return {authorized:false, reason:'awaiting approval from the applicable maintainer codeowner'};
+    if (!covered) return {authorized:false, approval_needed:'codeowner', reason:'awaiting approval from the applicable maintainer codeowner'};
   }
   return {authorized:true, mode:'contributor', reviewed_at};
 }
