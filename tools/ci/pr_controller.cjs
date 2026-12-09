@@ -2,6 +2,7 @@ const {authorization, request_pages} = require('./review_policy.cjs');
 const {publish_local_readiness} = require('./pr_validation.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
+const authorization_unavailable = 'unable to verify current review authorization';
 
 function is_dependabot(pr) {
   return pr.user?.type === 'Bot' && pr.user.login === 'dependabot[bot]';
@@ -46,12 +47,16 @@ async function update_dependabot_notice({github, context}, {pr, policy, changes_
   if (existing?.body === body) return;
   const pull = {...context.repo, pull_number:pr.number};
   if (!inactive) {
-    const history = [];
-    for await (const page of request_pages(github.rest.pulls.listReviews, pull, request)) history.push(...page);
-    const latest = receipt.latest_reviews(history);
-    if (changes_requested !== latest.some(review=>review.state === 'CHANGES_REQUESTED')) return;
-    const fresh = await authorization({github, context, options:{request}}, pr, latest);
-    if (fresh.authorized !== policy.authorized || fresh.approval_needed !== policy.approval_needed || fresh.reason !== policy.reason) return;
+    try {
+      const history = [];
+      for await (const page of request_pages(github.rest.pulls.listReviews, pull, request)) history.push(...page);
+      const latest = receipt.latest_reviews(history);
+      if (changes_requested !== latest.some(review=>review.state === 'CHANGES_REQUESTED')) return;
+      const fresh = await authorization({github, context, options:{request}}, pr, latest);
+      if (fresh.authorized !== policy.authorized || fresh.approval_needed !== policy.approval_needed || fresh.reason !== policy.reason) return;
+    } catch (error) {
+      if (request.signal.aborted || policy.reason !== authorization_unavailable) throw error;
+    }
   }
   const {data:current} = await github.rest.pulls.get({...pull, request});
   if (current.head.sha !== pr.head.sha || current.base.sha !== pr.base.sha || current.base.ref !== pr.base.ref ||
@@ -83,8 +88,7 @@ module.exports = async function reconcile({github, context, core}) {
   const signal = context.payload.inputs?.local_check_id;
   if (signal && (!requested || !/^[1-9]\d*$/.test(signal))) throw Error('invalid local review signal');
   const pulls = requested ? [(await github.rest.pulls.get({...context.repo, pull_number:Number(requested)})).data] :
-    (await github.paginate(github.rest.pulls.list, {...context.repo, state:'open', per_page:100}))
-      .filter(pr=>pr.base.ref === 'main' || is_dependabot(pr));
+    await github.paginate(github.rest.pulls.list, {...context.repo, state:'open', base:'main', per_page:100});
   for (const hint of context.payload.workflow_run?.pull_requests || []) {
     if (Number.isSafeInteger(hint.number) && hint.number > 0 && !pulls.some(pr=>pr.number === hint.number))
       pulls.push({number:hint.number});
@@ -111,7 +115,7 @@ module.exports = async function reconcile({github, context, core}) {
         github.rest.pulls.listReviews, {...context.repo, pull_number:pr.number, per_page:100}));
       policy = await authorization({github, context}, pr, reviews);
     } catch {
-      policy = {authorized:false, reason:'unable to verify current review authorization'};
+      policy = {authorized:false, reason:authorization_unavailable};
     }
     const changes_requested = reviews.some(review=>review.state === 'CHANGES_REQUESTED');
     if (is_dependabot(pr))
@@ -218,11 +222,28 @@ module.exports = async function reconcile({github, context, core}) {
   }
   // Comments share a deadline after readiness, cancellations and dispatch have been reconciled.
   const request = {signal:AbortSignal.timeout(15_000)};
-  await Promise.all(notices.map(async notice=>{
+  async function publish_notice(notice) {
     try {
       await update_dependabot_notice({github, context}, notice, request);
     } catch (error) {
       core.warning(`unable to update approval notice for pr #${notice.pr.number}: ${error.message}`);
     }
-  }));
+  }
+  const publications = notices.map(publish_notice);
+  if (context.eventName === 'schedule' || context.eventName === 'push') {
+    const known = new Set(notices.map(notice=>notice.pr.number));
+    try {
+      for await (const page of request_pages(github.rest.pulls.list, {...context.repo, state:'open'}, request)) {
+        for (const pr of page) {
+          if (pr.base.ref !== 'main' && is_dependabot(pr) && !known.has(pr.number)) {
+            known.add(pr.number);
+            publications.push(publish_notice({pr}));
+          }
+        }
+      }
+    } catch (error) {
+      core.warning(`unable to check retargeted dependabot notices: ${error.message}`);
+    }
+  }
+  await Promise.all(publications);
 };

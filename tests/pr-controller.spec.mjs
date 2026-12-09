@@ -221,8 +221,18 @@ test('scheduled polls retire the existing notice when Dependabot retargets away 
   const f = dependabot_fixture();
   await reconcile(f);
   f.pr.base.ref = 'release';
+  f.context.eventName = 'schedule';
   const paginate = f.github.paginate;
-  f.github.paginate = (method, args)=>method === 'pulls' && args.base === 'main' ? [] : paginate(method, args);
+  f.github.rest.pulls.list = async ({request})=>{
+    assert.ok(request.signal instanceof AbortSignal);
+    return {data:[f.pr], headers:{}};
+  };
+  f.github.paginate = (method, args)=>method === f.github.rest.pulls.list && args.base === 'main' ? [] : paginate(method, args);
+  const get = f.github.rest.pulls.get;
+  f.github.rest.pulls.get = args=>{
+    assert.ok(args.request?.signal instanceof AbortSignal, 'retargeted lookups have a notice deadline');
+    return get(args);
+  };
   await reconcile(f);
   await reconcile(f);
   assert.match(f.comments[0].body, /no longer targets `main`/);
@@ -231,6 +241,22 @@ test('scheduled polls retire the existing notice when Dependabot retargets away 
   f.comments.length = 0;
   await reconcile(f);
   assert.deepEqual(f.comments, []);
+});
+
+test('an authorization outage updates an existing approval notice until access recovers', async()=>{
+  const f = dependabot_fixture();
+  await reconcile(f);
+  f.approve('owner', 3);
+  await reconcile(f);
+  assert.match(f.comments[0].body, /approval received/);
+  const read = f.github.rest.repos.getCollaboratorPermissionLevel;
+  f.github.rest.repos.getCollaboratorPermissionLevel = async ()=>{throw Error('service unavailable');};
+  await reconcile(f);
+  assert.match(f.comments[0].body, /on hold.*unable to verify current review authorization/);
+  assert.match(f.statuses.at(-1).description, /unable to verify/);
+  f.github.rest.repos.getCollaboratorPermissionLevel = read;
+  await reconcile(f);
+  assert.match(f.comments[0].body, /approval received/);
 });
 
 test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{
