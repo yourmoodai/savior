@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Local fail-closed HTTP prompt transformation gateway."
+description = "Local fail-closed HTTP prompt-filtering gateway."
 keywords = ["privacy", "local-inference", "offline", "open-source-models", "span-replacement"]
 categories = ["network-programming"]
 

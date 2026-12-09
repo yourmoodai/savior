@@ -8,8 +8,8 @@ edition = "2024"
 rust-version = "1.89"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/yourmoodai/savior"
-homepage = "https://github.com/yourmoodai/savior"
-description = "Local offline offensive-span detection and deterministic replacement."
+homepage = "https://savior.yourmood.ai"
+description = "Local offline emotional-privacy prompt filtering and deterministic span replacement."
 
 [workspace.dependencies]
 base16ct = { version = "1.0.0", features = ["alloc"] }
