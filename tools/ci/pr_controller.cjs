@@ -3,39 +3,47 @@ const {publish_local_readiness} = require('./pr_validation.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
 
-async function update_dependabot_notice({github, context}, pr, policy) {
-  if (pr.user?.type !== 'Bot' || pr.user.login !== 'dependabot[bot]') return;
+async function update_dependabot_notice({github, context}, {pr, policy, changes_requested}, request) {
+  const waiting = policy.approval_needed && !changes_requested;
+  if (!waiting && pr.comments === 0) return;
   const marker = '<!-- savior-dependabot-approval -->';
   const thread = {...context.repo, issue_number:pr.number};
-  const comments = await github.paginate(github.rest.issues.listComments, {...thread, per_page:100});
-  const existing = comments.find(comment => comment.user?.type === 'Bot' &&
-    comment.user.login === 'github-actions[bot]' && comment.body?.startsWith(marker));
-  if (!policy.approval_needed && !existing) return;
+  let existing;
+  for (let page=1; ; page++) {
+    request.signal.throwIfAborted();
+    const {data, headers} = await github.rest.issues.listComments({...thread, page, per_page:100, request});
+    existing = data.find(comment => comment.user?.type === 'Bot' &&
+      comment.user.login === 'github-actions[bot]' && comment.body?.startsWith(marker));
+    if (existing || !headers.link?.includes('rel="next"')) break;
+  }
+  if (!waiting && !existing) return;
 
   const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
   const revision = `\`${pr.head.sha.slice(0,12)}\``;
   let message;
-  if (policy.approval_needed) {
+  if (waiting) {
     const approval = policy.approval_needed === 'codeowner'
       ? 'A maintainer who owns the remaining paths must also approve.'
       : 'A maintainer must approve this commit. Where CODEOWNERS applies, maintainer approvals must cover the changed paths.';
     message = `**Hosted review is waiting for approval of ${revision}.**\n\n` +
       `${approval} In [Files changed](${url}/files), select **Review changes → Approve**. ` +
-      'Hosted validation proceeds automatically after approval.';
-  } else if (policy.authorized) {
-    message = `**Maintainer approval received for ${revision}.** Follow progress in [Checks](${url}/checks).`;
+      `Approval authorizes hosted validation. Follow progress in [Checks](${url}/checks).`;
   } else if (pr.state === 'closed' || pr.draft) {
     message = `This pull request is ${pr.state === 'closed' ? 'closed' : 'a draft'}. Hosted review is inactive.`;
+  } else if (changes_requested) {
+    message = `**Changes requested.** Address the findings in the [pull request conversation](${url}).`;
+  } else if (policy.authorized) {
+    message = `**Maintainer approval received for ${revision}.** Follow progress in [Checks](${url}/checks).`;
   } else {
     message = `Hosted review is on hold for ${revision} (${policy.reason}). See [Checks](${url}/checks).`;
   }
   const body = marker + '\n' + message;
   if (existing?.body === body) return;
-  const {data:current} = await github.rest.pulls.get({...context.repo, pull_number:pr.number});
+  const {data:current} = await github.rest.pulls.get({...context.repo, pull_number:pr.number, request});
   if (current.head.sha !== pr.head.sha || current.base.sha !== pr.base.sha || current.base.ref !== pr.base.ref ||
       current.state !== pr.state || current.draft !== pr.draft) return;
-  if (existing) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body});
-  else await github.rest.issues.createComment({...thread, body});
+  if (existing) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request});
+  else await github.rest.issues.createComment({...thread, body, request});
 }
 
 async function continuation({github, context, pr, reviews, runs, title, retry}) {
@@ -69,6 +77,7 @@ module.exports = async function reconcile({github, context, core}) {
   const runs = await github.paginate(github.rest.actions.listWorkflowRuns,
     {...context.repo, workflow_id:'pr-validation.yml', event:'workflow_dispatch', branch:'main', per_page:100});
   let dispatched = false;
+  const notices = [];
   for (const candidate of pulls) {
     const pr = (await github.rest.pulls.get({...context.repo, pull_number:candidate.number})).data;
     if (pr.base.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}` || pr.base.ref !== 'main') continue;
@@ -85,12 +94,9 @@ module.exports = async function reconcile({github, context, core}) {
     } catch {
       policy = {authorized:false, reason:'unable to verify current review authorization'};
     }
-    try {
-      await update_dependabot_notice({github, context}, pr, policy);
-    } catch (error) {
-      core.warning(`unable to update approval notice for pr #${pr.number}: ${error.message}`);
-    }
     const changes_requested = reviews.some(review=>review.state === 'CHANGES_REQUESTED');
+    if (pr.user?.type === 'Bot' && pr.user.login === 'dependabot[bot]')
+      notices.push({pr, policy, changes_requested});
     for (const run of related) {
       if (run.status !== 'completed' && (!policy.authorized || !current(run)))
         await github.rest.actions.cancelWorkflowRun({...context.repo, run_id:run.id});
@@ -191,4 +197,13 @@ module.exports = async function reconcile({github, context, core}) {
     dispatched = true;
     core.notice(`requested validation for pr #${pr.number}`);
   }
+  // Comments share a deadline after readiness, cancellations and dispatch have been reconciled.
+  const request = {signal:AbortSignal.timeout(15_000)};
+  await Promise.all(notices.map(async notice=>{
+    try {
+      await update_dependabot_notice({github, context}, notice, request);
+    } catch (error) {
+      core.warning(`unable to update approval notice for pr #${notice.pr.number}: ${error.message}`);
+    }
+  }));
 };

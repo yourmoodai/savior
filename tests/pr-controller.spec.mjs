@@ -39,7 +39,7 @@ function dependabot_fixture() {
   const bot = {login:'github-actions[bot]', type:'Bot'};
   const comments = [], edits = [];
   f.github.rest.issues = {
-    listComments:'comments',
+    listComments:async ()=>({data:comments, headers:{}}),
     createComment:async ({body})=>comments.push({id:comments.length+1, user:bot, body}),
     updateComment:async ({comment_id, body})=>{
       edits.push(comment_id);
@@ -52,7 +52,6 @@ function dependabot_fixture() {
   f.github.rest.pulls.listFiles = 'files';
   const paginate = f.github.paginate;
   f.github.paginate = async method=>{
-    if (method === 'comments') return comments;
     if (method === 'files') return [{filename:'package.json'}];
     return paginate(method);
   };
@@ -133,15 +132,49 @@ test('a comment outage preserves authorization and the next reconciliation retri
 
 test('a rebase during comment pagination suppresses the obsolete approval prompt', async()=>{
   const f = dependabot_fixture();
-  const paginate = f.github.paginate;
-  f.github.paginate = async method=>{
-    if (method === 'comments') f.pr.head.sha = 'd'.repeat(40);
-    return paginate(method);
+  f.github.rest.issues.listComments = async ()=>{
+    f.pr.head.sha = 'd'.repeat(40);
+    return {data:f.comments, headers:{}};
   };
   await reconcile(f);
   assert.deepEqual(f.comments, []);
   await reconcile(f);
   assert.match(f.comments[0].body, /waiting for approval of `dddddddddddd`/);
+});
+
+test('a bot change request takes precedence over a Dependabot approval prompt', async()=>{
+  const f = dependabot_fixture();
+  const request = {id:4, user:{id:4, type:'Bot', login:'github-actions[bot]'}, state:'CHANGES_REQUESTED'};
+  f.reviews.push(request);
+  await reconcile(f);
+  assert.deepEqual(f.comments, []);
+  request.state = 'DISMISSED';
+  await reconcile(f);
+  request.state = 'CHANGES_REQUESTED';
+  await reconcile(f);
+  assert.match(f.comments[0].body, /Changes requested/);
+  f.approve('owner', 3);
+  await reconcile(f);
+  assert.match(f.comments[0].body, /Changes requested/);
+  assert.deepEqual(f.edits, [f.comments[0].id]);
+});
+
+test('notice lookup runs after readiness and stops at the first page with its comment', async()=>{
+  const f = dependabot_fixture();
+  await reconcile(f);
+  f.pr.head.sha = 'e'.repeat(40);
+  f.statuses.length = 0;
+  const pages = [];
+  f.github.rest.issues.listComments = async ({page, request})=>{
+    assert.equal(f.statuses.at(-1).sha, f.pr.head.sha);
+    assert.ok(request.signal instanceof AbortSignal);
+    assert.ok(page <= 2);
+    pages.push(page);
+    return {data:page === 2 ? f.comments : [], headers:{link:'<next>; rel="next"'}};
+  };
+  await reconcile(f);
+  assert.deepEqual(pages, [1, 2]);
+  assert.match(f.comments[0].body, /eeeeeeeeeeee/);
 });
 
 test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{
