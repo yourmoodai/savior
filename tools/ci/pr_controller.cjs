@@ -87,6 +87,11 @@ module.exports = async function reconcile({github, context, core}) {
       }
     }
     const accepted_id=local_id || /^required checks passed with local review ([1-9]\d*)$/.exec(status?.description)?.[1];
+    async function revoke_local_success() {
+      if (status?.state === 'success' && accepted_id)
+        await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
+          state:'pending',description:'local approval requires verification',target_url:url});
+    }
     const bot = reviews.find(review=>accepted_id ? receipt.is_review_bot(review.user) :
       review.user?.login === 'github-actions[bot]' && review.user.type === 'Bot');
     const marker = accepted_id ? `<!-- savior-local-review:${accepted_id}:` :
@@ -128,6 +133,7 @@ module.exports = async function reconcile({github, context, core}) {
         }
       } catch (error) {
         core.warning('hosted review recovery unavailable for PR '+pr.number+': '+error.message);
+        await revoke_local_success();
         continue;
       }
     }
@@ -143,8 +149,7 @@ module.exports = async function reconcile({github, context, core}) {
             expected_url:status.target_url})) continue;
         } catch (error) {
           core.warning('local approval unavailable: '+error.message);
-          if (status.state==='success' && accepted_id) await github.rest.repos.createCommitStatus({...context.repo,
-            sha:pr.head.sha,context:'pr readiness',state:'pending',description:'local approval requires verification',target_url:url});
+          await revoke_local_success();
         }
       }
       // An explicit retry of failed native checks remains available through the controller.

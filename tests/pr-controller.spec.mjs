@@ -50,6 +50,21 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   github.request=async(route,q)=>{assert.equal(route,'POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun');assert.match(f.statuses.at(-1).target_url,/attempts\/2$/);calls.push(q.job_id);};
   f.statuses.push({context:'pr readiness',state:'failure',target_url:url});
   const restore=()=>interrupt.restore_hosted_review({github,context,pr,run,url});
+  const dismissed=reviews[0];
+  reviews[0]={...dismissed,state:'APPROVED',body:'<!-- savior-local-review:77:digest -->'};
+  f.statuses.push({context:'pr readiness',state:'success',target_url:url,description:'required checks passed with local review 77'});
+  const list=github.paginate;
+  github.paginate=async(key,args)=>{
+    if (key==='annotations') throw Error('recovery evidence unavailable');
+    return list(key,args);
+  };
+  f.core.warning=()=>{};
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'pending');
+  assert.match(f.statuses.at(-1).description,/requires verification/);
+  assert.deepEqual(calls,[]);
+  github.paginate=list;
+  reviews[0]=dismissed;
   assert.equal(await restore(),false);
   annotations.push({...annotations[0],message:'Canceling since a higher priority waiting request for hosted-code-review-30-1 exists'});
   controller.path='.github/workflows/other.yml';
