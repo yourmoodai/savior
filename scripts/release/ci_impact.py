@@ -164,7 +164,7 @@ def main():
         scope = change_scope(paths)
     with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
         output.write(f'deploy_only={str(scope == "deploy-only").lower()}\n')
-        deploy_changed = paths is None or any(path.startswith('deploy/') for path in paths)
+        deploy_changed = paths is None or any(path == 'deploy' or path.startswith('deploy/') for path in paths)
         output.write(f'deploy_changed={str(deploy_changed).lower()}\n')
         output.write(f'native_required={str(scope == "full").lower()}\n')
         output.write(f'receiver_required={str(receiver_required(paths)).lower()}\n')

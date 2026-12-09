@@ -69,7 +69,9 @@ function writeGitHubOutput(name, value) {
 
 function main() {
   const args = process.argv.slice(2);
-  if (['--check-leaks','--list-modules','--list-child-tests'].includes(args[0])) {
+  if (['--check-leaks','--list-modules','--list-children','--list-child-tests'].includes(args[0])) {
+    const root_entry=execFileSync('git',['ls-tree','-z','HEAD','--','deploy'],git_options);
+    if (root_entry && !root_entry.startsWith('040000 tree ')) throw Error('deploy must be a directory');
     // Git paths are byte strings. Latin-1 round-trips them through path splitting.
     const entries = execFileSync('git', ['ls-tree', '-rz', 'HEAD', '--', DEPLOY_PREFIX], {...git_options,encoding:'latin1'}).split('\0').filter(Boolean);
     const blobs = new Map();
@@ -81,16 +83,17 @@ function main() {
       return path;
     });
     if (args[0] !== '--check-leaks') {
+      const configurations=new Set(tracked.filter(file=>/\.(?:tf|tofu)(?:\.json)?$|\/\.(?:terraform\.lock\.hcl|tofu-(?:root|child))$/.test(file)).map(posix.dirname));
       const test_dirs=new Set(tracked.filter(file=>/\.(?:tftest|tofutest)\.(?:hcl|json)$/.test(file)).map(file=>{
         const dir=posix.dirname(file);
-        return posix.basename(dir)==='tests' ? posix.dirname(dir) : dir;
+        return posix.basename(dir)==='tests' && !configurations.has(dir) ? posix.dirname(dir) : dir;
       }));
-      const directories = new Set([...test_dirs,...tracked.filter(file=>/\.(?:tf|tofu)(?:\.json)?$|\/\.tofu-(?:root|child)$/.test(file)).map(posix.dirname)]);
+      const directories = new Set([...test_dirs,...configurations]);
       for (const directory of directories) {
         const root=directory==='deploy' || blobs.has(directory+'/.terraform.lock.hcl') || blobs.has(directory+'/.tofu-root');
         const child=blobs.has(directory+'/.tofu-child');
         if (root===child) throw Error('declare '+directory+' as one deployment root (.tofu-root or provider lock) or child module (.tofu-child)');
-        if (args[0]==='--list-modules' ? root : child && test_dirs.has(directory))
+        if (args[0]==='--list-modules' ? root : child && (args[0]==='--list-children' || test_dirs.has(directory)))
           process.stdout.write(Buffer.from(directory+'\0','latin1'));
       }
       return;

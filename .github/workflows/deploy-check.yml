@@ -23,6 +23,7 @@ jobs:
         run: |
           node scripts/ci/check-deploy-boundary.mjs --check-leaks
           node scripts/ci/check-deploy-boundary.mjs --list-modules > "$RUNNER_TEMP/deploy-modules"
+          node scripts/ci/check-deploy-boundary.mjs --list-children > "$RUNNER_TEMP/deploy-children"
           node scripts/ci/check-deploy-boundary.mjs --list-child-tests > "$RUNNER_TEMP/deploy-child-tests"
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
         with:
@@ -37,9 +38,26 @@ jobs:
           tofu fmt -check -recursive -diff deploy/
       - name: validate and lint deployment modules
         run: |
+          touch "$RUNNER_TEMP/validated-children"
           while IFS= read -r -d '' module; do
             tofu -chdir="$module" init -backend=false
             tofu -chdir="$module" validate
+            if [[ -f "$module/.terraform/modules/modules.json" ]]; then
+              jq -j '.Modules[] | select(.Key != "") | .Dir, "\u0000"' "$module/.terraform/modules/modules.json" |
+                while IFS= read -r -d '' child; do
+                  (cd "$module" && realpath -z -- "$child")
+                done >> "$RUNNER_TEMP/validated-children"
+            fi
+          done < "$RUNNER_TEMP/deploy-modules"
+          while IFS= read -r -d '' module; do
+            if ! python3 -c 'import os,sys; from pathlib import Path; sys.exit(os.path.realpath(os.fsencode(sys.argv[1])) not in Path(sys.argv[2]).read_bytes().split(b"\0"))' "$module" "$RUNNER_TEMP/validated-children"; then
+              tofu -chdir="$module" init -backend=false
+              tofu -chdir="$module" validate
+            fi
+            tflint --chdir="$module" --init
+            tflint --chdir="$module"
+          done < "$RUNNER_TEMP/deploy-children"
+          while IFS= read -r -d '' module; do
             tofu -chdir="$module" test
             tflint --chdir="$module" --init
             tflint --chdir="$module"
