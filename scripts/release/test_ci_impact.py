@@ -11,6 +11,11 @@ import ci_impact
 
 
 class ImpactTests(unittest.TestCase):
+    def test_deploy_only_uses_every_changed_path(self):
+        paths = [f'deploy/file_{i}.tf' for i in range(301)]
+        self.assertEqual(ci_impact.change_scope(paths), 'deploy-only')
+        self.assertEqual(ci_impact.change_scope(paths + ['crates/core/src/lib.rs']), 'full')
+
     def test_early_windows_receiver_tracks_network_build_inputs(self):
         for path in ('crates/network/tests/receiver.rs', 'crates/core/src/lib.rs', 'Cargo.lock',
                      'rust-toolchain.toml', 'Cargo.toml', 'models/catalog.json',
@@ -67,7 +72,8 @@ class ImpactTests(unittest.TestCase):
 
     def test_security_is_required_even_for_website_only_verification(self):
         needs = {
-            'context': {'result': 'success', 'outputs': {'native_required': 'false'}},
+            'context': {'result': 'success', 'outputs': {'native_required': 'false','deploy_changed':'false'}},
+            'deploy': {'result':'skipped'},
             'tooling': {'result': 'success'}, 'security': {'result': 'success'},
             'coreml': {'result': 'skipped'}, 'release-tools': {'result': 'skipped'},
         }
@@ -80,6 +86,17 @@ class ImpactTests(unittest.TestCase):
                         patch.dict(os.environ, {'RESULTS': json.dumps(needs)}):
                     with self.assertRaises(ValueError):
                         ci_impact.main()
+            needs['context']['outputs'].update(deploy_changed='true',deploy_only='true')
+            needs['tooling']['result']='skipped'
+            needs['security']['result']='skipped'
+            for result in ('success','failure','skipped'):
+                needs['deploy']['result']=result
+                with patch.dict(os.environ, {'RESULTS': json.dumps(needs)}):
+                    if result=='success':
+                        ci_impact.main()
+                    else:
+                        with self.assertRaises(ValueError):
+                            ci_impact.main()
 
     def test_website_and_shared_inputs(self):
         self.assertEqual(ci_impact.change_scope([
