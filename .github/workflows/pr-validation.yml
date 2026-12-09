@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       local_check_id:
-        description: Completed budget fallback App check
+        description: Completed local review App check
         type: string
       pr_budget_usd:
         description: Maintainer approval of an absolute PR spending cap in USD for this run
@@ -163,6 +163,31 @@ jobs:
     with:
       revision: ${{ needs.admission.outputs.test_sha }}
       suite: ${{ needs.admission.outputs.native_suite }}
+  required_checks:
+    if: always() && needs.start.outputs.authorized == 'true'
+    needs: [start, admission, commits, unit_tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          BINDING: ${{ toJSON(needs.start.outputs) }}
+          RESULTS: ${{ toJSON(needs) }}
+        with:
+          script: |
+            await require('./tools/ci/pr_validation.cjs').execute({github,context,core,phase:'checks',
+              binding:{...JSON.parse(process.env.BINDING),run:context.runId,attempt:process.env.GITHUB_RUN_ATTEMPT},
+              results:JSON.parse(process.env.RESULTS)});
   readiness:
     if: >-
       always() && needs.start.result == 'success' && needs.start.outputs.authorized == 'true'

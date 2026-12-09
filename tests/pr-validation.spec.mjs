@@ -67,6 +67,33 @@ test('failed and skipped required validation never establish readiness',async()=
     }
   }
 });
+
+test('native checks accept an independently published local verdict while hosted review runs',async()=>{
+  const receipt=require('../tools/local_review/receipt.cjs');
+  const user={id:7,type:'User',login:'maintainer'};
+  const repo={id:receipt.repo_id,full_name:'owner/repo'};
+  const pull={...pr,number:21,base:{...pr.base,repo,sha:'b'.repeat(40)},head:{repo,sha:'a'.repeat(40)}};
+  const target={...binding,head:pull.head.sha,base:pull.base.sha};
+  const check={id:19,app:{id:receipt.app_id},name:receipt.check_name,head_sha:target.head,status:'completed',conclusion:'success',
+    external_id:receipt.maintainer_receipt_id(pull,user,'c'.repeat(64)),output:{text:'verified report'}};
+  const review={id:3,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:target.head,body:receipt.marker(check)};
+  const statuses=[{context:'pr readiness',state:'pending',target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}];
+  const github={rest:{pulls:{get:async()=>({data:pull}),listReviews:'reviews'},checks:{get:async()=>({data:check}),listForRef:'checks'},
+    repos:{getCollaboratorPermissionLevel:async()=>({data:{role_name:'admin',user}}),
+      getCombinedStatusForRef:async()=>({data:{statuses:[statuses.at(-1)]}}),createCommitStatus:async s=>statuses.push(s)}},
+    paginate:async api=>api==='reviews'?[review]:[check]};
+  const results={commits:{result:'success'},admission:{result:'success'},unit_tests:{result:'success'}};
+  const args={github,context:{...context,ref:'refs/heads/main',payload:{repository:repo}},core:{warning:assert.fail},binding:target,results};
+  await execute({...args,phase:'checks'});
+  assert.equal(statuses.at(-1).state,'success');
+  assert.match(statuses.at(-1).description,/local review 19$/);
+  results.review={result:'failure'};
+  await execute({...args,phase:'finish'});
+  assert.equal(statuses.length,2);
+  results.unit_tests.result='failure';
+  await assert.rejects(execute({...args,phase:'finish'}),/unit tests/);
+  assert.equal(statuses.at(-1).state,'failure');
+});
 test('readiness waits for lint, unit tests and review without dispatching a product build',()=>{
   const workflow=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
   assert.deepEqual(workflow.jobs.review.needs,['start','admission']);
@@ -74,6 +101,8 @@ test('readiness waits for lint, unit tests and review without dispatching a prod
   assert.ok(workflow.jobs.admission.needs.includes('preflight'));
   assert.ok(workflow.jobs.admission.needs.includes('commits'));
   assert.deepEqual(workflow.jobs.readiness.needs,['start','review','admission','commits','unit_tests']);
+  assert.deepEqual(workflow.jobs.required_checks.needs,['start','admission','commits','unit_tests']);
+  assert.match(workflow.jobs.required_checks.steps.at(-1).with.script,/phase:'checks'/);
   for (const job of Object.values(workflow.jobs)) {
     assert.doesNotMatch(job.uses || '',/\/(qualification|verify|site|native-stage)\.yml$/);
   }

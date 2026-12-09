@@ -225,3 +225,50 @@ test('an explicit local retry revalidates the receipt after a failed attempt',as
   assert.equal(validate.mock.callCount(),1);
   assert.deepEqual(f.dispatches.map(d=>d.inputs.local_check_id),['77']);
 });
+
+test('a local verdict arriving before, during or after tests uses the same validation attempt',async()=>{
+  const {default:receipt}=await import('../tools/local_review/receipt.cjs');
+  for (const state of ['before','in_progress','completed']) {
+    const f=fixture();
+    const repo={id:receipt.repo_id,full_name:'org/repo'};
+    f.pr.base.repo=repo;
+    f.pr.head.repo=repo;
+    f.context.payload={repository:repo,inputs:{pr_number:'1',local_check_id:'77'}};
+    f.context.ref='refs/heads/main';
+    f.core.warning=assert.fail;
+    const user={id:73,login:'operator',type:'User'};
+    f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{user,role_name:'maintain'}});
+    const check={id:77,app:{id:receipt.app_id},name:receipt.check_name,head_sha:f.pr.head.sha,status:'completed',
+      conclusion:'success',output:{text:'complete report'},external_id:receipt.maintainer_receipt_id(f.pr,user,'e'.repeat(64))};
+    f.github.rest.checks={get:async()=>({data:check}),listForRef:'checks'};
+    f.reviews.push({id:3,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:f.pr.head.sha,body:receipt.marker(check)});
+    const gate={name:'required_checks',conclusion:null};
+    f.github.rest.actions.listJobsForWorkflowRunAttempt='jobs';
+    const read=f.github.paginate;
+    f.github.paginate=async method=>method==='jobs' ? [gate] : method==='checks' ? [check] : read(method);
+    if (state==='before') {
+      await reconcile(f);
+      await reconcile(f);
+      assert.deepEqual(f.dispatches.map(d=>d.inputs.local_check_id),['77']);
+      continue;
+    }
+    const url='https://github.com/org/repo/actions/runs/12/attempts/1';
+    f.runs.push({id:12,run_attempt:1,head_sha:f.pr.base.sha,status:state,
+      display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`});
+    f.statuses.push({context:'pr readiness',state:'pending',target_url:url});
+    for (const conclusion of [null,'failure','skipped','cancelled','success']) {
+      gate.conclusion=conclusion;
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,conclusion==='success'?'success':'pending');
+    }
+    f.context.payload.inputs={};
+    const count=f.statuses.length;
+    await reconcile(f);
+    assert.equal(f.statuses.length,count);
+    assert.deepEqual(f.dispatches,[]);
+    assert.deepEqual(f.cancelled,[]);
+    f.reviews[0].state='DISMISSED';
+    await reconcile(f);
+    assert.equal(f.statuses.at(-1).state,'pending');
+  }
+});

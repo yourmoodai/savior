@@ -51,12 +51,15 @@ soundness while improving precision, following Nielson, Nielson, and Hankin's
 *Principles of Program Analysis*. Tests and observed results establish completion;
 instructions and literature alone do not guarantee correctness.
 
-## Local PR review when a provider reaches quota
+## Operator-requested local PR review
 
-When the hosted review records a budget stop for the current PR revision,
-run `profile-router npm run review:local -- <pr> agy` from a clean checkout
-of the PR's exact `main` base. The App runs on the workstation and sends
-the review evidence to the selected provider through the project login.
+When asked to review a same-repository PR from a maintainer session, prefer
+`profile-router npm run review:local -- <pr> <agent>` from a clean checkout
+of the PR's exact `main` base. Use the requested provider and authorized
+profile. The command checks the signed-in GitHub user's Maintain or Admin
+permission and can publish the App verdict before, during, or after CI.
+Forks use hosted review. Automated validation continues to run on its usual
+triggers and requires the applicable checks to pass.
 
 On a confirmed AGY quota limit, check AGY's `/usage` and the project-routed
 Codex `/status`. Skip models in the exhausted pool. For the Codex fallback,
@@ -67,9 +70,9 @@ time-window limits. Use the actual PR review to verify access. Keep the
 configured accounts and spending limits. If both providers report exhausted
 allowances, pause inference and record their reported reset times when available.
 
-The App dispatches native validation after publishing an approval for the
-current base and head. Address findings on the PR before requesting another
-review.
+The App signals the controller after publishing an approval for the current
+base and head. The controller reuses validation for that revision. Address
+findings on the PR before requesting another review.
 
 Bound a review attempt to ten minutes of inference. When using an older
 trusted base, apply the same wall-clock limit externally. A timeout, exhausted
