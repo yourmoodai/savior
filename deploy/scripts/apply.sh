@@ -44,7 +44,7 @@ fi
 
 export TF_WORKSPACE=default
 echo "active aws identity:"
-identity="$(aws sts get-caller-identity --query '[Account,Arn]' --output text)"
+identity="$(aws sts get-caller-identity --profile "$AWS_PROFILE" --region "$AWS_REGION" --query '[Account,Arn]' --output text)"
 read -r account arn <<< "$identity"
 [[ "$account" =~ ^[0-9]{12}$ && -n "$arn" ]] || { echo "error: invalid aws caller identity" >&2; exit 1; }
 printf '%s\n' "$arn"
@@ -89,7 +89,7 @@ trap 'rm -f "$PLAN_FILE"' EXIT
 echo
 echo "Planning infrastructure changes..."
 tofu -chdir="$DEPLOY_DIR" plan -state="$STATE_FILE" -var-file="$TFVARS_FILE" \
-  -var="aws_region=$AWS_REGION" -var="expected_account_id=$account" -out="$PLAN_FILE"
+  -var="aws_profile=$AWS_PROFILE" -var="aws_region=$AWS_REGION" -var="expected_account_id=$account" -out="$PLAN_FILE"
 
 echo
 read -r -p "Apply this plan? Type 'apply' to continue: " confirm

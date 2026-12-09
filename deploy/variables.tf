@@ -7,6 +7,12 @@ variable "expected_account_id" {
   }
 }
 
+variable "aws_profile" {
+  description = "Named AWS profile selected by the maintainer for this deployment."
+  type        = string
+  default     = null
+}
+
 variable "aws_region" {
   description = "AWS region for the artifact store S3 bucket."
   type        = string
