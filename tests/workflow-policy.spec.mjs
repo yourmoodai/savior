@@ -67,10 +67,11 @@ test('review dispatch controls reach the pinned reviewer and Linux linker setup 
   const read = path => load(readFileSync(new URL('../.github/'+path,import.meta.url),'utf8'));
   const review=read('workflows/pr-validation.yml').jobs.review;
   const discovery=read('workflows/reviewer-model-discovery.yml').jobs.discover;
+  const trust=JSON.parse(readFileSync(new URL('../tools/adversarial_reviewer/iam/trust.json',import.meta.url),'utf8'));
   assert.equal(review.with.review_config_dir,'tools/adversarial_reviewer');
   for (const job of [review,discovery]) {
     assert.equal(job.with.reviewer_ref,job.uses.split('@')[1]);
-    assert.equal(job.with.allowed_account_ids,"${{ vars.BEDROCK_ALLOWED_ACCOUNT_IDS || '463509296941' }}");
+    assert.equal(job.with.allowed_account_ids,trust.Statement[0].Principal.Federated.split(':')[4]);
   }
   for (const input of ['pr_number','pr_budget_usd','review_model','review_plan','qualify_routing'])
     assert.equal(review.with[input], '${{ inputs.'+input+' }}');
@@ -78,7 +79,8 @@ test('review dispatch controls reach the pinned reviewer and Linux linker setup 
   const sources=steps.findIndex(step=>step.uses==='./.github/actions/ensure-apt-sources');
   const linker=steps.findIndex(step=>step.name==='enable mold fast linker');
   assert.ok(sources>=0 && sources<linker);
-  assert.equal(steps[sources].if,steps[linker].if);
+  assert.equal(steps[sources].if,"runner.os == 'Linux'");
+  assert.equal(steps[linker].if,"runner.os == 'Linux'");
   assert.match(steps[linker].run,/command -v clang/);
   assert.ok(steps[linker].run.includes('${RUSTFLAGS:+$RUSTFLAGS }'));
 });

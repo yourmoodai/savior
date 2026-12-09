@@ -95,7 +95,7 @@ jobs:
       marker_prefix: savior
       pilot_prefix: haiku45-pilot-20261015
       review_config_dir: tools/adversarial_reviewer
-      allowed_account_ids: ${{ vars.BEDROCK_ALLOWED_ACCOUNT_IDS || '463509296941' }}
+      allowed_account_ids: '463509296941'
       pr_number: ${{ inputs.pr_number }}
       review_model: ${{ inputs.review_model }}
       review_plan: ${{ inputs.review_plan }}
