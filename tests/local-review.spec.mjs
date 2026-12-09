@@ -5,14 +5,53 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {snapshot} from '../tools/local_review/source.mjs';
+import {createHash} from 'node:crypto';
+import {workflow_evidence} from '../tools/local_review/workflow_evidence.mjs';
 import {assess} from '../tools/local_review/assess.mjs';
 import {agy_assessment, agy_session} from '../tools/local_review/agent.mjs';
 import {complete} from '../tools/local_review/run.mjs';
-import {outstanding_findings,review_evidence} from '../tools/local_review/evidence.mjs';
+import {cancelled_before_inference,outstanding_findings,review_evidence} from '../tools/local_review/evidence.mjs';
 import receipt from '../tools/local_review/receipt.cjs';
 import validation from '../tools/ci/pr_validation.cjs';
 
 const {repository,repo_id,app_id,check_name,receipt_id,validate_check,marker}=receipt;
+test('a cancelled run without a report needs complete proof that inference and publication were skipped',()=>{
+  const run={id:7,run_attempt:1,status:'completed',conclusion:'cancelled'};
+  const steps=['estimate and authorize spending without inference','preserve spending quote','persist pilot reservation',
+    'assume bedrock review role','qualify and assess','publish verdict'].map((name,i)=>({name,conclusion:i<2?'success':'skipped'}));
+  const job={...run,name:'review / adversarial verdict',run_id:7,steps};
+  assert.equal(cancelled_before_inference(run,[job]),true);
+  for (const jobs of [[],[job,job],[{...job,steps:steps.slice(1)}],[{...job,run_id:8}],
+    [{...job,steps:steps.map(s=>s.name==='qualify and assess'?{...s,conclusion:'success'}:s)}]])
+    assert.equal(cancelled_before_inference(run,jobs),false);
+  assert.equal(cancelled_before_inference({...run,run_attempt:2},[job]),false);
+});
+test('local review binds reusable workflow evidence to its caller and pinned blobs',async()=>{
+  const caller='.github/workflows/pr-validation.yml', path='.github/workflows/revue-équipe.yml';
+  const sha='a'.repeat(40), tree_sha='b'.repeat(40), content='name: upstream\n';
+  const oid=createHash('sha1').update('blob '+content.length+'\0'+content).digest('hex');
+  const changed='Jobs:\n  review:\n    Uses: "yourmoodai/code-review-\\x61ction/'+path+'@'+sha.toUpperCase()+'"';
+  const source={paths:[caller],available:[caller],patch:changed,read:(_,side)=>side==='new'?changed:null};
+  const tree={sha:tree_sha,truncated:false,tree:[{path,type:'blob',mode:'100644',sha:oid,size:content.length}]};
+  const blob={content:Buffer.from(content).toString('base64'),encoding:'base64'};
+  const objects={['commits/'+sha]:{sha,tree:{sha:tree_sha}},['trees/'+tree_sha+'?recursive=1']:tree,['blobs/'+oid]:blob};
+  const enriched=workflow_evidence(source,key=>objects[key]);
+  const dep='github:yourmoodai/code-review-action@'+sha+'/'+path;
+  assert.equal(enriched.read(dep,'old'),null);
+  await assess(enriched,[],prompt=>{
+    const packet=JSON.parse(prompt.split('\n').at(-1));
+    assert.deepEqual(packet.scope,[caller]);
+    assert.ok(packet.extra.some(f=>f.path===dep && f.text.startsWith('1\tname: upstream')));
+    return {verdict:'approve',coverage:[{path:caller,reason:'verified caller inputs against the pinned workflow'}],prior:[],findings:[]};
+  });
+  blob.content=Buffer.from('invalid content').toString('base64');
+  assert.throws(()=>workflow_evidence(source,key=>objects[key]).read(dep,'new'),/invalid pinned workflow blob/);
+  tree.truncated=true;
+  assert.throws(()=>workflow_evidence(source,key=>objects[key]),/incomplete workflow dependency tree/);
+  assert.equal(workflow_evidence({...source,read:()=>changed.replace(sha.toUpperCase(),'main')},assert.fail).workflow_roots,undefined);
+  const repaired=workflow_evidence({...source,read:(_,side)=>side==='old'?'jobs: [':'jobs: {}'},assert.fail);
+  assert.deepEqual(repaired.workflow_parse_errors,[{caller,side:'old',reason:'previous workflow is invalid YAML'}]);
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};
