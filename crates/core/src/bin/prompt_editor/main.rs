@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, time::Instant};
 use tokenizers::Tokenizer;
 type LabResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
-const FIXTURES: &str = include_str!("../../../../tests/fixtures/prompt-editing.jsonl");
+const FIXTURES: &str = include_str!("../../../../../tests/fixtures/prompt-editing.jsonl");
 const BASE: &str = ".cache/models/prompt-edit-tiny";
 
 enum Models {
@@ -160,7 +160,7 @@ fn main() -> LabResult<()> {
                     Err(e) => json!({"error":e.to_string()}),
                 }
             } else if let Some((tokenizer, model)) = &candidate {
-                let submission = savior::editing::Submission::new(&text)?;
+                let submission = savior::editing::begin_submission(&text)?;
                 let encoding = tokenizer.encode(submission.source(), false)?;
                 if encoding.is_empty() || encoding.len() > 20000 {
                     json!({"error":"invalid_input"})

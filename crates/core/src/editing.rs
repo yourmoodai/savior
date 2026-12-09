@@ -30,15 +30,15 @@ pub struct Submission<'a> {
     id: u64,
 }
 
-impl<'a> Submission<'a> {
-    pub fn new(source: &'a str) -> Result<Self> {
-        validate_text(source)?;
-        let id = NEXT_SUBMISSION
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
-            .map_err(|_| Error::InvalidInput)?;
-        Ok(Self { source, id })
-    }
+pub fn begin_submission(source: &str) -> Result<Submission<'_>> {
+    validate_text(source)?;
+    let id = NEXT_SUBMISSION
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+        .map_err(|_| Error::InvalidInput)?;
+    Ok(Submission { source, id })
+}
 
+impl<'a> Submission<'a> {
     pub fn propose(&self, range: Range<usize>, edit: Edit) -> Proposal {
         Proposal {
             submission: self.id,
@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn adjacent_words_and_duplicate_windows_preserve_bytes() {
-        let s = Submission::new("🙂 damn\tshit! stale").unwrap();
+        let s = begin_submission("🙂 damn\tshit! stale").unwrap();
         let first = s.propose(5..9, Edit::MaskWord);
         let second = s.propose(10..14, Edit::MaskWord);
         assert_eq!(
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn retained_fact_begins_a_sentence() {
-        let s = Submission::new("I’m furious this failed again. Fix it.").unwrap();
+        let s = begin_submission("I’m furious this failed again. Fix it.").unwrap();
         let start = s.source.find("this").unwrap();
         let edits = vec![
             s.propose(0..start, Edit::RemoveAside),
@@ -150,11 +150,11 @@ mod tests {
 
     #[test]
     fn cancelled_generation_cannot_edit_identical_retry() {
-        let old = Submission::new("damn")
+        let old = begin_submission("damn")
             .unwrap()
             .propose(0..4, Edit::MaskWord);
         assert_eq!(
-            Submission::new("damn").unwrap().apply(vec![old]),
+            begin_submission("damn").unwrap().apply(vec![old]),
             Err(Error::InvalidSpan)
         );
     }
@@ -172,11 +172,11 @@ mod tests {
             ),
             ("é cache", 0..1, Edit::RemoveAside, Error::InvalidSpan),
         ] {
-            let s = Submission::new(source).unwrap();
+            let s = begin_submission(source).unwrap();
             let proposal = s.propose(range, edit);
             assert_eq!(s.apply(vec![proposal]), Err(error));
         }
-        let s = Submission::new("damn cache").unwrap();
+        let s = begin_submission("damn cache").unwrap();
         let edits = vec![
             s.propose(0..4, Edit::MaskWord),
             s.propose(0..5, Edit::RemoveAside),

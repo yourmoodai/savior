@@ -95,13 +95,13 @@ pinned MUDES artifacts from the development setup.
 ```sh
 uv run --script scripts/train-prompt-editor.py fetch
 uv run --offline --script scripts/train-prompt-editor.py train --output .cache/prompt-editor-v1
-cargo build --release --locked -p savior --example prompt_editor --features training
+cargo build --release --locked -p savior --bin prompt_editor --features training
 python3 scripts/screen-prompt-editors.py .cache/prompt-editor-v1 .cache/prompt-edit-screen.json
 ```
 
 Use `--profile profiling` in place of `--release` for symbols, or omit
 `--release` for debug execution. Exercise one boundary directly with
-`target/profiling/examples/prompt_editor shared .cache/prompt-editor-v1 ceiling`.
+`target/profiling/prompt_editor shared .cache/prompt-editor-v1 ceiling`.
 On macOS, prefix that command with `/usr/bin/time -l` for peak process RSS.
 Run the four contract regressions with `cargo test --locked -p savior editing::`.
 

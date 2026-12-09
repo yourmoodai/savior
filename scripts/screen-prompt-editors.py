@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 FIXTURES = Path("tests/fixtures/prompt-editing.jsonl")
-RUNNER = Path("target/release/examples/prompt_editor")
+RUNNER = Path("target/release/prompt_editor")
 MODES = ["baseline", "separate", "parallel", "shared"]
 
 
