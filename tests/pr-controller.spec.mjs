@@ -30,7 +30,7 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   const f=fixture(), {pr,github,context}=f;
   pr.base.repo.id=repo_id;
   pr.head.repo={id:repo_id};
-  const run={id:30,status:'completed',run_attempt:1,head_sha:pr.base.sha,
+  const run={id:30,status:'completed',conclusion:'cancelled',run_attempt:1,head_sha:pr.base.sha,
     display_title:`pr validation #1 ${pr.head.sha} ${pr.base.sha}`};
   const url='https://github.com/org/repo/actions/runs/30/attempts/1';
   const name='interrupt hosted-code-review-30-1';
@@ -146,7 +146,7 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
   f.reviews[0]={id:2,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:f.pr.head.sha,
     body:'<!-- savior-local-review:77:digest -->'};
   await reconcile(f);
-  assert.equal(f.statuses.at(-1).state,'success');
+  assert.equal(f.statuses.at(-1).state,'pending');
   const ahead=url.replace('attempts/1','attempts/2');
   f.statuses.push({context:'pr readiness',state:'pending',target_url:ahead});
   f.github.rest.actions.getWorkflowRun=async()=>({data:newer});
@@ -429,6 +429,14 @@ test('a local verdict arriving before, during or after tests uses the same valid
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'success');
       assert.equal(f.statuses.at(-1).target_url,url);
+    }
+    if (state==='completed') {
+      f.runs[0].display_title+=' local 77';
+      f.runs[0].conclusion='success';
+      f.statuses.push({context:'pr readiness',state:'pending',target_url:url});
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'success');
+      assert.match(f.statuses.at(-1).description,/local review 77/);
     }
     f.context.payload.inputs={};
     const count=f.statuses.length;

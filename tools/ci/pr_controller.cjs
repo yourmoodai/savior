@@ -80,13 +80,13 @@ module.exports = async function reconcile({github, context, core}) {
     const recovery_status=['restoring hosted code review after local handoff','hosted review recovery needs a maintainer retry'].includes(status?.description);
     async function unavailable_owner(error) {
       core.warning('could not verify readiness owner for PR '+pr.number+': '+error.message);
-      const local_approval=receipt.approval_id(reviews,pr);
-      // Older dedicated local runs used a generic green description. Either source may own it.
-      if (changes_requested || (approval_missing(owner[1],owner[2]) && (!local_approval || status_local_id)))
+      // A hosted assessment binds its run and base. Local approvals require a separate native gate for that base.
+      if (changes_requested || status_local_id || approval_missing(owner[1],owner[2]))
         await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
       if (explicit_retry && [404,410].includes(error.status) && !dispatched) await dispatch_validation();
     }
-    if (policy.authorized && owner && (Number(owner[1]) > (latest?.id || 0) ||
+    const obsolete_owner=owner && related.some(run=>run.id === Number(owner[1]) && !current(run));
+    if (policy.authorized && owner && !obsolete_owner && (Number(owner[1]) > (latest?.id || 0) ||
         (Number(owner[1]) === latest?.id && Number(owner[2]) > latest.run_attempt && !recovery_status))) {
       try {
         const {data:observed}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:Number(owner[1])});
@@ -134,7 +134,7 @@ module.exports = async function reconcile({github, context, core}) {
     const bot_missing=approval_missing(latest?.id,latest?.run_attempt,accepted_id);
     const local_review = reviews.find(row=>receipt.is_review_bot(row.user) && row.commit_id === pr.head.sha);
     if (policy.authorized && !dispatched && !requested && !signal && latest?.status === 'completed' &&
-        status?.target_url === url && !local_id && local_review) {
+        ['cancelled','failure'].includes(latest.conclusion) && status?.target_url === url && !local_id && local_review) {
       try {
         const result=await restore_hosted_review({github,context,pr,run:latest,url});
         if (result) {
