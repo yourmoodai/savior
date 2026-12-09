@@ -78,6 +78,14 @@ module.exports = async function reconcile({github, context, core}) {
     const run_prefix=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/`;
     const owner=status?.target_url?.startsWith(run_prefix) && /^([1-9]\d*)\/attempts\/([1-9]\d*)$/.exec(status.target_url.slice(run_prefix.length));
     const recovery_status=['restoring hosted code review after local handoff','hosted review recovery needs a maintainer retry'].includes(status?.description);
+    async function unavailable_owner(error) {
+      core.warning('could not verify readiness owner for PR '+pr.number+': '+error.message);
+      const local_approval=receipt.approval_id(reviews,pr);
+      // Older dedicated local runs used a generic green description. Either source may own it.
+      if (changes_requested || (approval_missing(owner[1],owner[2]) && (!local_approval || status_local_id)))
+        await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
+      if (explicit_retry && [404,410].includes(error.status) && !dispatched) await dispatch_validation();
+    }
     if (policy.authorized && owner && (Number(owner[1]) > (latest?.id || 0) ||
         (Number(owner[1]) === latest?.id && Number(owner[2]) > latest.run_attempt && !recovery_status))) {
       try {
@@ -88,10 +96,7 @@ module.exports = async function reconcile({github, context, core}) {
           latest=observed;
         }
       } catch (error) {
-        core.warning('could not verify readiness owner for PR '+pr.number+': '+error.message);
-        if (changes_requested || approval_missing(owner[1],owner[2]) || status_local_id)
-          await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
-        if (explicit_retry && [404,410].includes(error.status) && !dispatched) await dispatch_validation();
+        await unavailable_owner(error);
         continue;
       }
     }
@@ -103,16 +108,21 @@ module.exports = async function reconcile({github, context, core}) {
     if (policy.authorized && latest && status?.target_url === url.replace(/\/attempts\/\d+$/, '/attempts/'+(latest.run_attempt+1)) &&
         recovery_status) {
       if (status.state === 'pending' && Date.now()-Date.parse(status.created_at) < 120_000) continue;
-      const {data:observed} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:latest.id});
-      if (observed.run_attempt !== latest.run_attempt || observed.status !== 'completed') continue;
+      try {
+        const {data:observed} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:latest.id});
+        if (observed.run_attempt !== latest.run_attempt || observed.status !== 'completed') continue;
+      } catch (error) {
+        await unavailable_owner(error);
+        continue;
+      }
       if (approval_id && !changes_requested && (!signal || signal === approval_id)) {
-        const jobs=await validation_jobs({github,context,run:latest});
-        if (jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) {
-          try {
+        try {
+          const jobs=await validation_jobs({github,context,run:latest});
+          if (jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) {
             if (await publish_local_readiness({github,context,pr,target:{head:pr.head.sha,base:pr.base.sha},url,
               expected_url:status.target_url})) continue;
-          } catch (error) { core.warning('local approval unavailable: '+error.message); }
-        }
+          }
+        } catch (error) { core.warning('local approval unavailable: '+error.message); }
       }
       if (!explicit_retry) {
         if (status.state === 'pending') await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
@@ -164,7 +174,8 @@ module.exports = async function reconcile({github, context, core}) {
           state:'pending', description, target_url});
     }
     if (!policy.authorized || dispatched) continue;
-    if (latest && !local_id && !changes_requested && approval_id && (!signal || signal===approval_id) &&
+    const dedicated_approval=local_id && local_id === approval_id && latest.status === 'completed' && latest.conclusion === 'success';
+    if (latest && (!local_id || dedicated_approval) && !changes_requested && approval_id && (!signal || signal===approval_id) &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
       const jobs=await validation_jobs({github,context,run:latest});
       const gate=jobs.find(job=>job.name==='required_checks');

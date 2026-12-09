@@ -169,7 +169,9 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
         throw Error('code review approval required');
       assert_target((await github.rest.pulls.get(args)).data,target);
       await approval();
-      await status('success',metadata_only ? 'approved manifest metadata; builds skipped' : 'lint, unit tests and code review passed');
+      const description=local ? 'required checks passed with local review '+local :
+        metadata_only ? 'approved manifest metadata; builds skipped' : 'lint, unit tests and code review passed';
+      await status('success',description);
       return;
     }
     const merge=(await github.rest.git.getCommit({...context.repo,commit_sha:pr.merge_commit_sha})).data;
