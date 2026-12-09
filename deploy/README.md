@@ -39,7 +39,10 @@ use a location that ignores both the variables and the generated state files.
 Back the state up securely and
 move it with the tfvars file when renaming or relocating a deployment. Use
 the default OpenTofu workspace. Each store needs a distinct IAM role name
-prefix in the same account.
+prefix in the same account. The script uses `jq` to inspect the saved plan.
+When creating a bucket it needs `s3:ListAllMyBuckets` to check for an existing
+bucket of the same name. Intentional adoption requires importing the existing
+bucket into the selected deployment state and reviewing its lifecycle changes.
 
 The writer roles accept GitHub OIDC subjects for `refs/heads/main`. Set
 `github_org` to the owner segment used in your tokens. For immutable subjects

@@ -10,7 +10,7 @@ if [[ -n "${CI:-}" ]]; then
   exit 1
 fi
 
-for cmd in tofu aws git; do
+for cmd in tofu aws git jq; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "error: required command not found: ${cmd}" >&2
     exit 1
@@ -99,4 +99,17 @@ if [[ "$confirm" != "apply" ]]; then
 fi
 
 check_state_paths
+bucket_to_create="$(tofu -chdir="$DEPLOY_DIR" show -json "$PLAN_FILE" | jq -r '
+  .resource_changes[] | select(.address == "aws_s3_bucket.artifact_store" and (.change.actions | index("create"))) |
+  .change.after.bucket // error("missing planned bucket name")')"
+if [[ -n "$bucket_to_create" ]]; then
+  owned="$(aws s3api list-buckets --profile "$AWS_PROFILE" --region "$AWS_REGION" \
+    --prefix "$bucket_to_create" --query 'Buckets[].Name' --output json)"
+  exists="$(jq -er --arg bucket "$bucket_to_create" '
+    if type == "array" then index($bucket) != null | tostring else error("invalid bucket inventory") end' <<<"$owned")"
+  if [[ "$exists" == true ]]; then
+    echo "error: bucket already exists in this account; import it intentionally before applying its lifecycle policy" >&2
+    exit 1
+  fi
+fi
 tofu -chdir="$DEPLOY_DIR" apply -state="$STATE_FILE" "$PLAN_FILE"
