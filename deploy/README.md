@@ -18,7 +18,12 @@ Choose the AWS profile and region for the deployment, then run the script from
 the repository root. It displays the caller identity and asks for confirmation
 after planning. An optional tfvars path is relative to the caller's directory.
 Set `create_oidc_provider = true` in the tfvars file if the module must create
-the account's GitHub OIDC provider. The default looks up an existing provider.
+and own the account's GitHub OIDC provider. Keep it true while this state owns
+the provider. The default looks up a provider managed elsewhere. To transfer
+ownership, back up the state, import the existing provider ARN into the receiving
+state, then remove `aws_iam_openid_connect_provider.github[0]` from this state
+without destroying the provider. Set the flag to false and verify that both
+plans preserve the provider before applying either plan.
 
 ```bash
 export AWS_PROFILE=your-deployment-profile

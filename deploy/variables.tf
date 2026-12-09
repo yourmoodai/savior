@@ -19,7 +19,13 @@ variable "bucket_name" {
   type        = string
 
   validation {
-    condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.bucket_name))
+    condition = (
+      can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.bucket_name)) &&
+      !strcontains(var.bucket_name, "..") &&
+      !can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}$", var.bucket_name)) &&
+      !anytrue([for prefix in ["xn--", "sthree-", "amzn-s3-demo-"] : startswith(var.bucket_name, prefix)]) &&
+      !anytrue([for suffix in ["-s3alias", "--ol-s3", ".mrap", "--x-s3", "--table-s3", "-an"] : endswith(var.bucket_name, suffix)])
+    )
     error_message = "bucket_name must be a valid lowercase S3 bucket name."
   }
 }
@@ -30,7 +36,7 @@ variable "expiration_days" {
   default     = 30
 
   validation {
-    condition     = var.expiration_days >= 1 && var.expiration_days <= 365
+    condition     = floor(var.expiration_days) == var.expiration_days && var.expiration_days >= 1 && var.expiration_days <= 365
     error_message = "expiration_days must be between 1 and 365."
   }
 }
@@ -41,7 +47,7 @@ variable "abort_incomplete_multipart_upload_days" {
   default     = 1
 
   validation {
-    condition     = var.abort_incomplete_multipart_upload_days >= 1 && var.abort_incomplete_multipart_upload_days <= 7
+    condition     = floor(var.abort_incomplete_multipart_upload_days) == var.abort_incomplete_multipart_upload_days && var.abort_incomplete_multipart_upload_days >= 1 && var.abort_incomplete_multipart_upload_days <= 7
     error_message = "abort_incomplete_multipart_upload_days must be between 1 and 7."
   }
 }
@@ -58,7 +64,7 @@ variable "role_name_prefix" {
 }
 
 variable "create_oidc_provider" {
-  description = "Set true only if token.actions.githubusercontent.com does not already exist in the AWS account."
+  description = "Set true to manage the account's GitHub OIDC provider and keep it true while this state owns the provider. The default looks up an independently managed provider."
   type        = bool
   default     = false
 }
@@ -84,6 +90,10 @@ variable "max_session_duration" {
   description = "Maximum STS session duration in seconds for assumed OIDC roles."
   type        = number
   default     = 3600
+  validation {
+    condition     = floor(var.max_session_duration) == var.max_session_duration && var.max_session_duration >= 3600 && var.max_session_duration <= 43200
+    error_message = "max_session_duration must be a whole number of seconds between 3600 and 43200."
+  }
 }
 
 variable "tags" {

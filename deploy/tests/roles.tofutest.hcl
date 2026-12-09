@@ -66,3 +66,21 @@ run "reject_duplicate_role" {
   }
   expect_failures = [var.repositories]
 }
+
+run "reject_adjacent_periods" {
+  command = plan
+  variables { bucket_name = "ci..cache" }
+  expect_failures = [var.bucket_name]
+}
+
+run "reject_ip_bucket" {
+  command = plan
+  variables { bucket_name = "192.168.1.1" }
+  expect_failures = [var.bucket_name]
+}
+
+run "reject_reserved_bucket" {
+  command = plan
+  variables { bucket_name = "cache--table-s3" }
+  expect_failures = [var.bucket_name]
+}
