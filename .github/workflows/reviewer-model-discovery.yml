@@ -13,5 +13,5 @@ jobs:
     uses: yourmoodai/code-review-action/.github/workflows/discover-models.yml@d492c6187c4bbe65cf282c30652b2c0b793832a4 # v1.1.0
     with:
       role_to_assume: ${{ vars.BEDROCK_DISCOVERY_ROLE_ARN }}
-      allowed_account_ids: ${{ vars.BEDROCK_ALLOWED_ACCOUNT_IDS }}
+      allowed_account_ids: ${{ vars.BEDROCK_ALLOWED_ACCOUNT_IDS || '463509296941' }}
       reviewer_ref: d492c6187c4bbe65cf282c30652b2c0b793832a4

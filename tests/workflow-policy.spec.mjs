@@ -63,6 +63,19 @@ function documents(uses=pinned) {
     '.github/actions/example/action.yml':{name:'example',description:'fixture',
       runs:{using:'composite',steps:[{uses}]}}};
 }
+test('review dispatch controls reach the pinned reviewer and Linux linker setup preserves caller flags',()=>{
+  const read = path => load(readFileSync(new URL('../.github/'+path,import.meta.url),'utf8'));
+  const review=read('workflows/pr-validation.yml').jobs.review;
+  for (const input of ['pr_number','pr_budget_usd','review_model','review_plan','qualify_routing'])
+    assert.equal(review.with[input], '${{ inputs.'+input+' }}');
+  const steps=read('actions/release-build/action.yml').runs.steps;
+  const sources=steps.findIndex(step=>step.uses==='./.github/actions/ensure-apt-sources');
+  const linker=steps.findIndex(step=>step.name==='enable mold fast linker');
+  assert.ok(sources>=0 && sources<linker);
+  assert.equal(steps[sources].if,steps[linker].if);
+  assert.match(steps[linker].run,/command -v clang/);
+  assert.ok(steps[linker].run.includes('${RUSTFLAGS:+$RUSTFLAGS }'));
+});
 test('pin policy includes dependencies inside composites and update coverage',()=>{
   policy.validate(documents(),dependabot,'1.99.1');
   assert.throws(()=>policy.validate(documents('actions/example@v1'),dependabot,'1.99.1'),/full commit sha/);

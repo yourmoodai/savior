@@ -94,7 +94,12 @@ jobs:
       command_prefix: /savior review
       marker_prefix: savior
       pilot_prefix: haiku45-pilot-20261015
-      allowed_account_ids: ${{ vars.BEDROCK_ALLOWED_ACCOUNT_IDS }}
+      allowed_account_ids: ${{ vars.BEDROCK_ALLOWED_ACCOUNT_IDS || '463509296941' }}
+      pr_number: ${{ inputs.pr_number }}
+      review_model: ${{ inputs.review_model }}
+      review_plan: ${{ inputs.review_plan }}
+      qualify_routing: ${{ inputs.qualify_routing }}
+      pr_budget_usd: ${{ inputs.pr_budget_usd }}
       reviewer_ref: d492c6187c4bbe65cf282c30652b2c0b793832a4
   admission:
     needs: [start, preflight, commits]

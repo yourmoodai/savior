@@ -88,7 +88,7 @@
     "compatibility:report": "node scripts/release/compatibility-report.mjs",
     "compatibility:test": "node --test tests/compatibility-window.spec.mjs tests/host-evidence.spec.mjs && python3 -m unittest discover -s scripts/release -p test_compatibility_run.py",
     "check": "tsc -p tsconfig.json && npm run types:fetch -- --check",
-    "build:test-runners": "cargo build --locked --release -p savior --example inference -p savior-cli --example invalid_report --features savior-review/judge,savior-review/inspector",
+    "build:test-runners": "cargo build --locked --release -p savior --example inference -p savior-cli --example invalid_report",
     "test": "npm run build:test-runners && cargo test --locked --workspace && node --test tests/*.spec.mjs",
     "test:plugin": "claude plugin test .",
     "validate": "claude plugin validate --strict . && claude plugin validate --strict .claude-plugin/plugin.json",

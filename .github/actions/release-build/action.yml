@@ -37,16 +37,18 @@ runs:
       run: python scripts/release/measure.py run install_dependencies npm ci --prefer-offline --no-audit --no-fund
       shell: bash
     - if: runner.os == 'Linux'
+      uses: ./.github/actions/ensure-apt-sources
+    - if: runner.os == 'Linux'
       name: enable mold fast linker
       shell: bash
       run: |
-        if ! command -v mold >/dev/null 2>&1; then
+        if ! command -v mold >/dev/null || ! command -v clang >/dev/null; then
           sudo apt-get update -qq && sudo apt-get install -y -qq mold clang
         fi
         {
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=clang"
-          echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold"
+          printf 'RUSTFLAGS=%s\n' "${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-fuse-ld=mold"
         } >> "$GITHUB_ENV"
     - if: runner.os == 'Windows'
       shell: pwsh
@@ -88,7 +90,7 @@ runs:
       shell: bash
     - name: native release tests
       run: |
-        python scripts/release/measure.py run test_runners npm run build:test-runners
+        python scripts/release/measure.py run test_runners npm run build:test-runners -- --features savior-review/judge,savior-review/inspector
         python scripts/release/measure.py run rust_tests cargo test --locked --release --workspace --features savior-review/judge,savior-review/inspector
         python scripts/release/measure.py run node_tests node --test tests/*.spec.mjs
       env:
@@ -108,8 +110,6 @@ runs:
           .cache/node-v*.tar.gz
           .cache/node-v*.zip
         key: release-node-v1-${{ inputs.target }}-${{ hashFiles('scripts/release/package.py') }}
-    - if: inputs.runner_label == 'ubuntu-24.04'
-      uses: ./.github/actions/ensure-apt-sources
     - if: inputs.runner_label == 'ubuntu-24.04'
       run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
       shell: bash
