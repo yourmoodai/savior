@@ -83,7 +83,8 @@ module.exports = async function reconcile({github, context, core}) {
       // A hosted assessment binds its run and base. Local approvals require a separate native gate for that base.
       if (changes_requested || status_local_id || approval_missing(owner[1],owner[2]))
         await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
-      if (explicit_retry && [404,410].includes(error.status) && !dispatched) await dispatch_validation();
+      if (explicit_retry && [404,410].includes(error.status) && !dispatched &&
+          !related.some(run=>current(run) && run.status !== 'completed')) await dispatch_validation();
     }
     const obsolete_owner=owner && related.some(run=>run.id === Number(owner[1]) && !current(run));
     if (policy.authorized && owner && !obsolete_owner && (Number(owner[1]) > (latest?.id || 0) ||

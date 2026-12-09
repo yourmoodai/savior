@@ -155,6 +155,11 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
   assert.deepEqual(f.dispatches,[]);
   f.context.payload.inputs={pr_number:'1'};
   f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status:404});};
+  run.status='in_progress';
+  await reconcile(f);
+  assert.deepEqual(f.dispatches,[]);
+  assert.deepEqual(f.cancelled,[]);
+  run.status='completed';
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
   assert.equal(f.statuses.at(-1).target_url,ahead);
