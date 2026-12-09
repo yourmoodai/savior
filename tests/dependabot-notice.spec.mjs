@@ -192,11 +192,6 @@ test('lifecycle and review signals use GitHub PR metadata or the run title and v
   f.github.rest.pulls.get=async args=>{reads.push(args.pull_number);return get(args);};
   f.context.payload={workflow_run:run};
   await notice.enqueue(f);
-  run.pull_requests=[];
-  run.display_title='dependabot review signal #7';
-  await notice.enqueue(f);
-  run.head_repository.id=456;
-  await notice.enqueue(f);
   run.event='pull_request_target';
   run.display_title='dependabot pr signal #7';
   run.pull_requests=[{number:9},{number:7}];
@@ -208,11 +203,11 @@ test('lifecycle and review signals use GitHub PR metadata or the run title and v
   await notice.enqueue(f);
   run.display_title='not a review signal';
   await notice.enqueue(f);
-  assert.deepEqual(reads,[7,7,7,7,7]);
-  assert.deepEqual(f.dispatches,['7','7','7']);
+  assert.deepEqual(reads,[7,7,7]);
+  assert.deepEqual(f.dispatches,['7','7']);
 });
 
-test('an unassociated legacy review resolves only a unique Dependabot head repository and branch',async()=>{
+test('ambiguous review associations resolve the Dependabot head repository and branch targeting main',async()=>{
   const f=fixture();
   const repo={id:123,owner:{login:'org'}}, branch='dependabot/npm/example';
   f.pr.head={...f.pr.head,repo,ref:branch};
@@ -222,6 +217,7 @@ test('an unassociated legacy review resolves only a unique Dependabot head repos
   const candidates=[{...f.pr,head:{repo:{id:999},ref:branch}},{...f.pr,user:actions}];
   f.github.paginate={iterator:async function* (_method,query) {
     assert.equal(query.head,'org:'+branch);
+    assert.equal(query.base,'main');
     yield {data:candidates};
   }};
   await notice.enqueue(f);
@@ -231,9 +227,13 @@ test('an unassociated legacy review resolves only a unique Dependabot head repos
     f.context.payload.workflow_run.display_title=title;
     await notice.enqueue(f);
   }
-  candidates.push({...f.pr,number:9});
+  candidates.unshift({...f.pr,number:9,base:{...f.pr.base,ref:'release'}});
+  f.context.payload.workflow_run.pull_requests=[{number:9},{number:7}];
+  f.context.payload.workflow_run.display_title='dependabot review signal #7';
   await notice.enqueue(f);
-  assert.deepEqual(f.dispatches,['7','7','7']);
+  f.context.payload.workflow_run.pull_requests=[{number:8},{number:9}];
+  await notice.enqueue(f);
+  assert.deepEqual(f.dispatches,['7','7','7','7']);
 });
 
 test('backfill continues to other open and closed PRs after a dispatch or listing fails',async()=>{
