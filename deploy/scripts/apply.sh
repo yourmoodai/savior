@@ -10,7 +10,7 @@ if [[ -n "${CI:-}" ]]; then
   exit 1
 fi
 
-for cmd in tofu aws; do
+for cmd in tofu aws git; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "error: required command not found: ${cmd}" >&2
     exit 1
@@ -24,6 +24,7 @@ if [[ ! -f "$TFVARS_FILE" ]]; then
 fi
 
 TFVARS_FILE="$(cd -- "$(dirname -- "$TFVARS_FILE")" && pwd -P)/$(basename -- "$TFVARS_FILE")"
+shopt -s dotglob nullglob
 for automatic in "$DEPLOY_DIR"/terraform.tfvars{,.json} "$DEPLOY_DIR"/*.auto.tfvars{,.json}; do
   if [[ -f "$automatic" && ! "$automatic" -ef "$TFVARS_FILE" ]]; then
     echo "error: remove the unselected automatic variable file: $automatic" >&2
@@ -44,6 +45,15 @@ read -r account arn <<< "$identity"
 [[ "$account" =~ ^[0-9]{12}$ && -n "$arn" ]] || { echo "error: invalid aws caller identity" >&2; exit 1; }
 printf '%s\n' "$arn"
 STATE_FILE="${TFVARS_FILE}.${account}.${AWS_REGION}.tfstate"
+vars_dir="$(dirname -- "$TFVARS_FILE")"
+if git -C "$vars_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  for private_file in "$TFVARS_FILE" "$STATE_FILE" "$STATE_FILE.backup"; do
+    if ! git -C "$vars_dir" check-ignore -q -- "$(basename -- "$private_file")"; then
+      echo "error: use a gitignored location for deployment variables, state and backups" >&2
+      exit 1
+    fi
+  done
+fi
 if [[ -e "$DEPLOY_DIR/terraform.tfstate" ]]; then
   echo "error: migrate the existing default state to its deployment state file before continuing" >&2
   exit 1

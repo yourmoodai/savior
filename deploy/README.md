@@ -34,7 +34,9 @@ cp deploy/terraform.tfvars.example deploy/local.tfvars
 ```
 
 Use one tfvars file per store. The script keeps its local state beside that
-file as `<tfvars-path>.<account>.<region>.tfstate`. Back it up securely and
+file as `<tfvars-path>.<account>.<region>.tfstate`. Inside a Git worktree,
+use a location that ignores both the variables and the generated state files.
+Back the state up securely and
 move it with the tfvars file when renaming or relocating a deployment. Use
 the default OpenTofu workspace. Each store needs a distinct IAM role name
 prefix in the same account.
