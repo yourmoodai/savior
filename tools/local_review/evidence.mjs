@@ -16,6 +16,20 @@ export function list(path,key) {
   return pages.flatMap(page=>key ? page[key] : page);
 }
 const download=id=>gh(['api',prefix+'/actions/artifacts/'+id+'/zip']);
+export function cancelled_before_inference(run,jobs) {
+  if (run.status!=='completed' || run.conclusion!=='cancelled' || run.run_attempt!==1) return false;
+  const verdict=jobs.filter(j=>j.name==='review / adversarial verdict');
+  if (verdict.length!==1) return false;
+  const [job]=verdict;
+  if (job.run_id!==run.id || job.run_attempt!==1 || job.status!=='completed' || job.conclusion!=='cancelled') return false;
+  const expected={'estimate and authorize spending without inference':'success','preserve spending quote':'success',
+    'persist pilot reservation':'skipped','assume bedrock review role':'skipped',
+    'qualify and assess':'skipped','publish verdict':'skipped'};
+  return Object.entries(expected).every(([name,outcome])=>{
+    const steps=job.steps?.filter(s=>s.name===name);
+    return steps?.length===1 && steps[0].conclusion===outcome;
+  });
+}
 export function outstanding_findings(pr,reviews,fetch_check) {
   const own=latest_reviews(reviews).find(r=>is_review_bot(r.user));
   if (own?.state!=='CHANGES_REQUESTED') return [];
@@ -45,14 +59,17 @@ export function review_evidence(pr, maintainer, pages=list) {
     if (!match || !artifact.workflow_run?.id) continue;
     const [,head,quote_id]=match;
     const run=workflow(artifact), target={...pr,head:{sha:head}};
-    if (run_base(artifact,run,target)) records.push({artifact,head,quote_id,base:cost_run(artifact,run,target)});
+    if (run_base(artifact,run,target)) records.push({artifact,run,head,quote_id,base:cost_run(artifact,run,target)});
   }
   const record=records.find(r=>r.artifact.name.startsWith(name) && r.base===pr.base.sha);
   function claims() {
     const rows=new Map();
-    for (const {artifact,head,quote_id} of records) {
-      const reports=pages('/actions/runs/'+artifact.workflow_run.id+'/artifacts?per_page=100','artifacts')
-        .filter(a=>a.name==='adversarial-report' && !a.expired);
+    for (const {run,head,quote_id} of records) {
+      const history=pages('/actions/runs/'+run.id+'/artifacts?per_page=100','artifacts')
+        .filter(a=>a.name==='adversarial-report');
+      if (maintainer && !history.length && run.conclusion==='cancelled' &&
+          cancelled_before_inference(run,pages('/actions/runs/'+run.id+'/attempts/1/jobs?per_page=100','jobs'))) continue;
+      const reports=history.filter(a=>!a.expired);
       if (reports.length!==1 || reports[0].size_in_bytes>64_000_000) throw Error('missing or ambiguous previous assessment');
       const script=fileURLToPath(new URL('report.py',import.meta.url));
       const findings=JSON.parse(execFileSync('python3',[script,head,quote_id],
