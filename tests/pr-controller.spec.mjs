@@ -49,12 +49,12 @@ function dependabot_fixture() {
   f.github.rest.repos.getContent = async ()=>({data:{
     type:'file', encoding:'base64', content:Buffer.from('* @owner').toString('base64'),
   }});
-  f.github.rest.pulls.listFiles = 'files';
+  f.github.rest.pulls.listFiles = async ()=>({data:[{filename:'package.json'}], headers:{}});
   f.github.rest.pulls.listReviews = async ()=>({data:structuredClone(f.reviews), headers:{}});
   const paginate = f.github.paginate;
   f.github.paginate = async method=>{
     if (method === f.github.rest.pulls.listReviews) return structuredClone(f.reviews);
-    if (method === 'files') return [{filename:'package.json'}];
+    if (method === f.github.rest.pulls.listFiles) return [{filename:'package.json'}];
     return paginate(method);
   };
   function approve(login, id) {
@@ -199,6 +199,22 @@ test('notice lookup runs after readiness and stops at the first page with its co
   await reconcile(f);
   assert.deepEqual(pages, [1, 2]);
   assert.match(f.comments[0].body, /eeeeeeeeeeee/);
+});
+
+test('a reviewer losing maintainer access suppresses an obsolete approval message', async()=>{
+  const f = dependabot_fixture();
+  await reconcile(f);
+  f.approve('owner', 3);
+  f.github.rest.issues.listComments = async ()=>{
+    f.github.rest.repos.getCollaboratorPermissionLevel = async ({request})=>{
+      assert.ok(request.signal instanceof AbortSignal);
+      return {data:{role_name:'read'}};
+    };
+    return {data:f.comments, headers:{}};
+  };
+  await reconcile(f);
+  assert.match(f.comments[0].body, /waiting for approval/);
+  assert.deepEqual(f.edits, []);
 });
 
 test('reconciliation never automatically retries completed failures or duplicates active work', async()=>{

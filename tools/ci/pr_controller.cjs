@@ -1,24 +1,15 @@
-const {authorization} = require('./review_policy.cjs');
+const {authorization, request_pages} = require('./review_policy.cjs');
 const {publish_local_readiness} = require('./pr_validation.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
 
-async function* notice_pages(list, args, request) {
-  for (let page=1; ; page++) {
-    request.signal.throwIfAborted();
-    const {data, headers} = await list({...args, page, per_page:100, request});
-    yield data;
-    if (!headers.link?.includes('rel="next"')) return;
-  }
-}
-
-async function update_dependabot_notice({github, context}, {pr, policy, reviews, changes_requested}, request) {
+async function update_dependabot_notice({github, context}, {pr, policy, changes_requested}, request) {
   const waiting = policy.approval_needed && !changes_requested;
   if (!waiting && pr.comments === 0) return;
   const marker = '<!-- savior-dependabot-approval -->';
   const thread = {...context.repo, issue_number:pr.number};
   let existing;
-  for await (const comments of notice_pages(github.rest.issues.listComments, thread, request)) {
+  for await (const comments of request_pages(github.rest.issues.listComments, thread, request)) {
     existing = comments.find(comment => comment.user?.type === 'Bot' &&
       comment.user.login === 'github-actions[bot]' && comment.body?.startsWith(marker));
     if (existing) break;
@@ -48,9 +39,11 @@ async function update_dependabot_notice({github, context}, {pr, policy, reviews,
   if (existing?.body === body) return;
   const pull = {...context.repo, pull_number:pr.number};
   const history = [];
-  for await (const page of notice_pages(github.rest.pulls.listReviews, pull, request)) history.push(...page);
+  for await (const page of request_pages(github.rest.pulls.listReviews, pull, request)) history.push(...page);
   const latest = receipt.latest_reviews(history);
-  if (reviews.length !== latest.length || reviews.some((r,i)=>r.id !== latest[i].id || r.state !== latest[i].state)) return;
+  if (changes_requested !== latest.some(review=>review.state === 'CHANGES_REQUESTED')) return;
+  const fresh = await authorization({github, context, options:{request}}, pr, latest);
+  if (fresh.authorized !== policy.authorized || fresh.approval_needed !== policy.approval_needed || fresh.reason !== policy.reason) return;
   const {data:current} = await github.rest.pulls.get({...pull, request});
   if (current.head.sha !== pr.head.sha || current.base.sha !== pr.base.sha || current.base.ref !== pr.base.ref ||
       current.state !== pr.state || current.draft !== pr.draft) return;
@@ -108,7 +101,7 @@ module.exports = async function reconcile({github, context, core}) {
     }
     const changes_requested = reviews.some(review=>review.state === 'CHANGES_REQUESTED');
     if (pr.user?.type === 'Bot' && pr.user.login === 'dependabot[bot]')
-      notices.push({pr, policy, reviews, changes_requested});
+      notices.push({pr, policy, changes_requested});
     for (const run of related) {
       if (run.status !== 'completed' && (!policy.authorized || !current(run)))
         await github.rest.actions.cancelWorkflowRun({...context.repo, run_id:run.id});

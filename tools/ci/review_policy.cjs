@@ -1,10 +1,19 @@
 const {latest_reviews} = require('../local_review/receipt.cjs');
 const {applicable} = require('../adversarial_reviewer/codeowners.cjs');
 
-async function maintainer({github, context}, user) {
+async function* request_pages(list, args, request) {
+  for (let page=1; ; page++) {
+    request.signal.throwIfAborted();
+    const {data, headers} = await list({...args, page, per_page:100, request});
+    yield data;
+    if (!headers.link?.includes('rel="next"')) return;
+  }
+}
+
+async function maintainer({github, context, options}, user) {
   if (user?.type !== 'User') return false;
   try {
-    const {data} = await github.rest.repos.getCollaboratorPermissionLevel({...context.repo, username:user.login});
+    const {data} = await github.rest.repos.getCollaboratorPermissionLevel({...context.repo, username:user.login, ...options});
     return ['admin', 'maintain'].includes(data.role_name || data.permission);
   } catch (error) {
     if (error.status === 404) return false;
@@ -12,28 +21,31 @@ async function maintainer({github, context}, user) {
   }
 }
 
-async function ownership({github, context}, pr) {
+async function ownership({github, context, options}, pr) {
   let source = '';
   for (const path of ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS']) {
     try {
-      const {data} = await github.rest.repos.getContent({...context.repo, path, ref:pr.base.sha});
+      const {data} = await github.rest.repos.getContent({...context.repo, path, ref:pr.base.sha, ...options});
       if (data.type !== 'file' || data.encoding !== 'base64' || data.size >= 3_000_000)
         throw Error('invalid base codeowners'); // 3 MB GitHub limit.
       source = Buffer.from(data.content, 'base64').toString('utf8');
       break;
     } catch (error) { if (error.status !== 404) throw error; }
   }
-  const files = await github.paginate(github.rest.pulls.listFiles, {...context.repo, pull_number:pr.number, per_page:100});
+  const pull = {...context.repo, pull_number:pr.number, per_page:100};
+  const files = options?.request
+    ? (await Array.fromAsync(request_pages(github.rest.pulls.listFiles, pull, options.request))).flat()
+    : await github.paginate(github.rest.pulls.listFiles, pull);
   if (files.length !== pr.changed_files) throw Error('incomplete changed files');
   return files.flatMap(file=>[file.filename, ...(file.previous_filename ? [file.previous_filename] : [])])
     .map(path=>applicable(source, [path])).filter(owners=>owners.length);
 }
 
-async function owns({github}, user, owner) {
+async function owns({github, options}, user, owner) {
   const [org, team_slug] = owner.slice(1).split('/');
   if (!team_slug) return org.toLowerCase() === user.login.toLowerCase();
   try {
-    const {data} = await github.rest.teams.getMembershipForUserInOrg({org, team_slug, username:user.login});
+    const {data} = await github.rest.teams.getMembershipForUserInOrg({org, team_slug, username:user.login, ...options});
     return data.state === 'active';
   } catch (error) {
     if (error.status === 404) return false;
@@ -68,4 +80,4 @@ async function authorization(args, pr, current_reviews) {
   return {authorized:true, mode:'contributor', reviewed_at};
 }
 
-module.exports = {maintainer, authorization};
+module.exports = {maintainer, authorization, request_pages};
