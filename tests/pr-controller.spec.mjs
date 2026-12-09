@@ -125,6 +125,18 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
   f.reviews.push({id:1,user:{id:2,type:'Bot'},state:'CHANGES_REQUESTED'});
   await reconcile(f);
   assert.equal(f.statuses.at(-1).target_url,url);
+  f.core.warning=()=>{};
+  for (const code of [404,503]) {
+    f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('owner unavailable'),{status:code});};
+    f.statuses.push({context:'pr readiness',state:'success',target_url:url});
+    await reconcile(f);
+    assert.equal(f.statuses.at(-1).state,'pending');
+    assert.equal(f.statuses.at(-1).target_url,url);
+    assert.match(f.statuses.at(-1).description,/outstanding request/);
+    const count=f.statuses.length;
+    await reconcile(f);
+    assert.equal(f.statuses.length,count);
+  }
   assert.deepEqual(f.dispatches,[]);
 });
 

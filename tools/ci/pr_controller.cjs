@@ -70,10 +70,15 @@ module.exports = async function reconcile({github, context, core}) {
         if (observed.path === '.github/workflows/pr-validation.yml' && observed.event === 'workflow_dispatch' &&
             observed.head_branch === 'main' && current(observed)) latest=observed;
       } catch (error) {
-        if (![404,410].includes(error.status)) {
-          core.warning('could not verify readiness owner for PR '+pr.number+': '+error.message);
-          continue;
+        core.warning('could not verify readiness owner for PR '+pr.number+': '+error.message);
+        if (status.state === 'success') {
+          const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
+          const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
+          if (fresh?.state === 'success' && fresh.target_url === status.target_url && fresh.id === status.id)
+            await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',
+              description:changes_requested ? 'outstanding request for changes' : 'unable to verify readiness owner',target_url:status.target_url});
         }
+        continue;
       }
     }
     const url = latest && `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${latest.id}/attempts/${latest.run_attempt}`;
