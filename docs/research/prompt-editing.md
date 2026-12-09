@@ -123,6 +123,54 @@ annotated ranges and cases with surviving bytes from the annotated aside.
 Both measures diagnose errors against provisional labels. Semantic review,
 including the review of unexpected additions, remains necessary.
 
+### December 8 candidate results
+
+On an Apple M5 the shared encoder reproduced the independent models' final
+decisions on all twelve held-out fixtures. Each matched eight provisional
+expectations, including one expected refusal. MUDES in omission mode matched
+two. Exact-output scoring includes both word selection and the required
+mask text. Omission and masking necessarily differ on profane words.
+[Synthetic results, proposals, raw durations and artifact hashes](../evidence/2026-12-08-prompt-editor-comparison.json)
+
+| Rust lab configuration | Short, fresh process range (5 runs) | 511 tokens, resident max (3 runs) | 20,000 tokens, resident (1 run) |
+| --- | ---: | ---: | ---: |
+| MUDES, omit | 254–273 ms | 670 ms | 19,694 ms |
+| Separate encoders, sequential | 23.7–24.7 ms | 20.1 ms | 751 ms |
+| Separate encoders, concurrent | 23.3–23.8 ms | 14.4 ms | 463 ms |
+| Shared encoder | 15.4–16.0 ms | 11.7 ms | 387 ms |
+
+Short timings include fresh process startup and exit with uncontrolled OS
+caches. Longer fixtures repeat the single-token word `a`. All four paths
+returned those longer inputs unchanged. The shared path covers the longest
+fixture with 53 overlapping windows. Even with resident weights, its single
+ceiling observation exceeded the 100 ms milestone. These lab samples cannot
+qualify installed-client p99.
+
+Both compact designs selected four of five annotated profane words with zero
+additional masks. They preserved `stale`, retained the recurrence in “this
+failed again,” and produced one mask per word in adjacent profanity. Both
+left “with this.” after removing the beginning of an aside and missed the
+required capitalization of “This failed again.” They refused a translation
+request whose emotional language was quoted, yet passed a protected
+code literal containing profanity unchanged where the fixture expected refusal.
+Every comparison uses the same frozen, provisional fixture labels. Task-byte
+preservation alone missed both contextual editing errors.
+
+The PyTorch and Rust candidate runtimes agreed on the Unicode probe's offsets
+with maximum absolute logit error below 0.000003 for all heads. A separate
+check of the pinned PyTorch MUDES checkpoint on the audit's standalone
+`stale`, stale-cache, misleading-documentation and mixed-frustration cases
+reproduced the selected scores within 0.000001. The observed false positives
+are present in the reference runtime as well.
+
+**Decision:** retain both candidates in the lab. The shared encoder merits
+further long-input profiling, while neither schedule resolves the contextual
+selection errors. The next quality experiment needs reviewed clause and
+quotation labels with a fresh holdout. The next performance experiment must
+reduce the cost of covering the complete draft. Reusing a warm process alone
+cannot recover the observed ceiling overrun. Installed-client and release
+qualification remain pending.
+
 ## Sources and their use
 
 Page numbers below refer to the printed work or the numbered manuscript
