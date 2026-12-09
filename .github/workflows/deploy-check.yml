@@ -1,0 +1,46 @@
+name: deploy check
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'deploy/**'
+      - '.github/workflows/deploy-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  opentofu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    cache-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
+        with:
+          tofu_wrapper: false
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - name: check formatting
+        run: |
+          if [[ ! -d deploy ]]; then
+            echo "deploy/ directory not present yet; skipping opentofu checks"
+            exit 0
+          fi
+          tofu fmt -check -recursive -diff deploy/
+      - name: validate opentofu module
+        run: |
+          [[ -d deploy ]] || exit 0
+          tofu -chdir=deploy init -backend=false
+          tofu -chdir=deploy validate
+      - name: lint opentofu module
+        run: |
+          [[ -d deploy ]] || exit 0
+          tflint --chdir=deploy --init
+          tflint --chdir=deploy
+      - name: check for committed tfvars or hardcoded account ids
+        run: |
+          [[ -d deploy ]] || exit 0
+          node scripts/ci/check-deploy-boundary.mjs --check-leaks

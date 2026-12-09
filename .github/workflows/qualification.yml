@@ -2,6 +2,8 @@ name: release qualification
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'deploy/**'
   workflow_dispatch:
     inputs:
       main_build:

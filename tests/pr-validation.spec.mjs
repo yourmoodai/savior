@@ -88,7 +88,7 @@ test('readiness waits for lint, unit tests and review without dispatching a prod
 test('every main push supersedes its previous build, and closing a PR retires its runs', () => {
   for (const file of ['verify', 'qualification', 'site-publish']) {
     const workflow = yaml.load(readFileSync(`.github/workflows/${file}.yml`, 'utf8'));
-    assert.deepEqual(workflow.on.push, {branches:['main']});
+    assert.deepEqual(workflow.on.push, {branches:['main'], 'paths-ignore':['deploy/**']});
     assert.equal(workflow.concurrency['cancel-in-progress'], true);
     assert.doesNotMatch(workflow.concurrency.group, /github\.sha/);
   }

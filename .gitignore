@@ -24,3 +24,11 @@ CMakeUserPresets.json
 *.p12
 *.pfx
 *.p8
+deploy/.terraform/
+deploy/.terraform.lock.hcl
+deploy/*.tfvars
+deploy/*.tfvars.json
+!deploy/terraform.tfvars.example
+deploy/tfplan
+deploy/*.tfstate
+deploy/*.tfstate.*
