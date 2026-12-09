@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import reconcile from '../tools/ci/pr_controller.cjs';
+import receipt from '../tools/local_review/receipt.cjs';
+import interrupt from '../tools/ci/review_interrupt.cjs';
 
 function fixture() {
   const pr = {number:1, state:'open', draft:false, changed_files:1, user:{id:1, login:'maintainer', type:'User'},
@@ -21,6 +23,43 @@ test('maintainer authorization dispatches only the current immutable revision on
   await reconcile(f);
   assert.deepEqual(f.dispatches, [{owner:'org',repo:'repo',workflow_id:'pr-validation.yml',ref:'main',
     inputs:{pr_number:'1',head_sha:f.pr.head.sha,base_sha:f.pr.base.sha}}]);
+});
+
+test('a dismissed queued handoff restores only the interrupted hosted review after native checks pass',async()=>{
+  const {repo_id}=receipt;
+  const f=fixture(), {pr,github,context}=f;
+  pr.base.repo.id=repo_id;
+  pr.head.repo={id:repo_id};
+  const run={id:30,status:'completed',run_attempt:1,head_sha:pr.base.sha,
+    display_title:`pr validation #1 ${pr.head.sha} ${pr.base.sha}`};
+  const url='https://github.com/org/repo/actions/runs/30/attempts/1';
+  const name='interrupt hosted-code-review-30-1';
+  const proof={app:{slug:'github-actions'},id:4,name,head_sha:pr.base.sha,started_at:'2026-12-09T00:00:00Z',conclusion:'success'};
+  const controller={id:51,repository:{id:repo_id},head_repository:{id:repo_id},event:'workflow_dispatch',
+    head_branch:'main',head_sha:pr.base.sha,path:'.github/workflows/pr-controller.yml'};
+  const jobs=[{id:10,name:'review / scope',conclusion:'success'},{id:11,name:'review / code review',conclusion:'cancelled'},
+    {id:12,name:'required_checks',conclusion:'success'}];
+  const reviews=[{id:3,user:{type:'Bot',id:360859138},state:'DISMISSED',commit_id:pr.head.sha}];
+  github.rest.checks={listForRef:'checks'};
+  Object.assign(github.rest.actions,{listJobsForWorkflowRunAttempt:'jobs',getJobForWorkflowRun:async()=>({data:{name,run_id:controller.id}}),
+    getWorkflowRun:async({run_id})=>({data:run_id===controller.id?controller:run})});
+  const proofs=[proof], calls=[];
+  github.paginate=async key=>({jobs,reviews,checks:proofs,runs:[run],pulls:[pr]}[key] || []);
+  github.request=async(route,q)=>{assert.equal(route,'POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun');calls.push(q.job_id);};
+  f.statuses.push({context:'pr readiness',state:'failure',target_url:url});
+  const restore=()=>interrupt.restore_hosted_review({github,context,pr,run,url});
+  controller.path='.github/workflows/other.yml';
+  assert.equal(await restore(),false);
+  controller.path='.github/workflows/pr-controller.yml';
+  jobs[2].conclusion='failure';
+  assert.equal(await restore(),false);
+  jobs[2].conclusion='success';
+  await reconcile(f);
+  assert.deepEqual(calls,[10]);
+  assert.equal(f.statuses.at(-1).target_url,url.replace('/attempts/1','/attempts/2'));
+  await reconcile(f);
+  assert.deepEqual(calls,[10]);
+  assert.deepEqual(f.dispatches,[]);
 });
 
 test('contributor waits without dispatch; a stale run is cancelled', async()=>{

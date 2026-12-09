@@ -1,5 +1,6 @@
 const {authorization} = require('./review_policy.cjs');
 const {publish_local_readiness} = require('./pr_validation.cjs');
+const {restore_hosted_review} = require('./review_interrupt.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
 
@@ -62,6 +63,8 @@ module.exports = async function reconcile({github, context, core}) {
     const pr_url=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
     const reservation_url=url || pr_url;
     const local_id = latest && / local ([1-9]\d*)$/.exec(latest.display_title)?.[1];
+    if (policy.authorized && latest && status?.description === 'restoring hosted code review after local handoff' && status.state === 'pending' &&
+        status.target_url === url.replace(/\/attempts\/\d+$/, '/attempts/'+(latest.run_attempt+1))) continue;
     const accepted_id=local_id || /^required checks passed with local review ([1-9]\d*)$/.exec(status?.description)?.[1];
     const bot = reviews.find(review=>accepted_id ? receipt.is_review_bot(review.user) :
       review.user?.login === 'github-actions[bot]' && review.user.type === 'Bot');
@@ -94,6 +97,13 @@ module.exports = async function reconcile({github, context, core}) {
           state:'pending', description, target_url});
     }
     if (!policy.authorized || dispatched) continue;
+    const local_review = reviews.find(row=>receipt.is_review_bot(row.user) && row.commit_id === pr.head.sha);
+    if (latest?.status === 'completed' && !local_id &&
+        (local_review?.state === 'DISMISSED' || (local_review?.state === 'APPROVED' && changes_requested)) &&
+        await restore_hosted_review({github,context,pr,run:latest,url})) {
+      dispatched = true;
+      continue;
+    }
     const approval_id=receipt.approval_id(reviews,pr);
     if (latest && !local_id && !changes_requested && approval_id && (!signal || signal===approval_id) &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {

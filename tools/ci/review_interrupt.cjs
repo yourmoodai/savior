@@ -1,4 +1,5 @@
-const {current_verdict} = require('../local_review/receipt.cjs');
+const {current_verdict,repo_id} = require('../local_review/receipt.cjs');
+const {authorization} = require('./review_policy.cjs');
 
 async function local_review({github,context}) {
   if (context.eventName !== 'workflow_dispatch' || context.ref !== 'refs/heads/main') return;
@@ -32,13 +33,56 @@ async function update_notice({github,context,core}) {
   const {pr,verdict} = result;
   const marker = `<!-- savior-cost-notification:${pr.head.sha} -->`;
   const state = verdict.state === 'APPROVED' ? 'approved this commit' : 'requested changes';
-  const message = marker+`\nLocal code review [${state}](${verdict.url}). See the required checks for merge readiness.`;
+  const resolved = `<!-- savior-local-review-notice:${pr.base.sha}:${pr.head.sha} -->`;
+  const message = resolved+`\nLocal code review [${state}](${verdict.url}) against base \`${pr.base.sha.slice(0,12)}\`. See the required checks for merge readiness.`;
   for (const comment of comments) {
     if (comment.user?.type === 'Bot' && comment.user.login === 'github-actions[bot]' &&
-        comment.body?.startsWith(marker) && comment.body !== message)
+        (comment.body?.startsWith(marker) || comment.body?.startsWith(resolved)) && comment.body !== message)
       await github.rest.issues.updateComment({...context.repo,comment_id:comment.id,body:message});
   }
   core.notice('hosted code review superseded by local review '+verdict.id);
 }
 
-module.exports = {verify,update_notice};
+async function interrupted_by_controller({github,context,pr,run}) {
+  const name = `interrupt hosted-code-review-${run.id}-${run.run_attempt}`;
+  const checks = await github.paginate(github.rest.checks.listForRef,{...context.repo,ref:pr.base.sha,
+    check_name:name,filter:'all',per_page:100});
+  for (const check of checks) {
+    if (check.app?.slug !== 'github-actions' || check.name !== name || check.head_sha !== pr.base.sha ||
+        !check.started_at || check.conclusion === 'skipped') continue;
+    const {data:job} = await github.rest.actions.getJobForWorkflowRun({...context.repo,job_id:check.id});
+    const {data:owner} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:job.run_id});
+    if (job.name === name && owner.repository?.id === repo_id && owner.head_repository?.id === repo_id &&
+        owner.path === '.github/workflows/pr-controller.yml' && owner.event === 'workflow_dispatch' &&
+        owner.head_branch === 'main' && owner.head_sha === pr.base.sha) return true;
+  }
+  return false;
+}
+
+async function restore_hosted_review({github,context,pr,run,url}) {
+  if (pr.head.repo?.id !== repo_id || pr.base.repo?.id !== repo_id || run.status !== 'completed') return false;
+  const args = {...context.repo,run_id:run.id};
+  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
+    {...args,attempt_number:run.run_attempt,per_page:100});
+  const scope = jobs.find(job=>job.name === 'review / scope') || jobs.find(job=>job.name === 'review');
+  const cancelled = jobs.some(job=>['review','review / scope','review / code review'].includes(job.name) && job.conclusion === 'cancelled');
+  if (!scope || !cancelled || !jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) return false;
+  if (!await interrupted_by_controller({github,context,pr,run})) return false;
+  const {data:fresh} = await github.rest.pulls.get({...context.repo,pull_number:pr.number});
+  if (fresh.head.sha !== pr.head.sha || fresh.base.sha !== pr.base.sha ||
+      !(await authorization({github,context},fresh)).authorized || await current_verdict({github,context,pr:fresh})) return false;
+  const {data:current} = await github.rest.actions.getWorkflowRun(args);
+  if (current.status !== 'completed' || current.run_attempt !== run.run_attempt) return false;
+  const base_url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}`;
+  const next_url = `${base_url}/actions/runs/${run.id}/attempts/${run.run_attempt+1}`;
+  const {data:combined} = await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
+  const status = combined.statuses.find(row=>row.context === 'pr readiness');
+  if (status?.target_url !== url && !(status?.state === 'pending' && status.target_url === base_url+'/pull/'+pr.number)) return false;
+  // GitHub reruns scope and its dependent verdict and readiness jobs. Native jobs are siblings.
+  await github.request('POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun',{...context.repo,job_id:scope.id});
+  await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',
+    description:'restoring hosted code review after local handoff',target_url:next_url});
+  return true;
+}
+
+module.exports = {verify,update_notice,restore_hosted_review};

@@ -109,16 +109,24 @@ async function current_verdict({github,context,pr,id}) {
   if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' ||
       pr.head.repo?.id !== repo_id || pr.base.repo?.id !== repo_id) return;
   const args = {...context.repo,pull_number:pr.number};
-  const latest = async()=>latest_reviews(await github.paginate(github.rest.pulls.listReviews,{...args,per_page:100})).find(row=>is_review_bot(row.user));
-  const review = await latest();
+  const history = ()=>github.paginate(github.rest.pulls.listReviews,{...args,per_page:100});
+  const own = reviews=>latest_reviews(reviews).find(row=>is_review_bot(row.user));
+  const review = own(await history());
   if (review?.commit_id !== pr.head.sha || !['APPROVED','CHANGES_REQUESTED'].includes(review.state)) return;
   const check = /^<!-- savior-local-review:([1-9]\d*):/.exec(review.body || '')?.[1];
   if (!check || (id && check !== String(id))) return;
   const stamp = await validate_receipt({github,context,pr,id:check},review.state === 'APPROVED' ? 'success' : 'failure');
   const fresh = (await github.rest.pulls.get(args)).data;
-  const final = await latest();
+  const reviews = await history();
+  const final = own(reviews);
   if (fresh.state !== 'open' || fresh.draft || fresh.base.ref !== 'main' || fresh.base.sha !== pr.base.sha ||
       fresh.head.sha !== pr.head.sha || final?.id !== review.id || final.state !== review.state || !final.body?.startsWith(stamp)) return;
+  if (final.state === 'APPROVED') {
+    if (latest_reviews(reviews).some(row=>row.state === 'CHANGES_REQUESTED')) return;
+    const checks = await github.paginate(github.rest.checks.listForRef,{...context.repo,ref:pr.head.sha,
+      check_name,filter:'all',per_page:100});
+    assert_no_conflict(checks,reviews,fresh);
+  }
   return {id:check, state:review.state, url:review.html_url};
 }
 
