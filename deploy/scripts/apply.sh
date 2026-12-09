@@ -17,6 +17,10 @@ for cmd in tofu aws git; do
   fi
 done
 
+if [[ -L "$TFVARS_FILE" ]]; then
+  echo "error: select the variables file itself instead of a symbolic link" >&2
+  exit 1
+fi
 if [[ ! -f "$TFVARS_FILE" ]]; then
   echo "error: tfvars file not found: ${TFVARS_FILE}" >&2
   echo "copy deploy/terraform.tfvars.example to deploy/local.tfvars and populate it locally." >&2
@@ -53,7 +57,8 @@ if discovery="$(LC_ALL=C git -C "$vars_dir" rev-parse --is-inside-work-tree 2>&1
       exit 1
     fi
   done
-elif [[ "$discovery" != "fatal: not a git repository (or any of the parent directories): .git" ]]; then
+elif [[ "$discovery" != "fatal: not a git repository (or any of the parent directories): .git" &&
+        "$discovery" != "fatal: not a git repository (or any parent up to mount point "* ]]; then
   printf 'error: could not inspect deployment file location: %s\n' "$discovery" >&2
   exit 1
 fi
