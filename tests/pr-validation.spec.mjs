@@ -70,6 +70,13 @@ test('the PR readiness row identifies a matrix job cancelled before runner assig
     assert.match(statuses.at(-1).description,/rust \(macos-15\) cancelled before runner assignment/);
     assert.equal(statuses.at(-1).state,'failure');
   }
+  delete job.steps;
+  await assert.rejects(finish(),/macos-15/);
+  assert.match(statuses.at(-1).description,/before runner assignment/);
+  job.steps=[{name:'checkout'}];
+  await assert.rejects(finish(),/macos-15/);
+  assert.doesNotMatch(statuses.at(-1).description,/before runner assignment/);
+  delete job.steps;
   job.runner_id=123;
   await assert.rejects(finish(),/macos-15/);
   assert.doesNotMatch(statuses.at(-1).description,/before runner assignment/);

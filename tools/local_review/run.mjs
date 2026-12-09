@@ -44,7 +44,8 @@ export async function complete({pr,agent,evidence,existing,inspect,write,refresh
     if (Buffer.byteLength(text)>65_535) throw Error('report exceeds GitHub check output limit');
     const clean=result.verdict==='approve';
     const first=result.findings[0];
-    const title=clean?'Approved':`Changes requested · ${first.path}:${first.line} · ${first.reason}`.replace(/\s+/g,' ').slice(0,255);
+    const title=clean?'Approved':`Changes requested · ${first.path}:${first.line} · ${first.reason}`
+      .replace(/\s+/g,' ').slice(0,255).replace(/[\uD800-\uDBFF]$/u,'');
     await refresh();
     writer=await write();
     check=await writer('/check-runs','POST',{name:check_name,head_sha:pr.head.sha,status:'completed',

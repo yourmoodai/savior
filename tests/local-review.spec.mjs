@@ -312,6 +312,20 @@ test('the PR review shows an actionable finding and links to its revision and li
   assert.match(review.body,/addition now subtracts/);
 });
 
+test('long check titles end on a complete Unicode character',async()=>{
+  const finding=defect.findings[0];
+  const prefix='Changes requested · '+finding.path+':'+finding.line+' · ';
+  const reason='x'.repeat(254-prefix.length)+'🌱 more';
+  const check=await complete({pr,agent,evidence:{artifact},existing:[],checks:async()=>[],reviews:async()=>[],
+    refresh:async()=>{},inspect:async()=>({...defect,findings:[{...finding,reason}]}),
+    write:async()=>async(path,method,payload)=>{
+      if (path==='/check-runs') return {...check_fixture(),...payload};
+    }});
+  assert.ok(check.output.title.isWellFormed());
+  assert.ok(check.output.title.length<=255);
+  assert.ok(check.output.summary.includes('🌱 more'));
+});
+
 test('a signed-in maintainer reviews a same-repository PR before any hosted run',async()=>{
   const target={...pr,user:{id:99},head:{...pr.head,repo:{id:repo_id}},base:{...pr.base,repo:{id:repo_id}}};
   const user={type:'User',login:'operator',id:71};

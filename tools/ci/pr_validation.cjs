@@ -134,7 +134,7 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
             const problems=jobs.filter(j=>j.name.startsWith('unit_tests / ') &&
               ['failure','cancelled','timed_out','startup_failure','action_required'].includes(j.conclusion));
             if (problems.length) detail+=': '+problems.map(job=>{
-              const unassigned=job.conclusion==='cancelled' && !job.runner_name && !job.runner_id && job.steps?.length===0;
+              const unassigned=job.conclusion==='cancelled' && !job.runner_name && !job.runner_id && !job.steps?.length;
               return job.name.slice('unit_tests / '.length)+' '+job.conclusion+(unassigned?' before runner assignment':'');
             }).join(', ');
           } catch {
