@@ -11,7 +11,12 @@ on:
       - .github/workflows/pr-review-signal.yml
       - tools/ci/dependabot_notice.cjs
       - tools/ci/review_policy.cjs
+      - tools/local_review/receipt.cjs
+      - tools/adversarial_reviewer/approval.cjs
+      - tools/adversarial_reviewer/codeowners.cjs
       - .github/CODEOWNERS
+      - CODEOWNERS
+      - docs/CODEOWNERS
   schedule:
     - cron: '43 3 * * *'
   workflow_dispatch:
