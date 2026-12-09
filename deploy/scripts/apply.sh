@@ -46,13 +46,16 @@ read -r account arn <<< "$identity"
 printf '%s\n' "$arn"
 STATE_FILE="${TFVARS_FILE}.${account}.${AWS_REGION}.tfstate"
 vars_dir="$(dirname -- "$TFVARS_FILE")"
-if git -C "$vars_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+if discovery="$(LC_ALL=C git -C "$vars_dir" rev-parse --is-inside-work-tree 2>&1)"; then
   for private_file in "$TFVARS_FILE" "$STATE_FILE" "$STATE_FILE.backup"; do
     if ! git -C "$vars_dir" check-ignore -q -- "$(basename -- "$private_file")"; then
       echo "error: use a gitignored location for deployment variables, state and backups" >&2
       exit 1
     fi
   done
+elif [[ "$discovery" != "fatal: not a git repository (or any of the parent directories): .git" ]]; then
+  printf 'error: could not inspect deployment file location: %s\n' "$discovery" >&2
+  exit 1
 fi
 if [[ -e "$DEPLOY_DIR/terraform.tfstate" ]]; then
   echo "error: migrate the existing default state to its deployment state file before continuing" >&2
@@ -62,7 +65,9 @@ umask 077
 
 echo
 echo "Formatting and initializing OpenTofu..."
-tofu -chdir="$DEPLOY_DIR" fmt -check -recursive
+find "$DEPLOY_DIR" -type d \( -name .terraform -o -name .git \) -prune -o \
+  -type f \( -name '*.tf' -o -name '*.tofu' -o -name '*.tftest.hcl' -o -name '*.tofutest.hcl' \) \
+  -exec tofu fmt -check {} +
 tofu -chdir="$DEPLOY_DIR" init -upgrade=false
 tofu -chdir="$DEPLOY_DIR" validate
 
