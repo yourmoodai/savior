@@ -22,6 +22,11 @@ See [README.md](README.md) for setup and [the architecture decision](docs/adr/00
 
 ## Completion and CI repair
 
+- For maintainer work, prioritize time to actionable feedback in CI and locally.
+  Start the requested local review alongside CI and act on findings as soon as
+  they are posted. Reproduce and fix them while independent tests run, then
+  request review on the repaired revision. Treat CI timeouts and the ten-minute
+  local review TTL as upper bounds. Required checks still gate the merge.
 - Define observable acceptance gates before editing, including the execution
   environment when behavior depends on GitHub or an operating system.
 - Reproduce failures before claiming their cause. Label untested explanations

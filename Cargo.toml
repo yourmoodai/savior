@@ -26,6 +26,10 @@ opt-level = 1
 lto = "thin"
 strip = "debuginfo"
 
+[profile.ci-release]
+inherits = "release"
+lto = false
+
 [profile.profiling]
 inherits = "release"
 debug = true
