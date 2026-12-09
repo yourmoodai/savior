@@ -8,13 +8,13 @@ import {snapshot} from '../tools/local_review/source.mjs';
 import {assess} from '../tools/local_review/assess.mjs';
 import {agy_assessment, agy_session} from '../tools/local_review/agent.mjs';
 import {complete} from '../tools/local_review/run.mjs';
-import {outstanding_findings} from '../tools/local_review/evidence.mjs';
+import {outstanding_findings,review_evidence} from '../tools/local_review/evidence.mjs';
 import receipt from '../tools/local_review/receipt.cjs';
 import validation from '../tools/ci/pr_validation.cjs';
 
 const {repository,repo_id,app_id,check_name,receipt_id,validate_check,marker}=receipt;
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
-const pr={number:42,head:{sha:'a'.repeat(40)},base:{sha:'b'.repeat(40)}};
+const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};
 const run={id:9,path:'.github/workflows/pr-validation.yml',event:'workflow_dispatch',
   head_branch:'main',head_sha:pr.base.sha,display_title:'pr validation #42',status:'completed',repository:{full_name:repository}};
@@ -259,6 +259,38 @@ test('cache on GitHub survives a retry and never revives dismissed approval',asy
   assert.equal(events.length,2);
 });
 
+test('a signed-in maintainer reviews a same-repository PR before any hosted run',async()=>{
+  const target={...pr,user:{id:99},head:{...pr.head,repo:{id:repo_id}},base:{...pr.base,repo:{id:repo_id}}};
+  const user={type:'User',login:'operator',id:71};
+  const permission={role_name:'maintain',user};
+  assert.equal(receipt.maintainer_session(target,user,permission),true);
+  for (const fields of [{role_name:'write'},{user:{...user,id:99}}])
+    assert.equal(receipt.maintainer_session(target,user,{...permission,...fields}),false);
+  const fork={...target,head:{...target.head,repo:{id:12}}};
+  assert.equal(receipt.maintainer_session(fork,user,permission),false);
+  const evidence=review_evidence(target,user,()=>[]);
+  assert.deepEqual(evidence.claims(),[]);
+  assert.throws(()=>review_evidence(target,undefined,()=>[]),/budget stop/);
+  let check;
+  await complete({pr:target,agent,evidence,existing:[],checks:async()=>[],reviews:async()=>[],
+    refresh:async()=>{},inspect:async()=>clean,write:async()=>async(path,method,payload)=>{
+      if (path==='/check-runs') return check={...check_fixture(),...payload};
+      assert.equal(payload.event,'APPROVE');
+    }});
+  const github={rest:{checks:{get:async()=>({data:check})},repos:{getCollaboratorPermissionLevel:async()=>({data:permission})}}};
+  const context={repo:{owner:'yourmoodai',repo:'savior'},eventName:'workflow_dispatch',ref:'refs/heads/main',payload:{repository:{id:repo_id}}};
+  const args={github,context,pr:target,id:String(check.id)};
+  assert.equal(await validate_check(args),marker(check));
+  await assert.rejects(validate_check({...args,pr:fork}));
+  await assert.rejects(validate_check({...args,pr:{...target,base:{...target.base,sha:'0'.repeat(40)}}}));
+  permission.role_name='write';
+  await assert.rejects(validate_check(args),/maintainer/);
+  permission.role_name='admin';
+  permission.user={...user,id:9};
+  await assert.rejects(validate_check(args),/maintainer/);
+  assert.throws(()=>receipt.assert_no_conflict([{...check,conclusion:'failure'}],[],target),/conflicting/);
+});
+
 function cost_archive() {
   const quote={schema:3,projection_informational:true,blocked_reason:'cost_limit',
     binding:{repository,pr:42,head:pr.head.sha,base:pr.base.sha},projected_nanodollars:100,next_call_reserved_nanodollars:50,
@@ -306,6 +338,7 @@ test('pull request budget stops originate on the matching main target',()=>{
   const pull={...pr,base:{...pr.base,ref:'main',repo:{id:repo_id}},head:{...pr.head,repo:{id:repo_id}}};
   const source={...run,event:'pull_request_target',head_sha:pr.head.sha,pull_requests:[pull]};
   assert.equal(receipt.cost_run(artifact,source,pr),pr.base.sha);
+  assert.equal(receipt.cost_run(artifact,{...source,status:'in_progress'},pr),pr.base.sha);
   for (const changed of [{...pull,number:43},{...pull,base:{...pull.base,ref:'feature'}}])
     assert.throws(()=>receipt.cost_run(artifact,{...source,pull_requests:[changed]},pr));
 });

@@ -33,10 +33,10 @@ export function outstanding_findings(pr,reviews,fetch_check) {
   return report.findings.map(f=>({path:f.path,details:f.reason,evidence:f.evidence,side:f.side,line:f.line}));
 }
 
-export function cost_evidence(pr) {
+export function review_evidence(pr, maintainer, pages=list) {
   const prefix='review-cost-block-'+pr.number+'-';
   const name=prefix+pr.head.sha+'-';
-  const artifacts=list('/actions/artifacts?per_page=100','artifacts')
+  const artifacts=pages('/actions/artifacts?per_page=100','artifacts')
     .filter(a=>a.name.startsWith(prefix) && !a.expired).sort((a,b)=>b.id-a.id);
   function workflow(artifact) {return get('/actions/runs/'+artifact.workflow_run.id);}
   const records=[];
@@ -48,13 +48,10 @@ export function cost_evidence(pr) {
     if (run_base(artifact,run,target)) records.push({artifact,head,quote_id,base:cost_run(artifact,run,target)});
   }
   const record=records.find(r=>r.artifact.name.startsWith(name) && r.base===pr.base.sha);
-  if (!record) throw Error('no trusted budget stop for the current revision');
-  const current=record.artifact;
-  const quote=approval.verify_archive(download(current.id),current,pr,repository);
   function claims() {
     const rows=new Map();
     for (const {artifact,head,quote_id} of records) {
-      const reports=list('/actions/runs/'+artifact.workflow_run.id+'/artifacts?per_page=100','artifacts')
+      const reports=pages('/actions/runs/'+artifact.workflow_run.id+'/artifacts?per_page=100','artifacts')
         .filter(a=>a.name==='adversarial-report' && !a.expired);
       if (reports.length!==1 || reports[0].size_in_bytes>64_000_000) throw Error('missing or ambiguous previous assessment');
       const script=fileURLToPath(new URL('report.py',import.meta.url));
@@ -66,11 +63,15 @@ export function cost_evidence(pr) {
         rows.set(JSON.stringify(claim),claim);
       }
     }
-    const reviews=list('/pulls/'+pr.number+'/reviews?per_page=100');
+    const reviews=pages('/pulls/'+pr.number+'/reviews?per_page=100');
     for (const claim of outstanding_findings(pr,reviews,id=>get('/check-runs/'+id)))
       rows.set(JSON.stringify(claim),claim);
     return [...rows.values()].map((row,i)=>({...row,id:i+1}));
   }
+  if (maintainer) return {claims,maintainer};
+  if (!record) throw Error('no trusted budget stop for the current revision');
+  const current=record.artifact;
+  const quote=approval.verify_archive(download(current.id),current,pr,repository);
   function revalidate() {
     const artifact=get('/actions/artifacts/'+current.id);
     if (artifact.name!==current.name || cost_run(artifact,workflow(artifact),pr)!==pr.base.sha || Date.now()>=quote.expires_at*1000)
