@@ -30,7 +30,7 @@ async function notice_message({github, context}, pr, request) {
     policy = await authorization({github, context, options:{request}}, pr, reviews);
   } catch (error) {
     if (request.signal.aborted) throw error;
-    return {text:`Savior could not verify approval for ${revision}. See [Checks](${url}/checks).`};
+    return {error, text:`Savior could not verify approval for ${revision}. See [Checks](${url}/checks).`};
   }
   if (policy.authorized)
     return {text:`**Maintainer approval received for ${revision}.** Follow progress in [Checks](${url}/checks).`};
@@ -56,6 +56,7 @@ async function publish({github, context}, number) {
   const current = await read();
   if (!eligible(current)) return;
   const message = await notice_message({github, context}, current, request);
+  if (!existing && message.error) throw message.error;
   if (!existing && !message.waiting) return;
   const body = marker + '\n' + message.text;
   if (existing?.body === body) return;
@@ -79,8 +80,12 @@ async function enqueue({github, context}) {
     ref:'main', inputs:{pr_number:String(number)}});
   if (context.eventName === 'workflow_run') {
     const run = context.payload.workflow_run;
-    if (!['pull_request_target', 'pull_request_review'].includes(run.event)) return;
-    const hint = run.pull_requests?.[0]?.number ?? Number(/^(?:dependabot pr|pr review) signal #([1-9]\d*)$/.exec(run.display_title || '')?.[1]);
+    const titles = {pull_request_target:/^dependabot pr signal #([1-9]\d*)$/, pull_request_review:/^pr review signal #([1-9]\d*)$/};
+    const pattern = titles[run.event];
+    if (!pattern) return;
+    const from_title = pattern.exec(run.display_title || '');
+    const association = run.pull_requests?.length === 1 ? run.pull_requests[0].number : undefined;
+    const hint = from_title ? Number(from_title[1]) : association;
     if (!Number.isSafeInteger(hint) || hint < 1) return;
     const {data:pr} = await github.rest.pulls.get({...context.repo, pull_number:hint});
     if (is_dependabot(pr)) await dispatch(pr.number);

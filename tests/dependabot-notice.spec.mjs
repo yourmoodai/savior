@@ -58,7 +58,8 @@ test('only an actual Dependabot approval wait creates a comment',async()=>{
     if(state==='approved') f.submit('owner',2);
     if(state==='changes') f.reviews.push({id:2,user:actions,state:'CHANGES_REQUESTED'});
     if(state==='outage') f.github.rest.pulls.listReviews=async()=>{throw Error('unavailable');};
-    await f.publish();
+    if (state==='outage') await assert.rejects(f.publish(),/unavailable/);
+    else await f.publish();
     assert.deepEqual(f.comments,[],state);
   }
 });
@@ -155,11 +156,16 @@ test('lifecycle and review signals use GitHub PR metadata or the run title and v
   await notice.enqueue(f);
   run.event='pull_request_target';
   run.display_title='dependabot pr signal #7';
+  run.pull_requests=[{number:9},{number:8}];
+  const reads=[];
+  const get=f.github.rest.pulls.get;
+  f.github.rest.pulls.get=async args=>{reads.push(args.pull_number);return get(args);};
   await notice.enqueue(f);
   f.pr.user=actions;
   await notice.enqueue(f);
   run.display_title='not a review signal';
   await notice.enqueue(f);
+  assert.deepEqual(reads,[7,7]);
   assert.deepEqual(f.dispatches,['7','7','7']);
 });
 
