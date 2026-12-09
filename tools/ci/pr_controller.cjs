@@ -83,8 +83,22 @@ module.exports = async function reconcile({github, context, core}) {
       // A hosted assessment binds its run and base. Local approvals require a separate native gate for that base.
       if (changes_requested || status_local_id || approval_missing(owner[1],owner[2]))
         await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
-      if (explicit_retry && [404,410].includes(error.status) && !dispatched &&
-          !related.some(run=>current(run) && run.status !== 'completed')) await dispatch_validation();
+      if (![404,410].includes(error.status) || dispatched || signal ||
+          related.some(run=>current(run) && run.status !== 'completed')) return;
+      if (explicit_retry) return dispatch_validation();
+      if (latest || requested) return;
+      // The list and owner endpoints can briefly disagree. Confirm the missing owner on separate polls.
+      const missing='confirming missing validation owner for '+pr.base.sha;
+      const replacing='replacing missing validation owner for '+pr.base.sha;
+      if (status.description === replacing) return;
+      if (status.description === missing && Date.now()-Date.parse(status.created_at) < 120_000) return;
+      const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
+      const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
+      if (fresh?.target_url !== status.target_url) return;
+      const confirmed=status.description === missing;
+      await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',
+        description:confirmed ? replacing : missing,target_url:status.target_url});
+      if (confirmed) await dispatch_validation();
     }
     const obsolete_owner=owner && related.some(run=>run.id === Number(owner[1]) && !current(run));
     if (policy.authorized && owner && !obsolete_owner && (Number(owner[1]) > (latest?.id || 0) ||

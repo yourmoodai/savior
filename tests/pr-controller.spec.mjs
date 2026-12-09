@@ -165,6 +165,27 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
   assert.equal(f.statuses.at(-1).target_url,ahead);
 });
 
+test('a deleted owner on an unchanged head cannot block validation of the new base',async()=>{
+  const f=fixture();
+  const url='https://github.com/org/repo/actions/runs/15/attempts/1';
+  f.statuses.push({context:'pr readiness',state:'success',target_url:url});
+  f.core.warning=()=>{};
+  f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status:404});};
+  await reconcile(f);
+  const missing=f.statuses.at(-1);
+  assert.equal(missing.state,'pending');
+  assert.match(missing.description,/confirming missing/);
+  missing.created_at=new Date().toISOString();
+  await reconcile(f);
+  assert.deepEqual(f.dispatches,[]);
+  missing.created_at=new Date(Date.now()-121_000).toISOString();
+  await reconcile(f);
+  await reconcile(f);
+  assert.equal(f.dispatches.length,1);
+  assert.equal(f.dispatches[0].inputs.base_sha,f.pr.base.sha);
+  assert.match(f.statuses.at(-1).description,/replacing missing/);
+});
+
 test('contributor waits without dispatch; a stale run is cancelled', async()=>{
   const f=fixture();
   f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'write'}});
