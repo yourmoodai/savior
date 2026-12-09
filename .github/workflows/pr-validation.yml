@@ -103,6 +103,7 @@ jobs:
       pull-requests: read
       statuses: write
     outputs:
+      metadata_only: ${{ steps.metadata.outputs.metadata_only }}
       pr: ${{ steps.control.outputs.pr }}
       head: ${{ steps.control.outputs.head }}
       base: ${{ steps.control.outputs.base }}
@@ -124,6 +125,17 @@ jobs:
             await require('./tools/ci/pr_validation.cjs').execute({github,context,core,phase:'admit',
               binding: 'admit' === 'start' ? undefined : {...binding,run:context.runId,attempt:process.env.GITHUB_RUN_ATTEMPT},
               results: JSON.parse(process.env.RESULTS)});
+      - name: check for descriptive manifest edits
+        id: metadata
+        if: steps.control.outputs.manifest_candidate == 'true'
+        env:
+          BASE_SHA: ${{ needs.start.outputs.base }}
+          TEST_SHA: ${{ steps.control.outputs.test_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --no-tags --depth=1 origin "$TEST_SHA"; then
+            python3 scripts/release/manifest_metadata.py "$BASE_SHA" "$TEST_SHA" >> "$GITHUB_OUTPUT"
+          fi
   commits:
     if: needs.start.outputs.authorized == 'true' && needs.preflight.result == 'success'
     needs: [start, preflight]
@@ -140,6 +152,7 @@ jobs:
   verify:
     if: >-
       !cancelled() && needs.start.result == 'success' && needs.admission.result == 'success' &&
+      needs.admission.outputs.metadata_only != 'true' &&
       ((needs.review.result == 'success' && needs.review.outputs.approved == 'true') || (needs.review.result == 'skipped' && needs.start.outputs.local_check != ''))
     needs: [start, admission, review]
     permissions:
@@ -155,6 +168,7 @@ jobs:
   qualification:
     if: >-
       !cancelled() && needs.start.result == 'success' && needs.admission.result == 'success' &&
+      needs.admission.outputs.metadata_only != 'true' &&
       ((needs.review.result == 'success' && needs.review.outputs.approved == 'true') || (needs.review.result == 'skipped' && needs.start.outputs.local_check != ''))
     needs: [start, admission, review]
     permissions:
@@ -170,6 +184,7 @@ jobs:
   site:
     if: >-
       !cancelled() && needs.start.result == 'success' && needs.admission.result == 'success' &&
+      needs.admission.outputs.metadata_only != 'true' &&
       ((needs.review.result == 'success' && needs.review.outputs.approved == 'true') || (needs.review.result == 'skipped' && needs.start.outputs.local_check != '')) &&
       needs.admission.outputs.site_required == 'true'
     needs: [start, admission, review]

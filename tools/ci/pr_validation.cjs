@@ -81,12 +81,16 @@ async function execute({github,context,core,phase,binding,results}) {
         await status('pending','awaiting local review before starting validation');
         return;
       }
-      if (!results || results.review?.result !== (local ? 'skipped' : 'success') || !['admission','commits','verify','qualification'].every(k=>results[k]?.result==='success') ||
-          results.site?.result !== (results.admission.outputs.site_required==='true' ? 'success' : 'skipped'))
+      const metadata_only=results?.admission?.outputs?.metadata_only==='true';
+      if (!results || results.review?.result !== (local ? 'skipped' : 'success') ||
+          (metadata_only && !local && results.review.outputs?.approved!=='true') ||
+          !['admission','commits'].every(k=>results[k]?.result==='success') ||
+          !['verify','qualification'].every(k=>results[k]?.result===(metadata_only ? 'skipped' : 'success')) ||
+          results.site?.result !== (!metadata_only && results.admission.outputs.site_required==='true' ? 'success' : 'skipped'))
         throw Error('review or downstream validation failed');
       assert_target((await github.rest.pulls.get(args)).data,target);
       await approval();
-      await status('success','approved revision passed all applicable validation');
+      await status('success',metadata_only ? 'approved manifest metadata; builds skipped' : 'approved revision passed all applicable validation');
       return;
     }
     const merge=(await github.rest.git.getCommit({...context.repo,commit_sha:pr.merge_commit_sha})).data;
@@ -94,6 +98,8 @@ async function execute({github,context,core,phase,binding,results}) {
       throw Error('merge revision does not match approval');
     assert_target((await github.rest.pulls.get(args)).data,target);
     const files=await github.paginate(github.rest.pulls.listFiles,{...args,per_page:100});
+    core.setOutput('manifest_candidate',String(files.length>0 && files.length<3000 &&
+      files.every(f=>f.status==='modified' && /\.(json|toml)$/.test(f.filename))));
     const site_path=p=>p.startsWith('site/') || /^package.*\.json$/.test(p) ||
       ['scripts/site.py','scripts/test-site.mjs','docs/assets/savior.svg','docs/assets/social-preview.png',
        '.github/workflows/site.yml','.github/actions/ensure-apt-sources/action.yml'].includes(p);
