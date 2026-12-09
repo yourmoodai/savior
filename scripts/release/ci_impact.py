@@ -29,6 +29,8 @@ CI_FILES = {'.github/dependabot.yml', '.github/CODEOWNERS', 'AGENTS.md',
 
 
 def change_scope(paths):
+    if paths and all(path.startswith('deploy/') for path in paths):
+        return 'deploy-only'
     if paths and all(path in DOC_FILES or path.startswith('docs/') and path.endswith('.md')
                      or path.startswith('.github/ISSUE_TEMPLATE/') for path in paths):
         return 'documentation-only'
@@ -93,7 +95,7 @@ def changed_paths(base, head, event):
             ['git', 'diff', '--name-only', '--no-renames', '-z', *revisions, '--'])
     except subprocess.CalledProcessError:
         return None
-    return [path for path in output.decode('utf-8').split('\0') if path]
+    return [os.fsdecode(path) for path in output.split(b'\0') if path]
 
 
 def build_paths():
@@ -124,7 +126,8 @@ def check_gate(needs, context_job, always_required, conditional):
     if required not in ('true', 'false'):
         raise ValueError('missing ci impact decision')
     for name in always_required:
-        if needs[name]['result'] != 'success':
+        deploy_only = needs[context_job].get('outputs', {}).get('deploy_only') == 'true'
+        if needs[name]['result'] != ('skipped' if deploy_only else 'success'):
             raise ValueError(f'required check did not succeed: {name}')
     for name in conditional:
         expected_result = 'success' if required == 'true' else 'skipped'
@@ -156,6 +159,7 @@ def main():
     else:
         scope = change_scope(paths)
     with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
+        output.write(f'deploy_only={str(scope == "deploy-only").lower()}\n')
         output.write(f'native_required={str(scope == "full").lower()}\n')
         output.write(f'receiver_required={str(receiver_required(paths)).lower()}\n')
     message = 'Full native qualification required.' if scope == 'full' else f'Native qualification skipped for a {scope} change.'

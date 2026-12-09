@@ -70,21 +70,24 @@ function writeGitHubOutput(name, value) {
 function main() {
   const args = process.argv.slice(2);
   if (args[0] === '--check-leaks' || args[0] === '--list-modules') {
-    const entries = execFileSync('git', ['ls-tree', '-rz', 'HEAD', '--', DEPLOY_PREFIX], git_options).split('\0').filter(Boolean);
+    // Git paths are byte strings. Latin-1 round-trips them through path splitting.
+    const entries = execFileSync('git', ['ls-tree', '-rz', 'HEAD', '--', DEPLOY_PREFIX], {...git_options,encoding:'latin1'}).split('\0').filter(Boolean);
+    const blobs = new Map();
     const tracked = entries.map(entry=>{
       const tab=entry.indexOf('\t');
       const path=entry.slice(tab+1);
       if (!/^100(?:644|755) blob /.test(entry)) throw Error('deployment files must be regular files: '+path);
+      blobs.set(path,entry.slice(0,tab).split(' ')[2]);
       return path;
     });
     if (args[0] === '--list-modules') {
-      // modules/ and tests/ contain child configurations supplied by their root.
-      const directories = new Set(tracked.filter(file=>/\.(?:tf|tofu)(?:\.json)?$/.test(file) &&
-        !/\/(?:modules|tests)\//.test(file)).map(posix.dirname));
-      for (const directory of directories) process.stdout.write(directory+'\0');
+      // deploy/ is the primary root. Each independently initialized root owns its provider lock.
+      const directories = new Set(tracked.filter(file=>posix.basename(file)==='.terraform.lock.hcl').map(posix.dirname));
+      if (tracked.some(file=>posix.dirname(file)==='deploy' && /\.(?:tf|tofu)(?:\.json)?$/.test(file))) directories.add('deploy');
+      for (const directory of directories) process.stdout.write(Buffer.from(directory+'\0','latin1'));
       return;
     }
-    const violations = checkDeployLeaks(tracked,file=>execFileSync('git', ['show','HEAD:'+file], git_options));
+    const violations = checkDeployLeaks(tracked,file=>execFileSync('git', ['cat-file','blob',blobs.get(file)], git_options));
     if (violations.length > 0) {
       for (const violation of violations) {
         console.error(`error: ${violation}`);

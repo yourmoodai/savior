@@ -56,6 +56,7 @@ test('the CLI rejects a rename across the deploy boundary', t => {
   assert.match(result.stderr,/split infrastructure and application changes/);
   mkdirSync(join(cwd,'deploy/staging'));
   writeFileSync(join(cwd,'deploy/staging/main.tf.json'),'{}');
+  writeFileSync(join(cwd,'deploy/staging/.terraform.lock.hcl'),'');
   writeFileSync(join(cwd,'deploy/staging/check.tftest.hcl'),'account = "123456789012"');
   mkdirSync(join(cwd,'deploy/modules/child'),{recursive:true});
   writeFileSync(join(cwd,'deploy/modules/child/main.tf'),'');
@@ -65,8 +66,8 @@ test('the CLI rejects a rename across the deploy boundary', t => {
   const scan=spawnSync(process.execPath,[cli,'--check-leaks'],{cwd,encoding:'utf8'});
   assert.equal(scan.status,1);
   assert.match(scan.stderr,/check\.tftest\.hcl/);
-  assert.deepEqual(execFileSync(process.execPath,[cli,'--list-modules'],{cwd,encoding:'utf8'}).split('\0'),
-    ['deploy','deploy/staging','']);
+  assert.deepEqual(execFileSync(process.execPath,[cli,'--list-modules'],{cwd,encoding:'utf8'}).split('\0').filter(Boolean).sort(),
+    ['deploy','deploy/staging']);
 });
 
 test('git uses forward slashes and preserves literal filename bytes', () => {

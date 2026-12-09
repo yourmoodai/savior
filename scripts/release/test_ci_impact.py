@@ -11,6 +11,11 @@ import ci_impact
 
 
 class ImpactTests(unittest.TestCase):
+    def test_deploy_only_uses_every_changed_path(self):
+        paths = [f'deploy/file_{i}.tf' for i in range(301)]
+        self.assertEqual(ci_impact.change_scope(paths), 'deploy-only')
+        self.assertEqual(ci_impact.change_scope(paths + ['crates/core/src/lib.rs']), 'full')
+
     def test_early_windows_receiver_tracks_network_build_inputs(self):
         for path in ('crates/network/tests/receiver.rs', 'crates/core/src/lib.rs', 'Cargo.lock',
                      'rust-toolchain.toml', 'Cargo.toml', 'models/catalog.json',

@@ -2,8 +2,6 @@ name: verify
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'deploy/**'
   workflow_dispatch:
     inputs:
       main_build:
@@ -66,6 +64,7 @@ jobs:
     if: inputs.test_sha != '' || github.ref == 'refs/heads/main'
     outputs:
       native_required: ${{ steps.impact.outputs.native_required }}
+      deploy_only: ${{ steps.impact.outputs.deploy_only }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
@@ -91,13 +90,13 @@ jobs:
           HEAD_SHA: ${{ steps.context.outputs.head }}
         run: python3 scripts/release/ci_impact.py
   security:
-    if: inputs.windows_transport_only != true
+    if: inputs.windows_transport_only != true && needs.context.outputs.deploy_only != 'true'
     needs: context
     uses: ./.github/workflows/security.yml
     with:
       test_sha: ${{ inputs.test_sha || github.sha }}
   tooling:
-    if: inputs.windows_transport_only != true
+    if: inputs.windows_transport_only != true && needs.context.outputs.deploy_only != 'true'
     timeout-minutes: 15
     needs: context
     runs-on: ubuntu-24.04
