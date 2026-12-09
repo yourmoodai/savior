@@ -84,6 +84,20 @@ test('review dispatch controls reach the pinned reviewer and Linux linker setup 
   assert.match(steps[linker].run,/command -v clang/);
   assert.ok(steps[linker].run.includes('${RUSTFLAGS:+$RUSTFLAGS }'));
 });
+test('deploy lint authenticates GitHub.com plugin downloads in a dedicated step', () => {
+  const workflow = load(readFileSync(new URL('../.github/workflows/deploy-check.yml', import.meta.url), 'utf8'));
+  const {steps} = workflow.jobs.opentofu;
+  const installers = steps.filter(step => step.run?.includes('tflint') && step.run.includes('--init'));
+  assert.equal(installers.length, 1);
+  assert.deepEqual(installers[0].env, {GITHUB_TOKEN_github_com: '${{ github.token }}'});
+  assert.doesNotMatch(installers[0].run, /\btofu\s/);
+  assert.match(installers[0].run, /deploy-modules/);
+  assert.match(installers[0].run, /deploy-children/);
+  const validation = steps.find(step => step.run?.includes('tofu -chdir="$module" validate'));
+  assert.match(validation.run, /tflint --chdir=/);
+  assert.equal(validation.env, undefined);
+});
+
 test('pin policy includes dependencies inside composites and update coverage',()=>{
   policy.validate(documents(),dependabot,'1.99.1');
   assert.throws(()=>policy.validate(documents('actions/example@v1'),dependabot,'1.99.1'),/full commit sha/);

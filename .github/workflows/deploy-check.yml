@@ -36,6 +36,15 @@ jobs:
             exit 0
           fi
           tofu fmt -check -recursive -diff deploy/
+      - name: install tflint plugins
+        env:
+          GITHUB_TOKEN_github_com: ${{ github.token }}
+        run: |
+          for modules in "$RUNNER_TEMP/deploy-modules" "$RUNNER_TEMP/deploy-children"; do
+            while IFS= read -r -d '' module; do
+              tflint --chdir="$module" --init
+            done < "$modules"
+          done
       - name: validate and lint deployment modules
         run: |
           touch "$RUNNER_TEMP/validated-children"
@@ -55,12 +64,10 @@ jobs:
               tofu -chdir="$module" init -backend=false
               tofu -chdir="$module" validate
             fi
-            tflint --chdir="$module" --init
             tflint --chdir="$module"
           done < "$RUNNER_TEMP/deploy-children"
           while IFS= read -r -d '' module; do
             tofu -chdir="$module" test
-            tflint --chdir="$module" --init
             tflint --chdir="$module"
           done < "$RUNNER_TEMP/deploy-modules"
           while IFS= read -r -d '' module; do
