@@ -18,11 +18,11 @@ export function workflow_evidence(source, get=github_object) {
   for (const caller of source.paths.filter(p=>/^\.github\/workflows\/[^/]+\.ya?ml$/.test(p))) {
     for (const side of ['old','new']) {
       const text=source.read(caller,side);
-      if (!text?.toLowerCase().includes(repository+'/')) continue;
+      if (text===null) continue;
       for (const job of Object.values(load(text)?.jobs || {})) {
         const match=pinned.exec(job?.uses || '');
         if (!match) continue;
-        const [,workflow,revision]=match;
+        const workflow=match[1],revision=match[2].toLowerCase();
         const prefix='github:'+repository+'@'+revision+'/';
         if (!revisions.has(revision)) {
           if (revisions.size>=4) throw Error('too many pinned workflow revisions');
@@ -30,20 +30,20 @@ export function workflow_evidence(source, get=github_object) {
           if (commit.sha!==revision || !/^[0-9a-f]{40}$/.test(commit.tree?.sha)) throw Error('invalid workflow commit');
           const tree=get('trees/'+commit.tree.sha+'?recursive=1');
           if (tree.truncated || tree.sha!==commit.tree.sha) throw Error('incomplete workflow dependency tree');
-          const paths=[];
+          const sides=new Set();
+          const caller_paths=new Set(source.available);
           for (const row of tree.tree) {
             if (!['100644','100755'].includes(row.mode) || row.type!=='blob' ||
                 !/^(?:\.github\/workflows\/|reviewer\/)/.test(row.path) || !/^[0-9a-f]{40}$/.test(row.sha)) continue;
             const path=prefix+row.path;
-            if (source.available.includes(path)) throw Error('ambiguous workflow dependency path');
-            external.set(path,{oid:row.sha,size:row.size,sides:new Set()});
-            paths.push(path);
+            if (caller_paths.has(path)) throw Error('ambiguous workflow dependency path');
+            external.set(path,{oid:row.sha,size:row.size,sides});
           }
-          revisions.set(revision,paths);
+          revisions.set(revision,sides);
         }
         const path=prefix+workflow;
         if (!external.has(path)) throw Error('missing pinned reusable workflow');
-        for (const entry of revisions.get(revision)) external.get(entry).sides.add(side);
+        revisions.get(revision).add(side);
         roots.push({caller,side,path});
       }
     }
