@@ -93,7 +93,25 @@ test('a lost handoff dispatches a fresh validation after native checks pass',asy
   github.paginate=async(key,args)=>key==='runs' && args.head_sha ? [{...run,run_attempt:2}] : read_jobs(key,args);
   await reconcile(f);
   assert.deepEqual(f.dispatches,[]);
+  const pull=github.rest.pulls.get,previous=f.statuses.at(-1);
+  let before_dispatch=false;
+  github.paginate=async(key,args)=>{
+    if (key==='runs' && args.head_sha) before_dispatch=true;
+    return read_jobs(key,args);
+  };
+  github.rest.pulls.get=async args=>{
+    if (before_dispatch) {
+      before_dispatch=false;
+      f.statuses.push({id:44,context:'pr readiness',state:'pending',target_url:url.replace('/30/','/33/')});
+    }
+    return pull(args);
+  };
+  await reconcile(f);
+  assert.deepEqual(f.dispatches,[]);
+  assert.equal(f.statuses.at(-1).id,44);
   github.paginate=read_jobs;
+  github.rest.pulls.get=pull;
+  f.statuses.push(previous);
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
   assert.deepEqual(f.dispatches[0].inputs,{pr_number:'1',head_sha:pr.head.sha,base_sha:pr.base.sha});

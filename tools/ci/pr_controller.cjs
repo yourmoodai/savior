@@ -99,7 +99,7 @@ module.exports = async function reconcile({github, context, core}) {
         return;
       }
       try {
-        await dispatch_validation(undefined,status.target_url,status.description===first ? second : first,handoff);
+        await dispatch_validation(undefined,status.target_url,status.description===first ? second : first,handoff,fresh);
       } catch (error) { core.warning('replacement validation unavailable for PR '+pr.number+': '+error.message); }
     }
     async function unavailable_owner(error) {
@@ -225,11 +225,17 @@ module.exports = async function reconcile({github, context, core}) {
     if (latest && ((!check && !requested && !fresh_approval) || latest.status !== 'completed')) continue;
     await dispatch_validation(check,reservation_url);
 
-    async function dispatch_validation(check,target_url,replacement_notice,handoff) {
+    async function dispatch_validation(check,target_url,replacement_notice,handoff,expected) {
       const fresh = (await github.rest.pulls.get({...context.repo, pull_number:pr.number})).data;
       if (fresh.head.sha !== pr.head.sha || fresh.base.sha !== pr.base.sha ||
           !(await authorization({github, context}, fresh)).authorized) return;
       if (handoff && await receipt.current_verdict({github,context,pr:fresh})) return;
+      if (expected) {
+        const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
+        const owner=combined.statuses.find(row=>row.context==='pr readiness');
+        if (owner?.target_url!==expected.target_url || owner.id!==expected.id || owner.state!==expected.state ||
+            owner.description!==expected.description) return;
+      }
       if (check || replacement_notice) {
         // The controller is serialized; reserve the receipt before the run appears in the list API.
         await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
