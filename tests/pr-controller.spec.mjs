@@ -38,7 +38,8 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   const controller={id:51,repository:{id:repo_id},head_repository:{id:repo_id},event:'workflow_dispatch',
     head_branch:'main',head_sha:pr.base.sha,path:'.github/workflows/pr-controller.yml'};
   const jobs=[{id:10,name:'review / scope',conclusion:'success'},{id:11,name:'review / code review',conclusion:'cancelled',completed_at:'2026-12-09T00:00:10Z'},
-    {id:12,name:'required_checks',conclusion:'success'}];
+    {id:12,name:'required_checks',conclusion:'success'},
+    {id:9,name:'start',steps:[{name:'Authorize validation with default spending',conclusion:'success'}]}];
   const reviews=[{id:3,user:{type:'Bot',id:360859138},state:'DISMISSED',commit_id:pr.head.sha}];
   github.rest.checks={listForRef:'checks',listAnnotations:'annotations'};
   Object.assign(github.rest.actions,{listJobsForWorkflowRunAttempt:'jobs',getJobForWorkflowRun:async()=>({data:{name,run_id:controller.id,created_at:'2026-12-09T00:00:05Z'}}),
@@ -60,9 +61,22 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   jobs[1].completed_at='2026-12-09T00:00:01Z';
   assert.equal(await restore(),false);
   jobs[1].completed_at='2026-12-09T00:00:10Z';
+  jobs[3].steps[0].name='Authorize validation with explicit spending';
+  assert.equal(await restore(),false);
+  assert.match(f.statuses.at(-1).description,/new validation dispatch/);
+  assert.deepEqual(calls,[]);
+  jobs[3].steps[0].name='Authorize validation with default spending';
+  f.context.payload.inputs={pr_number:'1',local_check_id:'99'};
+  await reconcile(f);
+  assert.deepEqual(calls,[]);
+  f.context.payload.inputs={};
   await reconcile(f);
   assert.deepEqual(calls,[10]);
   assert.equal(f.statuses.at(-1).target_url,url.replace('/attempts/1','/attempts/2'));
+  f.statuses.at(-1).created_at=new Date().toISOString();
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'pending');
+  f.statuses.at(-1).created_at=new Date(Date.now()-121_000).toISOString();
   await reconcile(f);
   assert.deepEqual(calls,[10]);
   assert.deepEqual(f.dispatches,[]);

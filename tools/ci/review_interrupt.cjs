@@ -85,6 +85,14 @@ async function restore_hosted_review({github,context,pr,run,url}) {
   const {data:combined} = await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
   const status = combined.statuses.find(row=>row.context === 'pr readiness');
   if (status?.target_url !== url && !(status?.state === 'pending' && status.target_url === base_url+'/pull/'+pr.number)) return false;
+  // An explicit spending approval is valid only on the first attempt of its dispatch.
+  const start = jobs.find(job=>job.name === 'start');
+  if (!start?.steps?.some(step=>step.name === 'Authorize validation with default spending' && step.conclusion === 'success')) {
+    const description = 'new validation dispatch required to authorize hosted review';
+    if (status.state !== 'error' || status.description !== description)
+      await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'error',description,target_url:url});
+    return false;
+  }
   // GitHub reruns scope and its dependent verdict and readiness jobs. Native jobs are siblings.
   await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',
     description:'restoring hosted code review after local handoff',target_url:next_url});
