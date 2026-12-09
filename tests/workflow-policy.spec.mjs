@@ -11,9 +11,7 @@ const pinned = 'actions/example@'+'a'.repeat(40);
 test('Dependabot notifications use trusted main and serialize all writes for each PR', () => {
   const read = name => load(readFileSync(new URL('../.github/workflows/' + name, import.meta.url), 'utf8'));
   const workflow = read('dependabot-notice.yml');
-  for (const path of ['tools/local_review/receipt.cjs','tools/adversarial_reviewer/approval.cjs',
-    'tools/adversarial_reviewer/codeowners.cjs','.github/CODEOWNERS','CODEOWNERS','docs/CODEOWNERS'])
-    assert.ok(workflow.on.push.paths.includes(path), path);
+  assert.deepEqual(workflow.on.push, {branches:['main']});
   const signal = read('dependabot-pr-signal.yml');
   assert.deepEqual(signal.on.pull_request_target.types, ['opened','reopened','synchronize','ready_for_review','converted_to_draft','edited','closed']);
   assert.deepEqual(signal.permissions, {});

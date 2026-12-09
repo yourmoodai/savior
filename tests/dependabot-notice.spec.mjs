@@ -197,6 +197,12 @@ test('backfill dispatches each Dependabot PR independently, including recently c
   assert.deepEqual(f.dispatches,['7','8','9']);
   assert.equal(queries[1].state,'closed');
   assert.ok(Date.parse(queries[1].since) < Date.now());
+  f.context.eventName='push';
+  queries.length=0;
+  f.dispatches.length=0;
+  await notice.enqueue(f);
+  assert.deepEqual(queries.map(query=>query.state),['open']);
+  assert.deepEqual(f.dispatches,['7','8']);
 });
 
 test('lifecycle and review signals use GitHub PR metadata or the run title and verify the author',async()=>{

@@ -119,8 +119,10 @@ async function enqueue({github, context}) {
   }
   const seen = new Set();
   const failures = new Map();
-  const since = new Date(Date.now() - 7*24*60*60*1000).toISOString();
-  for (const filters of [{state:'open'}, {state:'closed', since}]) {
+  const states = [{state:'open'}];
+  if (context.eventName === 'schedule')
+    states.push({state:'closed', since:new Date(Date.now() - 7*24*60*60*1000).toISOString()});
+  for (const filters of states) {
     const query = {...context.repo, creator:'dependabot[bot]', per_page:100, ...filters};
     try {
       for await (const {data} of github.paginate.iterator(github.rest.issues.listForRepo, query)) {
