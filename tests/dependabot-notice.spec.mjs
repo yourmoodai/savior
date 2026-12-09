@@ -219,17 +219,17 @@ test('lifecycle and review signals use GitHub PR metadata or the run title and v
   await notice.enqueue(f);
   run.event='pull_request_target';
   run.display_title='dependabot pr signal #7';
-  run.pull_requests=[{number:9},{number:7}];
+  run.pull_requests=[{number:9}];
   await notice.enqueue(f);
-  run.display_title='dependabot pr signal #8';
+  run.pull_requests=[{number:8},{number:9}];
   await notice.enqueue(f);
   run.display_title='dependabot pr signal #7';
   f.pr.user=actions;
   await notice.enqueue(f);
   run.display_title='not a review signal';
   await notice.enqueue(f);
-  assert.deepEqual(reads,[7,7,7]);
-  assert.deepEqual(f.dispatches,['7','7']);
+  assert.deepEqual(reads,[7,7,7,7]);
+  assert.deepEqual(f.dispatches,['7','7','7']);
 });
 
 test('ambiguous review associations resolve the Dependabot head repository and branch targeting main',async()=>{

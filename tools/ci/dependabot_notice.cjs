@@ -108,11 +108,14 @@ async function enqueue({github, context}) {
     if (!['pull_request_target','pull_request_review'].includes(run.event)) return;
     const associations = run.pull_requests || [];
     let hint;
-    if (associations.length === 1) hint = associations[0].number;
-    else if (run.event === 'pull_request_review') hint = await main_pr_for_review(github, context, run);
-    else hint = Number(/^dependabot pr signal #([1-9]\d*)$/.exec(run.display_title || '')?.[1]);
+    if (run.event === 'pull_request_target')
+      hint = Number(/^dependabot pr signal #([1-9]\d*)$/.exec(run.display_title || '')?.[1]);
+    else if (associations.length === 1) hint = associations[0].number;
+    else {
+      hint = await main_pr_for_review(github, context, run);
+      if (associations.length && !associations.some(pr=>pr.number === hint)) return;
+    }
     if (!Number.isSafeInteger(hint) || hint < 1) return;
-    if (associations.length && !associations.some(pr=>pr.number === hint)) return;
     const {data:pr} = await github.rest.pulls.get({...context.repo, pull_number:hint});
     if (is_dependabot(pr)) await dispatch(pr.number);
     return;
