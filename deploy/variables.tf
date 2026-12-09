@@ -5,12 +5,12 @@ variable "aws_region" {
 }
 
 variable "github_org" {
-  description = "GitHub organization name authorized to assume the OIDC cache role."
+  description = "GitHub OIDC owner segment, either the organization name or name@owner_id for immutable subjects."
   type        = string
 
   validation {
-    condition     = can(regex("^[A-Za-z0-9-]+$", var.github_org))
-    error_message = "github_org must contain only alphanumeric characters and hyphens."
+    condition     = can(regex("^[A-Za-z0-9-]+(@[1-9][0-9]*)?$", var.github_org))
+    error_message = "Use an organization name, optionally followed by @ and the numeric owner ID."
   }
 }
 
@@ -50,6 +50,11 @@ variable "role_name_prefix" {
   description = "IAM role name (or prefix when per-repository roles are enabled)."
   type        = string
   default     = "github-artifact-store"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_+=,.@-]{1,64}$", var.role_name_prefix))
+    error_message = "role_name_prefix must be a valid IAM role name of at most 64 characters."
+  }
 }
 
 variable "create_oidc_provider" {
@@ -59,9 +64,16 @@ variable "create_oidc_provider" {
 }
 
 variable "repositories" {
-  description = "Optional list of repository names for cryptographic per-repo IAM role isolation. When empty, creates a single org-wide role trusting repo:<github_org>/*."
+  description = "Repository subject segments (name or name@repo_id) for isolated roles. An empty set selects an organization-wide role."
   type        = set(string)
   default     = []
+
+  validation {
+    condition = alltrue([
+      for repo in var.repositories : can(regex("^[A-Za-z0-9_.-]+(@[1-9][0-9]*)?$", repo))
+    ])
+    error_message = "Use one repository name per entry, optionally followed by @ and its numeric ID."
+  }
 }
 
 variable "max_session_duration" {

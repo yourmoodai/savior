@@ -14,12 +14,25 @@ This directory contains a generic, parameterized OpenTofu module that provisions
 
 ## Local Usage
 
+Choose the AWS profile and region for the deployment, then run the script from
+the repository root. It displays the caller identity and asks for confirmation
+after planning. An optional tfvars path is relative to the caller's directory.
+
 ```bash
+export AWS_PROFILE=your-deployment-profile
+export AWS_REGION=us-east-1
 cp deploy/terraform.tfvars.example deploy/local.tfvars
 # Edit deploy/local.tfvars with real values (gitignored)
 ./deploy/scripts/apply.sh
 ```
 
-After applying, configure the printed outputs (`bucket_name`, `org_role_arn`) as GitHub organization Actions variables:
-- `ARTIFACT_STORE_BUCKET`
-- `ARTIFACT_STORE_ROLE_ARN`
+The writer roles accept GitHub OIDC subjects for `refs/heads/main`. Set
+`github_org` to the owner segment used in your tokens. For immutable subjects
+this is `owner@owner_id`. For an isolated role, add `repo@repo_id` to
+`repositories`. Legacy subjects use plain owner and repository names. Role
+names and S3 prefixes always use the plain repository name.
+
+Set the GitHub Actions variable `ARTIFACT_STORE_BUCKET` to the `bucket_name`
+output. With an empty repository set, use `org_role_arn` for the organization
+variable `ARTIFACT_STORE_ROLE_ARN`. With isolated roles, set that variable on
+each repository using its entry in `repo_role_arns`.

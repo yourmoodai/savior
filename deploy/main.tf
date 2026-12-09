@@ -1,5 +1,6 @@
 locals {
   use_per_repo_roles = length(var.repositories) > 0
+  repo_subjects      = { for repo in var.repositories : split("@", repo)[0] => repo }
   oidc_provider_arn = (
     var.create_oidc_provider
     ? aws_iam_openid_connect_provider.github[0].arn
@@ -56,7 +57,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "artifact_store" {
     apply_server_side_encryption_by_default {
       sse_algorithm = "AES256"
     }
-    bucket_key_enabled = true
   }
 }
 
@@ -79,7 +79,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "artifact_store" {
   }
 }
 
-# --- Mode A (Default): Single org-wide IAM role trusting repo:<org>/* ---
+# Organization-wide writers must run on main.
 
 data "aws_iam_policy_document" "org_trust" {
   count = local.use_per_repo_roles ? 0 : 1
@@ -102,7 +102,7 @@ data "aws_iam_policy_document" "org_trust" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_org}/*"]
+      values   = ["repo:${var.github_org}/*:ref:refs/heads/main"]
     }
   }
 }
@@ -148,7 +148,7 @@ resource "aws_iam_role_policy" "org_s3_access" {
 # --- Mode B (Optional): Per-repository IAM roles with hard prefix isolation ---
 
 data "aws_iam_policy_document" "repo_trust" {
-  for_each = var.repositories
+  for_each = local.repo_subjects
 
   statement {
     effect  = "Allow"
@@ -166,23 +166,34 @@ data "aws_iam_policy_document" "repo_trust" {
     }
 
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_org}/${each.value}:*"]
+      values   = ["repo:${var.github_org}/${each.value}:ref:refs/heads/main"]
     }
   }
 }
 
 resource "aws_iam_role" "repo_artifact_store" {
-  for_each = var.repositories
+  for_each = local.repo_subjects
 
-  name                 = "${var.role_name_prefix}-${each.value}"
+  name                 = "${var.role_name_prefix}-${each.key}"
   assume_role_policy   = data.aws_iam_policy_document.repo_trust[each.key].json
   max_session_duration = var.max_session_duration
+
+  lifecycle {
+    precondition {
+      condition     = length("${var.role_name_prefix}-${each.key}") <= 64
+      error_message = "The complete per-repository IAM role name must fit within 64 characters."
+    }
+    precondition {
+      condition     = strcontains(var.github_org, "@") == strcontains(each.value, "@")
+      error_message = "The owner and repository subject segments must both use legacy names or both use immutable IDs."
+    }
+  }
 }
 
 data "aws_iam_policy_document" "repo_s3_access" {
-  for_each = var.repositories
+  for_each = local.repo_subjects
 
   statement {
     sid       = "ListRepoPrefix"
@@ -193,7 +204,7 @@ data "aws_iam_policy_document" "repo_s3_access" {
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["${each.value}/*"]
+      values   = ["${each.key}/*"]
     }
   }
 
@@ -205,12 +216,12 @@ data "aws_iam_policy_document" "repo_s3_access" {
       "s3:PutObject",
       "s3:AbortMultipartUpload",
     ]
-    resources = ["${aws_s3_bucket.artifact_store.arn}/${each.value}/*"]
+    resources = ["${aws_s3_bucket.artifact_store.arn}/${each.key}/*"]
   }
 }
 
 resource "aws_iam_role_policy" "repo_s3_access" {
-  for_each = var.repositories
+  for_each = local.repo_subjects
 
   name   = "s3-artifact-store"
   role   = aws_iam_role.repo_artifact_store[each.key].id
