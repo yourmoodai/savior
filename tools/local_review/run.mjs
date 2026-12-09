@@ -2,7 +2,7 @@ import {pathToFileURL} from 'node:url';
 import {agent} from './agent.mjs';
 import {assess} from './assess.mjs';
 import {snapshot,git} from './source.mjs';
-import {get,gh,list,cost_evidence} from './evidence.mjs';
+import {get,gh,list,review_evidence} from './evidence.mjs';
 import {app_client} from './github.mjs';
 import receipt from './receipt.cjs';
 
@@ -14,7 +14,9 @@ function current(pr,original) {
 }
 
 export async function complete({pr,agent,evidence,existing,inspect,write,refresh,reviews,checks}) {
-  const id=receipt_id(pr,evidence.artifact.id,agent.identity);
+  const id=evidence.maintainer
+    ? receipt.maintainer_receipt_id(pr,evidence.maintainer,agent.identity)
+    : receipt_id(pr,evidence.artifact.id,agent.identity);
   let check=existing.find(c=>c.external_id===id && c.app?.id===app_id && c.name===check_name &&
     c.head_sha===pr.head.sha && c.status==='completed' && ['success','failure'].includes(c.conclusion));
   let writer;
@@ -62,11 +64,18 @@ async function main() {
   if (git(['rev-parse','HEAD']).trim()!==pr.base.sha ||
       git(['status','--porcelain','--untracked-files=all','--','tools/local_review','tools/adversarial_reviewer','package.json']).trim())
     throw Error('run from a clean checkout of trusted main');
-  const evidence=cost_evidence(pr);
+  const session_user=()=>JSON.parse(gh(['api','user']));
+  const user=session_user();
+  const permission=()=>get('/collaborators/'+encodeURIComponent(user.login)+'/permission');
+  const maintainer=receipt.maintainer_session(pr,user,permission()) ? user : undefined;
+  const evidence=review_evidence(pr,maintainer);
   const checks=()=>list('/commits/'+pr.head.sha+'/check-runs?filter=all&app_id='+app_id+'&per_page=100','check_runs');
   async function refresh() {
     current(get(path),pr);
-    evidence.revalidate();
+    if (maintainer) {
+      if (session_user().id!==user.id || !receipt.maintainer_session(pr,user,permission()))
+        throw Error('maintainer permission changed');
+    } else evidence.revalidate();
   }
   const check=await complete({pr,agent:reviewer,evidence,existing:checks(),checks,write:app_client.bind(null,true),refresh,
     inspect:()=>assess(snapshot(pr),evidence.claims(),reviewer.infer,console.info,{turns:reviewer.turns}),reviews:()=>list(path+'/reviews?per_page=100')});
