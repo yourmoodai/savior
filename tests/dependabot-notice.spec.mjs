@@ -138,7 +138,7 @@ test('a comment on a later page follows a PR closure during verification',async(
   f.pr.base.ref='main';
   const get=f.github.rest.pulls.get;
   let reads=0;
-  f.github.rest.pulls.get=async()=>{if(++reads===3) f.pr.state='closed'; return get();};
+  f.github.rest.pulls.get=async()=>{if(++reads===2) f.pr.state='closed'; return get();};
   await f.publish();
   assert.match(f.comments[0].body,/inactive/);
   assert.equal(f.comments.length,1);
@@ -154,13 +154,40 @@ test('a moving base is reverified and repeated changes bound the number of attem
     return list(args);
   };
   await f.publish();
-  assert.equal(checks,2);
+  assert.equal(checks,3);
   assert.equal(f.comments.length,1);
   f.submit('owner',2);
   changes=4;
   await assert.rejects(f.publish(),/changed repeatedly/);
-  assert.equal(checks,5);
+  assert.equal(checks,6);
+  assert.match(f.comments[0].body,/could not verify approval/);
+});
+
+test('a dismissal during codeowner lookup invalidates the approval before publication',async()=>{
+  const f=fixture();
+  await f.publish();
+  f.submit('owner',2);
+  const list=f.github.rest.pulls.listFiles;
+  f.github.rest.pulls.listFiles=async args=>{f.reviews[0].state='DISMISSED';return list(args);};
+  await f.publish();
+  assert.match(f.comments[0].body,/waiting for approval/);
   assert.deepEqual(f.edits,[]);
+});
+
+test('a failed PR refresh withdraws an existing approval notice',async()=>{
+  const f=fixture();
+  await f.publish();
+  f.submit('owner',2);
+  await f.publish();
+  assert.match(f.comments[0].body,/approval received/);
+  const read=f.github.rest.pulls.get;
+  let count=0;
+  f.github.rest.pulls.get=async args=>{
+    if (++count===2) throw Error('PR lookup unavailable');
+    return read(args);
+  };
+  await assert.rejects(f.publish(),/PR lookup unavailable/);
+  assert.match(f.comments[0].body,/could not verify approval/);
 });
 
 test('an exhausted verification deadline can still correct an existing approval notice',async t=>{

@@ -13,25 +13,28 @@ async function find_notice(github, thread, request) {
   }
 }
 
+async function effective_reviews(github, pull, request) {
+  const history = [];
+  for await (const rows of request_pages(github.rest.pulls.listReviews, pull, request)) history.push(...rows);
+  return latest_reviews(history);
+}
+
+function review_state(reviews) {
+  return JSON.stringify(reviews.map(({id, state, commit_id, user})=>[id,state,commit_id,user?.id,user?.login,user?.type]));
+}
+
 async function notice_message({github, context}, pr, request) {
   const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
   const revision = `\`${pr.head.sha.slice(0,12)}\``;
   if (pr.state === 'closed' || pr.draft || pr.base.ref !== 'main')
     return {text:'Hosted review is inactive for this pull request. See the [pull request conversation]('+url+').'};
 
-  const history = [];
-  try {
-    for await (const rows of request_pages(github.rest.pulls.listReviews, {...context.repo, pull_number:pr.number}, request))
-      history.push(...rows);
-    const reviews = latest_reviews(history);
-    const policy = await authorization({github, context, options:{request}}, pr, reviews);
-    const message = approval_message(policy, revision, url);
-    if (reviews.some(review=>review.state === 'CHANGES_REQUESTED'))
-      message.text += `\n\n**Changes requested.** Address the findings in the [pull request conversation](${url}).`;
-    return message;
-  } catch (error) {
-    return {error, text:`Savior could not verify approval for ${revision}. See [Checks](${url}/checks).`};
-  }
+  const reviews = await effective_reviews(github, {...context.repo, pull_number:pr.number}, request);
+  const policy = await authorization({github, context, options:{request}}, pr, reviews);
+  const message = approval_message(policy, revision, url);
+  if (reviews.some(review=>review.state === 'CHANGES_REQUESTED'))
+    message.text += `\n\n**Changes requested.** Address the findings in the [pull request conversation](${url}).`;
+  return {...message, reviews:review_state(reviews)};
 }
 
 function approval_message(policy, revision, url) {
@@ -57,25 +60,34 @@ async function publish({github, context}, number) {
   const thread = {...context.repo, issue_number:pr.number};
   const existing = await find_notice(github, thread, discovery);
   const verification = {signal:AbortSignal.timeout(60_000)};
-  let current = await read(verification);
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (!eligible(current)) return;
-    const message = await notice_message({github, context}, current, verification);
-    const body = marker + '\n' + message.text;
-    const publication = {signal:AbortSignal.timeout(30_000)};
-    const fresh = await read(publication);
-    if (fresh.head.sha !== current.head.sha || fresh.base.sha !== current.base.sha || fresh.base.ref !== current.base.ref ||
-        fresh.state !== current.state || fresh.draft !== current.draft) {
+  let current = pr, message;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (!eligible(current)) return;
+      const candidate = await notice_message({github, context}, current, verification);
+      const fresh = await read(verification);
+      const stable = fresh.head.sha === current.head.sha && fresh.base.sha === current.base.sha &&
+        fresh.base.ref === current.base.ref && fresh.state === current.state && fresh.draft === current.draft;
       current = fresh;
-      continue;
+      if (stable && eligible(fresh) && (candidate.reviews === undefined ||
+          candidate.reviews === review_state(await effective_reviews(github, pull, verification)))) {
+        message = candidate;
+        break;
+      }
     }
+    if (!message) throw Error('pr or reviews changed repeatedly while preparing approval notice');
+  } catch (error) {
+    const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}/checks`;
+    const body = marker+`\nSavior could not verify approval. See [Checks](${url}).`;
     if (existing && existing.body !== body)
-      await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request:publication});
-    if (!existing && message.waiting) await create_notice(github, thread, body, publication);
-    if (message.error) throw message.error;
-    return;
+      await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request:{signal:AbortSignal.timeout(30_000)}});
+    throw error;
   }
-  throw Error('pr changed repeatedly while preparing approval notice');
+  const body = marker + '\n' + message.text;
+  const publication = {signal:AbortSignal.timeout(30_000)};
+  if (existing && existing.body !== body)
+    await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request:publication});
+  if (!existing && message.waiting) await create_notice(github, thread, body, publication);
 }
 
 async function create_notice(github, thread, body, request) {
