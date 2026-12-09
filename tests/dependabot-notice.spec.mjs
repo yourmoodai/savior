@@ -246,7 +246,7 @@ test('backfill dispatches each Dependabot PR independently, including recently c
   assert.deepEqual(f.dispatches,['7','8']);
 });
 
-test('lifecycle and review signals use GitHub PR metadata or the run title and verify the author',async()=>{
+test('lifecycle and review signals route GitHub PR metadata to the serialized publisher',async()=>{
   const f=fixture();
   f.context.eventName='workflow_run';
   const run={event:'pull_request_review',pull_requests:[{number:7}],display_title:'dependabot review signal #99',
@@ -269,8 +269,24 @@ test('lifecycle and review signals use GitHub PR metadata or the run title and v
   await notice.enqueue(f);
   run.display_title='not a review signal';
   await notice.enqueue(f);
-  assert.deepEqual(reads,[7,7,7,7]);
-  assert.deepEqual(f.dispatches,['7','7','7']);
+  assert.deepEqual(reads,[]);
+  assert.deepEqual(f.dispatches,['7','7','7','7']);
+  await f.publish();
+  assert.deepEqual(f.comments,[]);
+});
+
+test('a review signal routes an associated PR during a pull lookup outage',async()=>{
+  const f=fixture();
+  await f.publish();
+  f.submit('owner',2);
+  await f.publish();
+  f.context.eventName='workflow_run';
+  f.context.payload={workflow_run:{event:'pull_request_review',pull_requests:[{number:7}]}};
+  f.github.rest.pulls.get=async()=>{throw Error('PR lookup unavailable');};
+  await notice.enqueue(f);
+  assert.deepEqual(f.dispatches,['7']);
+  await assert.rejects(notice.publish(f,f.dispatches[0]),/PR lookup unavailable/);
+  assert.match(f.comments[0].body,/could not verify approval/);
 });
 
 test('ambiguous review associations resolve the Dependabot head repository and branch targeting main',async()=>{

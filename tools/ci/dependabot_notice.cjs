@@ -128,8 +128,7 @@ async function enqueue({github, context}) {
       if (associations.length && !associations.some(pr=>pr.number === hint)) return;
     }
     if (!Number.isSafeInteger(hint) || hint < 1) return;
-    const {data:pr} = await github.rest.pulls.get({...context.repo, pull_number:hint});
-    if (is_dependabot(pr)) await dispatch(pr.number);
+    await dispatch(hint);
     return;
   }
   const seen = new Set();
