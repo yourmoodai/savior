@@ -55,6 +55,33 @@ test('a hosted budget stop leaves validation pending without starting builds',as
   await assert.rejects(execute({github,context,core:{},phase:'finish',binding,results}));
   assert.equal(statuses.at(-1).state,'failure');
 });
+test('the PR readiness row identifies a matrix job cancelled before runner assignment',async()=>{
+  const statuses=[];
+  const job={name:'unit_tests / rust (macos-15)',conclusion:'cancelled',runner_id:0,steps:[]};
+  const github={rest:{pulls:{get:async()=>({data:pr})},actions:{listJobsForWorkflowRunAttempt:'jobs'},
+    repos:{getCombinedStatusForRef:async()=>({data:{statuses:[{context:'pr readiness',target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}]}}),
+      createCommitStatus:async row=>statuses.push(row)}},
+    paginate:async()=>[job]};
+  const finish=()=>execute({github,context,core:{},phase:'finish',binding,
+    results:{admission:{result:'success'},commits:{result:'success'},unit_tests:{result:'cancelled'}}});
+  for (const runner of [undefined,null,'']) {
+    job.runner_name=runner;
+    await assert.rejects(finish(),/macos-15/);
+    assert.match(statuses.at(-1).description,/rust \(macos-15\) cancelled before runner assignment/);
+    assert.equal(statuses.at(-1).state,'failure');
+  }
+  delete job.steps;
+  await assert.rejects(finish(),/macos-15/);
+  assert.match(statuses.at(-1).description,/before runner assignment/);
+  job.steps=[{name:'checkout'}];
+  await assert.rejects(finish(),/macos-15/);
+  assert.doesNotMatch(statuses.at(-1).description,/before runner assignment/);
+  delete job.steps;
+  job.runner_id=123;
+  await assert.rejects(finish(),/macos-15/);
+  assert.doesNotMatch(statuses.at(-1).description,/before runner assignment/);
+});
+
 test('failed and skipped required validation never establish readiness',async()=>{
   for(const failure of ['review','admission','commits','unit_tests']) {
     for(const state of ['failure','cancelled','skipped']) {
@@ -78,10 +105,10 @@ test('native checks accept an independently published local verdict while hosted
     external_id:receipt.maintainer_receipt_id(pull,user,'c'.repeat(64)),output:{text:'verified report'}};
   const review={id:3,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:target.head,body:receipt.marker(check)};
   const statuses=[{context:'pr readiness',state:'pending',target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}];
-  const github={rest:{pulls:{get:async()=>({data:pull}),listReviews:'reviews'},checks:{get:async()=>({data:check}),listForRef:'checks'},
+  const github={rest:{pulls:{get:async()=>({data:pull}),listReviews:'reviews'},actions:{listJobsForWorkflowRunAttempt:'jobs'},checks:{get:async()=>({data:check}),listForRef:'checks'},
     repos:{getCollaboratorPermissionLevel:async()=>({data:{role_name:'admin',user}}),
       getCombinedStatusForRef:async()=>({data:{statuses:[statuses.at(-1)]}}),createCommitStatus:async s=>statuses.push(s)}},
-    paginate:async api=>api==='reviews'?[review]:[check]};
+    paginate:async api=>api==='reviews'?[review]:api==='jobs'?[]:[check]};
   const results={commits:{result:'success'},admission:{result:'success'},unit_tests:{result:'success'}};
   const args={github,context:{...context,ref:'refs/heads/main',payload:{repository:repo}},core:{warning:assert.fail},binding:target,results};
   await execute({...args,phase:'checks'});

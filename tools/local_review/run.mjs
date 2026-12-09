@@ -13,6 +13,22 @@ function current(pr,original) {
     throw Error('PR is stale or ineligible');
 }
 
+function review_summary(result, pr) {
+  const count=result.findings.length;
+  let summary=`${result.coverage.length} files reviewed, ${count} finding${count===1?'':'s'}, ${result.prior.length} prior findings checked.`;
+  const plain=value=>value.replace(/\s+/g,' ').replace(/[&<@>*_~|\[\]\\`#!]/g,c=>'&#'+c.charCodeAt(0)+';');
+  const old=result.findings.some(f=>f.side==='old') && git(['merge-base',pr.base.sha,pr.head.sha]).trim();
+  for (const finding of result.findings) {
+    const sha=finding.side==='old' ? old : pr.head.sha;
+    const path=finding.path.split('/').map(encodeURIComponent).join('/');
+    const url=`https://github.com/${repository}/blob/${sha}/${path}#L${finding.line}`;
+    const item=`\n\n- [${plain(finding.path)}:${finding.line}](<${url}>) — ${plain(finding.reason)}`;
+    if (Buffer.byteLength(summary+item)>60_000) return summary+'\n\nThe full report contains the remaining findings.';
+    summary+=item;
+  }
+  return summary;
+}
+
 export async function complete({pr,agent,evidence,existing,inspect,write,refresh,reviews,checks}) {
   const id=evidence.maintainer
     ? receipt.maintainer_receipt_id(pr,evidence.maintainer,agent.identity)
@@ -27,11 +43,13 @@ export async function complete({pr,agent,evidence,existing,inspect,write,refresh
     const text='```json\n'+report+'\n```';
     if (Buffer.byteLength(text)>65_535) throw Error('report exceeds GitHub check output limit');
     const clean=result.verdict==='approve';
+    const first=result.findings[0];
+    const title=clean?'Approved':`Changes requested · ${first.path}:${first.line} · ${first.reason}`
+      .replace(/\s+/g,' ').slice(0,255).replace(/[\uD800-\uDBFF]$/u,'');
     await refresh();
     writer=await write();
     check=await writer('/check-runs','POST',{name:check_name,head_sha:pr.head.sha,status:'completed',
-      conclusion:clean?'success':'failure',external_id:id,output:{title:clean?'Approved':'Changes requested',
-        summary:result.coverage.length+' files reviewed, '+result.findings.length+' findings, '+result.prior.length+' prior allegations checked.',text}});
+      conclusion:clean?'success':'failure',external_id:id,output:{title,summary:review_summary(result,pr),text}});
   }
   const state=check.conclusion==='success'?'APPROVED':'CHANGES_REQUESTED';
   const stamp=marker(check);
@@ -49,7 +67,12 @@ export async function complete({pr,agent,evidence,existing,inspect,write,refresh
     await refresh();
     writer ||= await write();
     await writer('/pulls/'+pr.number+'/reviews','POST',{commit_id:pr.head.sha,
-      event:state==='APPROVED'?'APPROVE':'REQUEST_CHANGES',body:stamp+'\n'+check.output.summary+' [Review report]('+check.html_url+').'});
+      event:state==='APPROVED'?'APPROVE':'REQUEST_CHANGES',body:stamp+'\n'+check.output.summary+'\n\n[Full review report]('+check.html_url+')'});
+  }
+  if (check.details_url!==check.html_url) {
+    await refresh();
+    writer ||= await write();
+    await writer('/check-runs/'+check.id,'PATCH',{details_url:check.html_url});
   }
   return check;
 }
