@@ -65,6 +65,7 @@ jobs:
     outputs:
       native_required: ${{ steps.impact.outputs.native_required }}
       deploy_only: ${{ steps.impact.outputs.deploy_only }}
+      deploy_changed: ${{ steps.impact.outputs.deploy_changed }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
@@ -89,6 +90,12 @@ jobs:
           BASE_SHA: ${{ steps.context.outputs.base }}
           HEAD_SHA: ${{ steps.context.outputs.head }}
         run: python3 scripts/release/ci_impact.py
+  deploy:
+    if: inputs.windows_transport_only != true && needs.context.outputs.deploy_changed == 'true'
+    needs: context
+    uses: ./.github/workflows/deploy-check.yml
+    with:
+      revision: ${{ inputs.test_sha || github.sha }}
   security:
     if: inputs.windows_transport_only != true && needs.context.outputs.deploy_only != 'true'
     needs: context
@@ -190,7 +197,7 @@ jobs:
       - run: docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace:ro" --entrypoint python3 savior-release-tools -m unittest discover -s scripts/release
   verification:
     if: "!cancelled() && inputs.windows_transport_only != true"
-    needs: [context, tooling, security, coreml, release-tools]
+    needs: [context, tooling, security, coreml, release-tools, deploy]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

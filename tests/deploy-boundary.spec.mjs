@@ -60,6 +60,7 @@ test('the CLI rejects a rename across the deploy boundary', t => {
   writeFileSync(join(cwd,'deploy/staging/check.tftest.hcl'),'account = "123456789012"');
   mkdirSync(join(cwd,'deploy/modules/child'),{recursive:true});
   writeFileSync(join(cwd,'deploy/modules/child/.tofu-child'),'');
+  writeFileSync(join(cwd,'deploy/modules/child/example.tofutest.hcl'),'');
   writeFileSync(join(cwd,'deploy/modules/child/main.tf'),'');
   git('add','deploy');
   git('commit','-qm','nested module');
@@ -76,6 +77,7 @@ test('the CLI rejects a rename across the deploy boundary', t => {
   git('add','deploy/staging/.tofu-root');
   git('commit','-qm','declare provider-free root');
   assert.ok(execFileSync(process.execPath,[cli,'--list-modules'],{cwd,encoding:'utf8'}).includes('deploy/staging\0'));
+  assert.equal(execFileSync(process.execPath,[cli,'--list-child-tests'],{cwd,encoding:'utf8'}),'deploy/modules/child\0');
 });
 
 test('git uses forward slashes and preserves literal filename bytes', () => {

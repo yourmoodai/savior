@@ -69,7 +69,7 @@ function writeGitHubOutput(name, value) {
 
 function main() {
   const args = process.argv.slice(2);
-  if (args[0] === '--check-leaks' || args[0] === '--list-modules') {
+  if (['--check-leaks','--list-modules','--list-child-tests'].includes(args[0])) {
     // Git paths are byte strings. Latin-1 round-trips them through path splitting.
     const entries = execFileSync('git', ['ls-tree', '-rz', 'HEAD', '--', DEPLOY_PREFIX], {...git_options,encoding:'latin1'}).split('\0').filter(Boolean);
     const blobs = new Map();
@@ -80,13 +80,18 @@ function main() {
       blobs.set(path,entry.slice(0,tab).split(' ')[2]);
       return path;
     });
-    if (args[0] === '--list-modules') {
-      const directories = new Set(tracked.filter(file=>/\.(?:tf|tofu)(?:\.json)?$/.test(file)).map(posix.dirname));
+    if (args[0] !== '--check-leaks') {
+      const test_dirs=new Set(tracked.filter(file=>/\.(?:tftest|tofutest)\.(?:hcl|json)$/.test(file)).map(file=>{
+        const dir=posix.dirname(file);
+        return posix.basename(dir)==='tests' ? posix.dirname(dir) : dir;
+      }));
+      const directories = new Set([...test_dirs,...tracked.filter(file=>/\.(?:tf|tofu)(?:\.json)?$|\/\.tofu-(?:root|child)$/.test(file)).map(posix.dirname)]);
       for (const directory of directories) {
         const root=directory==='deploy' || blobs.has(directory+'/.terraform.lock.hcl') || blobs.has(directory+'/.tofu-root');
         const child=blobs.has(directory+'/.tofu-child');
         if (root===child) throw Error('declare '+directory+' as one deployment root (.tofu-root or provider lock) or child module (.tofu-child)');
-        if (root) process.stdout.write(Buffer.from(directory+'\0','latin1'));
+        if (args[0]==='--list-modules' ? root : child && test_dirs.has(directory))
+          process.stdout.write(Buffer.from(directory+'\0','latin1'));
       }
       return;
     }

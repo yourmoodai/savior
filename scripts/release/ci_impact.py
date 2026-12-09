@@ -147,6 +147,10 @@ def main():
     if len(sys.argv) == 2:
         needs = json.loads(os.environ['RESULTS'])
         if sys.argv[1] == 'verification':
+            deploy = needs.pop('deploy')['result']
+            changed = needs['context'].get('outputs', {}).get('deploy_changed')
+            if changed not in ('true','false') or deploy != ('success' if changed == 'true' else 'skipped'):
+                raise ValueError('unexpected deployment verification result')
             check_gate(needs, 'context', ['tooling', 'security'], ['coreml', 'release-tools'])
         elif sys.argv[1] == 'qualification':
             check_gate(needs, 'gate', [], ['build', 'package', 'installed', 'compatibility'])
@@ -160,6 +164,8 @@ def main():
         scope = change_scope(paths)
     with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
         output.write(f'deploy_only={str(scope == "deploy-only").lower()}\n')
+        deploy_changed = paths is None or any(path.startswith('deploy/') for path in paths)
+        output.write(f'deploy_changed={str(deploy_changed).lower()}\n')
         output.write(f'native_required={str(scope == "full").lower()}\n')
         output.write(f'receiver_required={str(receiver_required(paths)).lower()}\n')
     message = 'Full native qualification required.' if scope == 'full' else f'Native qualification skipped for a {scope} change.'

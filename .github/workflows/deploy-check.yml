@@ -23,6 +23,7 @@ jobs:
         run: |
           node scripts/ci/check-deploy-boundary.mjs --check-leaks
           node scripts/ci/check-deploy-boundary.mjs --list-modules > "$RUNNER_TEMP/deploy-modules"
+          node scripts/ci/check-deploy-boundary.mjs --list-child-tests > "$RUNNER_TEMP/deploy-child-tests"
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
         with:
           tofu_wrapper: false
@@ -43,3 +44,7 @@ jobs:
             tflint --chdir="$module" --init
             tflint --chdir="$module"
           done < "$RUNNER_TEMP/deploy-modules"
+          while IFS= read -r -d '' module; do
+            tofu -chdir="$module" init -backend=false
+            tofu -chdir="$module" test
+          done < "$RUNNER_TEMP/deploy-child-tests"
