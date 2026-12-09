@@ -1,4 +1,6 @@
 name: pr review signal
+run-name: >-
+  ${{ github.event.pull_request.user.login == 'dependabot[bot]' && format('dependabot review signal #{0}', github.event.pull_request.number) || format('pr review signal #{0}', github.event.pull_request.number) }}
 on:
   pull_request_review:
     types: [submitted, dismissed, edited]
