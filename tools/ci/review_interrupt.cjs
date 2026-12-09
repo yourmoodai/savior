@@ -66,11 +66,24 @@ async function interrupted_by_controller({github,context,pr,run,cancelled}) {
   return false;
 }
 
+async function validation_jobs({github,context,run}) {
+  const args = {...context.repo,run_id:run.id,per_page:100};
+  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...args,attempt_number:run.run_attempt});
+  const review = job=>job.name === 'review' || job.name.startsWith('review / ');
+  const native = job=>!review(job) && job.name !== 'readiness';
+  if (run.run_attempt === 1 || !jobs.some(review) || jobs.some(native)) return jobs;
+  // Selective review reruns inherit their native checks. A later native attempt supersedes the earlier gate.
+  const history = await github.paginate(github.rest.actions.listJobsForWorkflowRun,{...args,filter:'all'});
+  const prior = history.filter(job=>job.run_id === run.id && job.run_attempt < run.run_attempt && native(job));
+  const last = Math.max(0,...prior.map(job=>job.run_attempt));
+  return jobs.concat(prior.filter(job=>(job.run_attempt === last && job.name === 'required_checks') ||
+    (job.run_attempt === 1 && job.name === 'start')));
+}
+
 async function restore_hosted_review({github,context,pr,run,url}) {
   if (pr.head.repo?.id !== repo_id || pr.base.repo?.id !== repo_id || run.status !== 'completed') return false;
   const args = {...context.repo,run_id:run.id};
-  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
-    {...args,attempt_number:run.run_attempt,per_page:100});
+  const jobs = await validation_jobs({github,context,run});
   const scope = jobs.find(job=>job.name === 'review / scope') || jobs.find(job=>job.name === 'review');
   const cancelled = jobs.find(job=>['review','review / scope','review / code review'].includes(job.name) && job.conclusion === 'cancelled');
   if (!scope || !cancelled || !jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) return false;
@@ -100,4 +113,4 @@ async function restore_hosted_review({github,context,pr,run,url}) {
   return true;
 }
 
-module.exports = {verify,update_notice,restore_hosted_review};
+module.exports = {verify,update_notice,validation_jobs,restore_hosted_review};

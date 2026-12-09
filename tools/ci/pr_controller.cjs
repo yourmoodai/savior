@@ -1,6 +1,6 @@
 const {authorization} = require('./review_policy.cjs');
 const {publish_local_readiness} = require('./pr_validation.cjs');
-const {restore_hosted_review} = require('./review_interrupt.cjs');
+const {restore_hosted_review,validation_jobs} = require('./review_interrupt.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
 
@@ -71,8 +71,7 @@ module.exports = async function reconcile({github, context, core}) {
       const {data:observed} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:latest.id});
       if (observed.run_attempt !== latest.run_attempt || observed.status !== 'completed') continue;
       if (approval_id && !changes_requested && (!signal || signal === approval_id)) {
-        const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
-          {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
+        const jobs=await validation_jobs({github,context,run:latest});
         if (jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) {
           try {
             if (await publish_local_readiness({github,context,pr,target:{head:pr.head.sha,base:pr.base.sha},url,
@@ -88,7 +87,10 @@ module.exports = async function reconcile({github, context, core}) {
     }
     const accepted_id=local_id || /^required checks passed with local review ([1-9]\d*)$/.exec(status?.description)?.[1];
     async function revoke_local_success() {
-      if (status?.state === 'success' && accepted_id)
+      if (status?.state !== 'success' || !accepted_id) return;
+      const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
+      const current=combined.statuses.find(row=>row.context === 'pr readiness');
+      if (current?.state === 'success' && current.target_url === status.target_url && current.description === status.description)
         await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
           state:'pending',description:'local approval requires verification',target_url:url});
     }
@@ -139,8 +141,7 @@ module.exports = async function reconcile({github, context, core}) {
     }
     if (latest && !local_id && !changes_requested && approval_id && (!signal || signal===approval_id) &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
-      const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
-        {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
+      const jobs=await validation_jobs({github,context,run:latest});
       const gate=jobs.find(job=>job.name==='required_checks');
       if (gate?.conclusion==='success' && (status?.target_url===url ||
           (status?.target_url===pr_url && status.state==='pending'))) {

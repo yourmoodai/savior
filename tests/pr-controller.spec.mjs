@@ -356,6 +356,13 @@ test('a local verdict arriving before, during or after tests uses the same valid
       await reconcile(f);
       assert.equal(f.statuses.at(-1),reservation);
       run.run_attempt=2;
+      const old_pages=f.github.paginate;
+      f.github.rest.actions.listJobsForWorkflowRun='history';
+      f.github.paginate=async(method,args)=>{
+        if (method==='jobs' && args.attempt_number===2) return [{name:'review / scope'}, {name:'readiness'}];
+        if (method==='history') return [{...gate,run_id:12,run_attempt:1}];
+        return old_pages(method,args);
+      };
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'success');
       assert.equal(f.statuses.at(-1).target_url,next);
