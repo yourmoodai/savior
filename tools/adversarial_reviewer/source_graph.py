@@ -15,7 +15,8 @@ import native_loader
 from rust_evidence import RustImports, cc_sources, use_bindings, use_paths
 from rust_macros import MacroDependencies
 from javascript_evidence import declaration, deferred_body, import_bindings
-from python_evidence import namespace_accesses, namespace_alias, passive_decorators, passive_definition
+from python_evidence import (decorator_lookup_sites, file_loader_sites, namespace_accesses,
+                             namespace_alias, passive_decorators, passive_definition)
 
 snapshots = ContextVar('review_snapshots', default=None)
 EXTENSIONS = {'.py': 'python', '.rs': 'rust', '.js': 'javascript', '.mjs': 'javascript',
@@ -63,6 +64,7 @@ def git_snapshots(base, head):
 class GitSnapshot:
     def __init__(self, revision, files, modes, excluded=()):
         self.revision, self.files, self.cache = revision, files, {}
+        self.blob_ids = files
         self.modes = modes
         self.excluded = frozenset(excluded)
 
@@ -83,6 +85,8 @@ class GitSnapshot:
 
 
 class MemorySnapshot:
+    blob_ids = None
+
     def __init__(self, files):
         self.files = files
         self.excluded = frozenset()
@@ -319,6 +323,10 @@ class Graph:
         nodes = []
         aliases = {name for n in root.named_children if (name := namespace_alias(n))} if language == 'python' else set()
         wrappers = passive_decorators(root, self.sources[side].files, path, walk) if language == 'python' else set()
+        loaders = file_loader_sites(root, self.sources[side], path, walk, parser) if language == 'python' else {}
+        resolved = set(loaders)
+        if language == 'python':
+            resolved.update(decorator_lookup_sites(root, self.sources[side], path, walk, parser))
         for node, scope in declarations(root, language, wrappers=wrappers):
             if node.type in ('comment', 'line_comment', 'block_comment'):
                 continue
@@ -474,11 +482,13 @@ class Graph:
             # (including aliases passed as values) conservative outside imports.
             executable_refs = {n.text.decode() for n in members
                                if n.type in ('identifier', 'type_identifier')
+                               and n not in resolved
                                and not any(parent.type in ('import_statement', 'import_from_statement')
                                            for parent in ancestors(n))
                                and not (n.parent is not None and n.parent.type == 'attribute'
                                         and n.parent.child_by_field_name('attribute') == n)}
             dynamic |= bool(executable_refs & reflective_names)
+            imported_modules.update(loaders[n] for n in members if n in loaders)
             for call in members:
                 function = call.child_by_field_name('function') if call.type in ('call', 'call_expression') else None
                 if function is not None and function.text.decode() in parameters:
@@ -546,6 +556,8 @@ class Graph:
                     init = replace(init, text=data[node.start_byte:consequence.start_byte].decode(),
                         end=consequence.start_point.row+1, refs=set(), imports='', dynamic=False, limitations=[])
                 self.nodes[init.id] = init
+                if imported_modules:
+                    self.imported_modules[init.id] = imported_modules
                 for item in (evidence, init):
                     relevant = members if item.text == text else [n for n in members if n.end_byte <= node.start_byte + len(item.text.encode())]
                     self.namespace_uses[item.id] = {name: namespace_accesses(relevant, name) for name in aliases & item.refs}

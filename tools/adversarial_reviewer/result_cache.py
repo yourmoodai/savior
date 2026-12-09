@@ -11,7 +11,8 @@ ROOT = Path(__file__).parent
 ASSESSMENT_SOURCES = (
     'result_cache.py', 'adversarial_review.py', 'adaptive_review.py', 'chunk_plan.py',
     'source_graph.py', 'source_context.py', 'python_evidence.py', 'javascript_evidence.py',
-    'lockfile_evidence.py', 'rust_evidence.py', 'rust_macros.py', 'review_plan.py',
+    'native_loader.py', 'research_import_inputs.json', 'lockfile_evidence.py',
+    'rust_evidence.py', 'rust_macros.py', 'review_plan.py',
     'verification.py', 'requirements.txt', 'bedrock_client.py', 'prompt_profiles.py',
     'evidence.py', 'runtime_facts.py', 'qualify.py', 'evaluate_model.py',
     'model_catalog.py', 'models.json', 'routing.json', 'egm.py', 'chat_transport.py',
