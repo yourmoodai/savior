@@ -5,6 +5,7 @@ import {posix} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const DEPLOY_PREFIX = 'deploy/';
+const git_options = {encoding:'utf8',maxBuffer:64*1024*1024}; // 64 MiB, matching trusted admission.
 const AWS_ACCOUNT_ID_RE = /\b\d{12}\b/;
 
 export function classifyChangedFiles(files) {
@@ -69,15 +70,21 @@ function writeGitHubOutput(name, value) {
 function main() {
   const args = process.argv.slice(2);
   if (args[0] === '--check-leaks' || args[0] === '--list-modules') {
-    const tracked = execFileSync('git', ['ls-tree', '-rz', '--name-only', 'HEAD', '--', DEPLOY_PREFIX], {encoding: 'utf8'})
-      .split('\0')
-      .filter(Boolean);
+    const entries = execFileSync('git', ['ls-tree', '-rz', 'HEAD', '--', DEPLOY_PREFIX], git_options).split('\0').filter(Boolean);
+    const tracked = entries.map(entry=>{
+      const tab=entry.indexOf('\t');
+      const path=entry.slice(tab+1);
+      if (!/^100(?:644|755) blob /.test(entry)) throw Error('deployment files must be regular files: '+path);
+      return path;
+    });
     if (args[0] === '--list-modules') {
-      const directories = new Set(tracked.filter(file=>/\.(?:tf|tofu)(?:\.json)?$/.test(file)).map(posix.dirname));
+      // modules/ and tests/ contain child configurations supplied by their root.
+      const directories = new Set(tracked.filter(file=>/\.(?:tf|tofu)(?:\.json)?$/.test(file) &&
+        !/\/(?:modules|tests)\//.test(file)).map(posix.dirname));
       for (const directory of directories) process.stdout.write(directory+'\0');
       return;
     }
-    const violations = checkDeployLeaks(tracked,file=>execFileSync('git', ['show','HEAD:'+file], {encoding:'utf8'}));
+    const violations = checkDeployLeaks(tracked,file=>execFileSync('git', ['show','HEAD:'+file], git_options));
     if (violations.length > 0) {
       for (const violation of violations) {
         console.error(`error: ${violation}`);
@@ -94,7 +101,7 @@ function main() {
   const output = execFileSync(
     'git',
     ['diff', '--no-renames', '--name-only', '-z', `${baseRef}...${headRef}`, '--'],
-    {encoding: 'utf8'},
+    git_options,
   );
   const files = output.split('\0').filter(Boolean);
   const result = classifyChangedFiles(files);

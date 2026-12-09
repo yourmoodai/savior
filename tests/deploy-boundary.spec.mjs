@@ -57,6 +57,8 @@ test('the CLI rejects a rename across the deploy boundary', t => {
   mkdirSync(join(cwd,'deploy/staging'));
   writeFileSync(join(cwd,'deploy/staging/main.tf.json'),'{}');
   writeFileSync(join(cwd,'deploy/staging/check.tftest.hcl'),'account = "123456789012"');
+  mkdirSync(join(cwd,'deploy/modules/child'),{recursive:true});
+  writeFileSync(join(cwd,'deploy/modules/child/main.tf'),'');
   git('add','deploy');
   git('commit','-qm','nested module');
   writeFileSync(join(cwd,'deploy/staging/check.tftest.hcl'),'');

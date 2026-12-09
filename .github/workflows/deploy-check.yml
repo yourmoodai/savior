@@ -39,6 +39,7 @@ jobs:
           while IFS= read -r -d '' module; do
             tofu -chdir="$module" init -backend=false
             tofu -chdir="$module" validate
+            tofu -chdir="$module" test
             tflint --chdir="$module" --init
             tflint --chdir="$module"
           done < "$RUNNER_TEMP/deploy-modules"
