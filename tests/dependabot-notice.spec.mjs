@@ -142,3 +142,21 @@ test('review signals use GitHub PR metadata or the run title and verify the auth
   await notice.enqueue(f);
   assert.deepEqual(f.dispatches,['7','7']);
 });
+
+test('backfill continues to other open and closed PRs after a dispatch or listing fails',async()=>{
+  for (const failure of ['dispatch','listing']) {
+    const f=fixture();
+    f.context.eventName='schedule';
+    f.github.paginate={iterator:async function* (_method,{state}) {
+      const numbers=state==='open'?[7,8]:[9];
+      yield {data:numbers.map(number=>({number,user:dependabot,pull_request:{}}))};
+      if (state==='open' && failure==='listing') throw Error('list unavailable');
+    }};
+    f.github.rest.actions.createWorkflowDispatch=async ({inputs})=>{
+      if (failure==='dispatch' && inputs.pr_number==='7') throw Error('dispatch unavailable');
+      f.dispatches.push(inputs.pr_number);
+    };
+    await assert.rejects(notice.enqueue(f),failure==='dispatch' ? /#7 \(dispatch unavailable\)/ : /open PR listing \(list unavailable\)/);
+    assert.deepEqual(f.dispatches,failure==='dispatch'?['8','9']:['7','8','9']);
+  }
+});

@@ -76,17 +76,29 @@ async function enqueue({github, context}) {
     return;
   }
   const seen = new Set();
+  const failures = new Map();
   const since = new Date(Date.now() - 7*24*60*60*1000).toISOString();
   for (const filters of [{state:'open'}, {state:'closed', since}]) {
     const query = {...context.repo, creator:'dependabot[bot]', per_page:100, ...filters};
-    for await (const {data} of github.paginate.iterator(github.rest.issues.listForRepo, query)) {
-      for (const issue of data) {
-        if (!issue.pull_request || !is_dependabot(issue) || seen.has(issue.number)) continue;
-        seen.add(issue.number);
-        await dispatch(issue.number);
+    try {
+      for await (const {data} of github.paginate.iterator(github.rest.issues.listForRepo, query)) {
+        for (const issue of data) {
+          if (!issue.pull_request || !is_dependabot(issue) || seen.has(issue.number)) continue;
+          try {
+            await dispatch(issue.number);
+            seen.add(issue.number);
+            failures.delete('#'+issue.number);
+          } catch (error) {
+            failures.set('#'+issue.number, error.message);
+          }
+        }
       }
+    } catch (error) {
+      failures.set(filters.state+' PR listing', error.message);
     }
   }
+  if (failures.size) throw Error('notice backfill failed for ' +
+    [...failures].map(([target,reason])=>target+' ('+reason+')').join(', '));
 }
 
 module.exports = {publish, enqueue};
