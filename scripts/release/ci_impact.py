@@ -29,7 +29,7 @@ CI_FILES = {'.github/dependabot.yml', '.github/CODEOWNERS', 'AGENTS.md',
 
 
 def change_scope(paths):
-    if paths and all(path.startswith('deploy/') for path in paths):
+    if paths and all(path == 'deploy' or path.startswith('deploy/') for path in paths):
         return 'deploy-only'
     if paths and all(path in DOC_FILES or path.startswith('docs/') and path.endswith('.md')
                      or path.startswith('.github/ISSUE_TEMPLATE/') for path in paths):

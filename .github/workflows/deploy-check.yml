@@ -41,6 +41,7 @@ jobs:
           touch "$RUNNER_TEMP/validated-children"
           while IFS= read -r -d '' module; do
             tofu -chdir="$module" init -backend=false
+            git diff --exit-code HEAD -- "$module/.terraform.lock.hcl"
             tofu -chdir="$module" validate
             if [[ -f "$module/.terraform/modules/modules.json" ]]; then
               jq -j '.Modules[] | select(.Key != "") | .Dir, "\u0000"' "$module/.terraform/modules/modules.json" |
