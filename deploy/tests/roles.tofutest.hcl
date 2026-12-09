@@ -5,8 +5,9 @@ mock_provider "aws" {
 }
 
 variables {
-  github_org  = "example@123"
-  bucket_name = "example-test-cache"
+  expected_account_id = format("%012d", 0)
+  github_org          = "example@123"
+  bucket_name         = "example-test-cache"
 }
 
 run "org_role" {

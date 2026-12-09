@@ -1,3 +1,12 @@
+variable "expected_account_id" {
+  description = "AWS account selected for this deployment. The apply script reads this from STS."
+  type        = string
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.expected_account_id))
+    error_message = "expected_account_id must be a 12-digit AWS account ID."
+  }
+}
+
 variable "aws_region" {
   description = "AWS region for the artifact store S3 bucket."
   type        = string

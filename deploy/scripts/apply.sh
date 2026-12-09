@@ -49,6 +49,13 @@ read -r account arn <<< "$identity"
 [[ "$account" =~ ^[0-9]{12}$ && -n "$arn" ]] || { echo "error: invalid aws caller identity" >&2; exit 1; }
 printf '%s\n' "$arn"
 STATE_FILE="${TFVARS_FILE}.${account}.${AWS_REGION}.tfstate"
+check_state_paths() {
+  if [[ -L "$STATE_FILE" || -L "$STATE_FILE.backup" ]]; then
+    echo "error: deployment state and backup paths must not be symbolic links" >&2
+    exit 1
+  fi
+}
+check_state_paths
 vars_dir="$(dirname -- "$TFVARS_FILE")"
 if discovery="$(LC_ALL=C git -C "$vars_dir" rev-parse --is-inside-work-tree 2>&1)"; then
   for private_file in "$TFVARS_FILE" "$STATE_FILE" "$STATE_FILE.backup"; do
@@ -81,7 +88,8 @@ trap 'rm -f "$PLAN_FILE"' EXIT
 
 echo
 echo "Planning infrastructure changes..."
-tofu -chdir="$DEPLOY_DIR" plan -state="$STATE_FILE" -var-file="$TFVARS_FILE" -var="aws_region=$AWS_REGION" -out="$PLAN_FILE"
+tofu -chdir="$DEPLOY_DIR" plan -state="$STATE_FILE" -var-file="$TFVARS_FILE" \
+  -var="aws_region=$AWS_REGION" -var="expected_account_id=$account" -out="$PLAN_FILE"
 
 echo
 read -r -p "Apply this plan? Type 'apply' to continue: " confirm
@@ -90,4 +98,5 @@ if [[ "$confirm" != "apply" ]]; then
   exit 0
 fi
 
+check_state_paths
 tofu -chdir="$DEPLOY_DIR" apply -state="$STATE_FILE" "$PLAN_FILE"
