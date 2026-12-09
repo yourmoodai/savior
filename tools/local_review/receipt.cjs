@@ -15,8 +15,7 @@ function is_review_bot(user) {
 function run_base(artifact,run,pr) {
   if (artifact.workflow_run?.repository_id!==repo_id || run.id!==artifact.workflow_run.id ||
       !trusted_run(run,repository,'main') || !['workflow_dispatch','pull_request_target'].includes(run.event) ||
-      run.path!=='.github/workflows/pr-validation.yml' ||
-      run.status!=='completed') return null;
+      run.path!=='.github/workflows/pr-validation.yml') return null;
   const titleMatches = base => run.display_title === 'pr validation #'+pr.number ||
     run.display_title === `pr validation #${pr.number} ${pr.head.sha} ${base}`;
   if (run.event==='workflow_dispatch')
@@ -28,7 +27,7 @@ function run_base(artifact,run,pr) {
 
 function cost_run(artifact,run,pr) {
   const base=run_base(artifact,run,pr);
-  if (!base || artifact.expired || artifact.size_in_bytes>1_000_000) throw Error('trusted completed cost stop required');
+  if (!base || artifact.expired || artifact.size_in_bytes>1_000_000) throw Error('trusted cost stop required');
   return base;
 }
 
@@ -36,7 +35,19 @@ function receipt_id(pr,artifact,config) {
   return ['v1',pr.number,pr.base.sha,pr.head.sha,artifact,config].join('/');
 }
 
+function maintainer_receipt_id(pr,user,config) {
+  return ['v2',pr.number,pr.base.sha,pr.head.sha,user.id,user.login,config].join('/');
+}
+
+function maintainer_session(pr, user, permission) {
+  return pr.head.repo?.id===repo_id && pr.base.repo?.id===repo_id && user?.type==='User' &&
+    Number.isSafeInteger(user.id) && user.id>0 && permission.user?.id===user.id &&
+    ['admin','maintain'].includes(permission.role_name || permission.permission);
+}
+
 function receipt_binding(value) {
+  const direct=/^v2\/([1-9]\d*)\/([a-f0-9]{40})\/([a-f0-9]{40})\/([1-9]\d*)\/([a-zA-Z0-9_-]+)\/([a-f0-9]{64})$/.exec(value);
+  if (direct) return {pr:Number(direct[1]),base:direct[2],head:direct[3],user_id:Number(direct[4]),login:direct[5]};
   const match=/^v1\/([1-9]\d*)\/([a-f0-9]{40})\/([a-f0-9]{40})\/([1-9]\d*)\/([a-f0-9]{64})$/.exec(value);
   if (!match) throw Error('invalid local review receipt');
   return {pr:Number(match[1]),base:match[2],head:match[3],artifact_id:Number(match[4])};
@@ -47,10 +58,10 @@ function marker(check) {
 }
 
 function assert_no_conflict(checks,reviews,pr) {
-  const prefix=['v1',pr.number,pr.base.sha,pr.head.sha,''].join('/');
+  const revision=[pr.number,pr.base.sha,pr.head.sha,''].join('/');
   for (const check of checks) {
     if (check.app?.id!==app_id || check.name!==check_name || check.head_sha!==pr.head.sha ||
-        check.conclusion!=='failure' || !check.external_id?.startsWith(prefix)) continue;
+        check.conclusion!=='failure' || !['v1/','v2/'].some(v=>check.external_id?.startsWith(v+revision))) continue;
     const dismissed=reviews.some(r=>r.state==='DISMISSED' && is_review_bot(r.user) &&
       r.commit_id===pr.head.sha && r.body?.startsWith(marker(check)));
     if (!dismissed) throw Error('conflicting local review requires resolution');
@@ -64,7 +75,8 @@ async function validate_check({github,context,pr,id}) {
 }
 
 async function validate_receipt({github,context,pr,id}) {
-  if (context.ref!=='refs/heads/main' || context.payload.repository?.id!==repo_id || !/^[1-9]\d*$/.test(id))
+  if (context.ref!=='refs/heads/main' || context.payload.repository?.id!==repo_id ||
+      pr.head.repo?.id!==repo_id || pr.base.repo?.id!==repo_id || !/^[1-9]\d*$/.test(id))
     throw Error('invalid local review target');
   const {data:check} = await github.rest.checks.get({...context.repo,check_run_id:Number(id)});
   const binding=receipt_binding(check.external_id);
@@ -73,6 +85,12 @@ async function validate_receipt({github,context,pr,id}) {
       check.app?.id !== app_id || check.name !== check_name || check.head_sha !== pr.head.sha ||
       check.status !== 'completed' || check.conclusion !== 'success' || !check.output?.text)
     throw Error('current successful local App check required');
+  if (binding.login) {
+    const {data:permission}=await github.rest.repos.getCollaboratorPermissionLevel({...context.repo,username:binding.login});
+    if (binding.user_id!==permission.user?.id || !maintainer_session(pr,permission.user,permission))
+      throw Error('current same-repository maintainer review required');
+    return marker(check);
+  }
   const {data:artifact} = await github.rest.actions.getArtifact({...context.repo,artifact_id:Number(artifact_id)});
   const {data:run} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:artifact.workflow_run.id});
   if (cost_run(artifact,run,pr)!==pr.base.sha) throw Error('stale budget-stop workflow');
@@ -81,4 +99,10 @@ async function validate_receipt({github,context,pr,id}) {
   return marker(check);
 }
 
-module.exports = {repository,repo_id,app_id,is_review_bot,latest_reviews,check_name,sha256,run_base,cost_run,receipt_id,receipt_binding,marker,assert_no_conflict,validate_receipt,validate_check};
+function approval_id(reviews,pr) {
+  const review=latest_reviews(reviews).find(row=>is_review_bot(row.user));
+  return review?.state==='APPROVED' && review.commit_id===pr.head.sha
+    ? /^<!-- savior-local-review:([1-9]\d*):/.exec(review.body || '')?.[1] : undefined;
+}
+
+module.exports = {repository,repo_id,app_id,is_review_bot,latest_reviews,check_name,sha256,run_base,cost_run,receipt_id,maintainer_receipt_id,maintainer_session,approval_id,receipt_binding,marker,assert_no_conflict,validate_receipt,validate_check};
