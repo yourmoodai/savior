@@ -126,8 +126,7 @@ module.exports = async function reconcile({github, context, core}) {
     }
     if (!policy.authorized || dispatched) continue;
     const local_review = reviews.find(row=>receipt.is_review_bot(row.user) && row.commit_id === pr.head.sha);
-    if (!requested && !signal && latest?.status === 'completed' && !local_id &&
-        ['DISMISSED','APPROVED'].includes(local_review?.state)) {
+    if (!requested && !signal && latest?.status === 'completed' && !local_id && local_review) {
       try {
         if (await restore_hosted_review({github,context,pr,run:latest,url})) {
           dispatched = true;

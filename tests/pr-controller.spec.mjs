@@ -85,6 +85,12 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   await reconcile(f);
   assert.deepEqual(calls,[]);
   f.context.payload.inputs={};
+  context.ref='refs/heads/main';
+  context.payload.repository={id:repo_id};
+  reviews[0]={...dismissed,state:'CHANGES_REQUESTED',body:'<!-- savior-local-review:77:digest -->'};
+  github.rest.checks.get=async()=>({data:{id:77,app:{id:receipt.app_id},name:receipt.check_name,
+    head_sha:pr.head.sha,status:'completed',conclusion:'failure',output:{text:'verified report'},
+    external_id:receipt.maintainer_receipt_id(pr,{id:5,login:'former-maintainer'},'e'.repeat(64))}});
   await reconcile(f);
   assert.deepEqual(calls,[10]);
   assert.equal(f.statuses.at(-1).target_url,url.replace('/attempts/1','/attempts/2'));

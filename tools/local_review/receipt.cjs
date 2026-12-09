@@ -28,7 +28,7 @@ function run_base(artifact,run,pr) {
 
 function cost_run(artifact,run,pr) {
   const base=run_base(artifact,run,pr);
-  if (!base || artifact.expired || artifact.size_in_bytes>1_000_000) throw Error('trusted cost stop required');
+  if (!base || artifact.expired || artifact.size_in_bytes>1_000_000) throw new InvalidReviewReceipt('trusted cost stop required');
   return base;
 }
 
@@ -50,7 +50,7 @@ function receipt_binding(value) {
   const direct=/^v2\/([1-9]\d*)\/([a-f0-9]{40})\/([a-f0-9]{40})\/([1-9]\d*)\/([a-zA-Z0-9_-]+)\/([a-f0-9]{64})$/.exec(value);
   if (direct) return {pr:Number(direct[1]),base:direct[2],head:direct[3],user_id:Number(direct[4]),login:direct[5]};
   const match=/^v1\/([1-9]\d*)\/([a-f0-9]{40})\/([a-f0-9]{40})\/([1-9]\d*)\/([a-f0-9]{64})$/.exec(value);
-  if (!match) throw Error('invalid local review receipt');
+  if (!match) throw new InvalidReviewReceipt('invalid local review receipt');
   return {pr:Number(match[1]),base:match[2],head:match[3],artifact_id:Number(match[4])};
 }
 
@@ -85,7 +85,7 @@ async function validate_receipt({github,context,pr,id}, conclusion='success') {
   if (binding.pr!==pr.number || binding.base!==pr.base.sha || binding.head!==pr.head.sha || check.id!==Number(id) ||
       check.app?.id !== app_id || check.name !== check_name || check.head_sha !== pr.head.sha ||
       check.status !== 'completed' || check.conclusion !== conclusion || !check.output?.text)
-    throw Error('current matching local App check required');
+    throw new InvalidReviewReceipt('current matching local App check required');
   if (binding.login) {
     const {data:permission}=await github.rest.repos.getCollaboratorPermissionLevel({...context.repo,username:binding.login});
     if (binding.user_id!==permission.user?.id || !maintainer_session(pr,permission.user,permission))
@@ -93,8 +93,9 @@ async function validate_receipt({github,context,pr,id}, conclusion='success') {
     return marker(check);
   }
   const {data:artifact} = await github.rest.actions.getArtifact({...context.repo,artifact_id:Number(artifact_id)});
+  if (artifact.expired) throw new InvalidReviewReceipt('trusted cost stop required');
   const {data:run} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:artifact.workflow_run.id});
-  if (cost_run(artifact,run,pr)!==pr.base.sha) throw Error('stale budget-stop workflow');
+  if (cost_run(artifact,run,pr)!==pr.base.sha) throw new InvalidReviewReceipt('stale budget-stop workflow');
   const archive = await github.rest.actions.downloadArtifact({...context.repo,artifact_id:artifact.id,archive_format:'zip'});
   verify_archive(Buffer.from(archive.data),artifact,pr,repository);
   return marker(check);

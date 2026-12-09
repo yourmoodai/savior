@@ -139,6 +139,13 @@ test('native checks accept an independently published local verdict while hosted
   github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'read',user}});
   assert.equal(await receipt.current_verdict({...control,pr:pull}),undefined);
   github.rest.repos.getCollaboratorPermissionLevel=permission;
+  const direct_id=check.external_id;
+  check.external_id=receipt.receipt_id(pull,7,'c'.repeat(64));
+  github.rest.actions.getArtifact=async()=>({data:{expired:true}});
+  assert.equal(await receipt.current_verdict({...control,pr:pull}),undefined);
+  github.rest.actions.getArtifact=async()=>{throw Error('gateway unavailable');};
+  await assert.rejects(receipt.current_verdict({...control,pr:pull}),/gateway unavailable/);
+  check.external_id=direct_id;
   const hosted={id:4,user:{id:11,type:'Bot',login:'github-actions[bot]'},state:'CHANGES_REQUESTED',commit_id:target.head};
   reviews.push(hosted);
   delete outputs.group;
