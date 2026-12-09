@@ -40,14 +40,17 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   const jobs=[{id:10,name:'review / scope',conclusion:'success'},{id:11,name:'review / code review',conclusion:'cancelled',completed_at:'2026-12-09T00:00:10Z'},
     {id:12,name:'required_checks',conclusion:'success'}];
   const reviews=[{id:3,user:{type:'Bot',id:360859138},state:'DISMISSED',commit_id:pr.head.sha}];
-  github.rest.checks={listForRef:'checks'};
+  github.rest.checks={listForRef:'checks',listAnnotations:'annotations'};
   Object.assign(github.rest.actions,{listJobsForWorkflowRunAttempt:'jobs',getJobForWorkflowRun:async()=>({data:{name,run_id:controller.id,created_at:'2026-12-09T00:00:05Z'}}),
     getWorkflowRun:async({run_id})=>({data:run_id===controller.id?controller:run})});
+  const annotations=[{path:'.github',annotation_level:'failure',message:'The operation was canceled.'}];
   const proofs=[proof], calls=[];
-  github.paginate=async key=>({jobs,reviews,checks:proofs,runs:[run],pulls:[pr]}[key] || []);
+  github.paginate=async key=>({jobs,reviews,annotations,checks:proofs,runs:[run],pulls:[pr]}[key] || []);
   github.request=async(route,q)=>{assert.equal(route,'POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun');assert.match(f.statuses.at(-1).target_url,/attempts\/2$/);calls.push(q.job_id);};
   f.statuses.push({context:'pr readiness',state:'failure',target_url:url});
   const restore=()=>interrupt.restore_hosted_review({github,context,pr,run,url});
+  assert.equal(await restore(),false);
+  annotations.push({...annotations[0],message:'Canceling since a higher priority waiting request for hosted-code-review-30-1 exists'});
   controller.path='.github/workflows/other.yml';
   assert.equal(await restore(),false);
   controller.path='.github/workflows/pr-controller.yml';
@@ -64,6 +67,7 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   assert.deepEqual(calls,[10]);
   assert.deepEqual(f.dispatches,[]);
   assert.equal(f.statuses.at(-1).state,'error');
+  f.statuses.at(-1).created_at=new Date().toISOString();
   f.context.payload.inputs={pr_number:'1'};
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
@@ -307,6 +311,14 @@ test('a local verdict arriving before, during or after tests uses the same valid
       gate.conclusion=conclusion;
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,conclusion==='success'?'success':'pending');
+    }
+    for (const recovery of ['pending','error']) {
+      f.statuses.push({context:'pr readiness',state:recovery,description:recovery==='pending'
+        ? 'restoring hosted code review after local handoff' : 'hosted review recovery needs a maintainer retry',
+        target_url:url.replace('attempts/1','attempts/2'),created_at:new Date().toISOString()});
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'success');
+      assert.equal(f.statuses.at(-1).target_url,url);
     }
     f.context.payload.inputs={};
     const count=f.statuses.length;

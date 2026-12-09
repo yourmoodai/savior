@@ -44,7 +44,12 @@ async function update_notice({github,context,core}) {
 }
 
 async function interrupted_by_controller({github,context,pr,run,cancelled}) {
-  const name = `interrupt hosted-code-review-${run.id}-${run.run_attempt}`;
+  const group = `hosted-code-review-${run.id}-${run.run_attempt}`;
+  const annotations = await github.paginate(github.rest.checks.listAnnotations,
+    {...context.repo,check_run_id:cancelled.id,per_page:100});
+  const reason = 'Canceling since a higher priority waiting request for '+group+' exists';
+  if (!annotations.some(row=>row.path === '.github' && row.annotation_level === 'failure' && row.message === reason)) return false;
+  const name = 'interrupt '+group;
   const checks = await github.paginate(github.rest.checks.listForRef,{...context.repo,ref:pr.base.sha,
     check_name:name,filter:'all',per_page:100});
   for (const check of checks) {

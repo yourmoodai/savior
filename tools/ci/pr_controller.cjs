@@ -64,9 +64,20 @@ module.exports = async function reconcile({github, context, core}) {
     const pr_url=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
     const reservation_url=url || pr_url;
     const local_id = latest && / local ([1-9]\d*)$/.exec(latest.display_title)?.[1];
+    const approval_id=receipt.approval_id(reviews,pr);
     if (policy.authorized && latest && status?.target_url === url.replace(/\/attempts\/\d+$/, '/attempts/'+(latest.run_attempt+1)) &&
         ['restoring hosted code review after local handoff', 'hosted review recovery needs a maintainer retry'].includes(status.description)) {
-      if (Date.now()-Date.parse(status.created_at) < 120_000) continue;
+      if (approval_id && !changes_requested && (!signal || signal === approval_id)) {
+        const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
+          {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
+        if (jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) {
+          try {
+            if (await publish_local_readiness({github,context,pr,target:{head:pr.head.sha,base:pr.base.sha},url,
+              expected_url:status.target_url})) continue;
+          } catch (error) { core.warning('local approval unavailable: '+error.message); }
+        }
+      }
+      if (status.state === 'pending' && Date.now()-Date.parse(status.created_at) < 120_000) continue;
       if (!explicit_retry) {
         if (status.state === 'pending') await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
           state:'error',description:'hosted review recovery needs a maintainer retry',target_url:status.target_url});
@@ -118,7 +129,6 @@ module.exports = async function reconcile({github, context, core}) {
         continue;
       }
     }
-    const approval_id=receipt.approval_id(reviews,pr);
     if (latest && !local_id && !changes_requested && approval_id && (!signal || signal===approval_id) &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
       const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
