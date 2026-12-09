@@ -78,6 +78,7 @@ jobs:
       REVIEW_COST_POLICY: 'true'
       BEDROCK_REVIEW_CANDIDATE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.review_model || 'configured' }}
       REVIEW_PLAN_PREFERENCE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.review_plan || 'cheapest' }}
+      QUALIFY_ROUTING: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.qualify_routing == 'true' || github.event.inputs.qualify_routing == true || (github.event.inputs.review_model != '' && github.event.inputs.review_model != 'configured')) && 'true' || 'false' }}
       BEDROCK_REVIEW_ENABLED: ${{ needs.scope.outputs.enabled }}
       BEDROCK_EXTERNAL_PROBE_NANODOLLARS: ${{ vars.BEDROCK_EXTERNAL_PROBE_NANODOLLARS }}
     steps:
@@ -126,6 +127,13 @@ jobs:
               fs.writeFileSync('review-result/failure.json',JSON.stringify({reason:'spending_unresolved'}));
               throw error;
             }
+      - name: verify explicit PR spending approval
+        if: github.event.inputs.pr_budget_usd != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const {spending_approval} = require('./tools/adversarial_reviewer/approval.cjs');
+            core.exportVariable('SAVIOR_PR_ALLOWANCE', JSON.stringify(await spending_approval({github,context})));
       - name: estimate and authorize spending without inference
         id: preflight
         env:
@@ -139,6 +147,7 @@ jobs:
         with:
           script: |
             const handler=require('./tools/adversarial_reviewer/approval.cjs');
+            if (process.env.SAVIOR_PR_ALLOWANCE) await handler.spending_approval({github,context});
             await handler.record_failure(()=>handler.revalidate({
               github,context,number:process.env.PR_NUMBER,head:process.env.HEAD_SHA,
               base:process.env.BASE_SHA,bootstrap:process.env.BOOTSTRAP_CODEOWNERS,
@@ -161,6 +170,7 @@ jobs:
           role-duration-seconds: 3600
           role-session-name: savior-review-${{ github.run_id }}
       - name: qualify and assess
+        timeout-minutes: 10
         if: steps.preflight.outputs.spend == 'true'
         env:
           BEDROCK_REVIEW_ENABLED: ${{ needs.scope.outputs.enabled }}
@@ -173,6 +183,14 @@ jobs:
         id: settle
         if: always() && needs.scope.outputs.enabled == 'true' && hashFiles('review-result/ledger.db') != ''
         run: python3 tools/adversarial_reviewer/settle.py review-result
+      - name: preserve validated qualification cache
+        if: always() && hashFiles('review-result/qualification-cache/*.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-qualification
+          path: review-result/qualification-cache/*.json
+          retention-days: 90
+          if-no-files-found: error
       - name: preserve validated review cache
         if: always() && hashFiles('review-result/cache/*.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -216,7 +234,7 @@ jobs:
       - name: identify spending quote
         if: always() && hashFiles('review-result/quote.json') != ''
         id: quote
-        run: python3 -c 'import json,os; q=json.load(open("review-result/quote.json")); name=("review-cost-block-"+str(q["binding"]["pr"])+"-"+q["binding"]["head"]+"-" if q.get("blocked_reason")=="cost_limit" else "review-quote-")+q["id"]; open(os.environ["GITHUB_OUTPUT"],"a").write("name="+name+"\n")'
+        run: python3 -c 'import json,os; q=json.load(open("review-result/quote.json")); name=("review-cost-block-"+str(q["binding"]["pr"])+"-"+q["binding"]["head"]+"-" if q.get("blocked_reason") in ("cost_limit","qualification_required") else "review-quote-")+q["id"]; open(os.environ["GITHUB_OUTPUT"],"a").write("name="+name+"\n")'
       - name: preserve spending quote
         if: always() && steps.quote.outputs.name != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

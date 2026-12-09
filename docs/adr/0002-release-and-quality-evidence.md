@@ -7,10 +7,14 @@ Date: 2026-10-20
 Accepted for release qualification and default promotion. This record does not
 promote a model, backend, or judge.
 
-[ADR 16](0016-local-emotional-privacy.md) defines the first-release emotional
-privacy contract and cold-inclusive p99 < 50 ms gate through 20,000 input tokens.
-This record's promotion gates apply independently; an accepted requirement is
-not implementation or qualification evidence.
+For promotion, bind the complete processing configuration to the installed
+candidate, including each model, tokenizer, edit policy, and backend. Require
+reviewed outputs and end-to-end timings from that same configuration against
+[ADR 16](0016-local-emotional-privacy.md). A change in tokenization or model
+pairing can invalidate the result even when the application package is
+unchanged. This applies the training-serving skew and artifact dependency
+analysis in Tranquillin, Lakshmanan, and Tekiner, *Architecting Data and
+Machine Learning Platforms*, chapter 11. [Source and rationale](../research/prompt-editing.md#sources-and-their-use)
 
 ## Context
 

@@ -133,7 +133,8 @@ class ResearchLedger:
     def reserve(self, inputs, outputs, phase, identity, *, model):
         frozen = json.loads((self.root / 'frozen.json').read_text())
         if (model not in frozen['routing']['models'].values()
-                or inputs != model['context_tokens'] or outputs not in (256, 1024, 1536, 4096)):
+                or type(inputs) is not int or not 0 < inputs <= model['context_tokens']
+                or outputs not in (256, 1024, 1536, 4096)):
             raise ResearchStopped('reservation differs from frozen routing or token bounds')
         amount = cost(model, inputs, outputs)
         key = uuid.uuid4().hex

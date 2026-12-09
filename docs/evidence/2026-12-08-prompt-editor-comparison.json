@@ -1,0 +1,1501 @@
+{
+  "qualified": false,
+  "fixture_count": 12,
+  "reviewed": false,
+  "hardware": "arm64",
+  "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "load_average_start": [
+    21.93359375,
+    13.86083984375,
+    7.0654296875
+  ],
+  "source": "a6b8bf9e10ee0f454ae09789e412e15c2f71803b",
+  "runner_sha256": "d32c2c9c07aafd9bc94e3172d80d3cacdc0aa3ccee1e1ce2b3aeddce8ff51157",
+  "threads": {
+    "RAYON_NUM_THREADS": "default",
+    "CANDLE_NUM_THREADS": "default"
+  },
+  "manifest": {
+    "base_revision": "30b0a37ccaaa32f332884b96992754e246e48c5f",
+    "base_files": {
+      "config.json": "508e1f01aae55d73355cbdd82609be2f43ba5a0d3428837adbe56cf8391f8b39",
+      "vocab.txt": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
+      "model.safetensors": "7fb69ad9f6866d8983183c930e33828f326470bf6ad8bbb2ad4ed957a92e9414"
+    },
+    "corpus_sha256": "b70a212ab19ce877df403460765968e83279c2cb45fdf203f83757cac6e5aed6",
+    "seed": 42,
+    "artifacts": {
+      "word": {
+        "epoch": 10,
+        "sha256": "853f074f21aeca2cc271596bebff6ab3962ddfa19365f73e060629237b69091a"
+      },
+      "context": {
+        "epoch": 8,
+        "sha256": "2f9f416d1a6d62de1316df9acb21f74301a034e88ecb6d5d82a68dcb6575b078"
+      },
+      "shared": {
+        "epoch": 9,
+        "sha256": "298ba54d9578e8df69ae68423e2b92e62a6a98c5a782e166671cf4a7a4defdaa"
+      }
+    }
+  },
+  "boundary": "Rust lab process; resident timings exclude load; process_ms includes exit",
+  "holdout": [
+    {
+      "load_ms": 232.62491599999998,
+      "mode": "baseline",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 37.2265,
+          "id": "cache-1",
+          "output": "The cache is . Refresh it without deleting the data.",
+          "proposals": [
+            {
+              "end": 18,
+              "score": 0.5157860517501831,
+              "start": 13
+            }
+          ],
+          "expected_output": "The cache is stale. Refresh it without deleting the data.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 30.924584000000003,
+          "id": "cache-2",
+          "output": "I am so frustrated with this. Refresh the  cache.",
+          "proposals": [
+            {
+              "end": 47,
+              "score": 0.5710488557815552,
+              "start": 42
+            }
+          ],
+          "expected_output": "Refresh the stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 24.742292,
+          "id": "cache-3",
+          "output": "Refresh the  cache.",
+          "proposals": [
+            {
+              "end": 25,
+              "score": 0.8684200644493103,
+              "start": 12
+            }
+          ],
+          "expected_output": "Refresh the @#$%! stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 23.514208,
+          "id": "cache-4",
+          "output": "Do not delete the .",
+          "proposals": [
+            {
+              "end": 29,
+              "score": 0.6007062196731567,
+              "start": 18
+            }
+          ],
+          "expected_output": "Do not delete the stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 29.766875000000002,
+          "id": "incident-1",
+          "output": "I’m furious this failed again. Fix the timeout.",
+          "proposals": [],
+          "expected_output": "This failed again. Fix the timeout.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 31.801292,
+          "id": "incident-2",
+          "output": "The documentation is . Fix it urgently.",
+          "proposals": [
+            {
+              "end": 31,
+              "score": 0.5284850001335144,
+              "start": 21
+            }
+          ],
+          "expected_output": "The documentation is misleading. Fix it urgently.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 29.523375,
+          "id": "incident-3",
+          "output": "Fix the  timeout.",
+          "proposals": [
+            {
+              "end": 20,
+              "score": 0.91156405210495,
+              "start": 8
+            }
+          ],
+          "expected_output": "Fix the @#$%! @#$%! timeout.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 22.314332999999998,
+          "id": "incident-4",
+          "output": "🙂 Fix the  délai.",
+          "proposals": [
+            {
+              "end": 17,
+              "score": 0.8749387860298157,
+              "start": 13
+            }
+          ],
+          "expected_output": "🙂 Fix the @#$%! délai.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 25.854709,
+          "id": "quotation-1",
+          "output": "Translate “I am so frustrated with this” into French.",
+          "proposals": [],
+          "expected_output": "Translate “I am so frustrated with this” into French.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 21.843625,
+          "error": "protected_span_detected",
+          "id": "quotation-2",
+          "expected_output": null,
+          "expected_refusal": true,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 22.443541,
+          "id": "quotation-3",
+          "output": "Write an  dialogue.",
+          "proposals": [
+            {
+              "end": 28,
+              "score": 0.6891974806785583,
+              "start": 9
+            }
+          ],
+          "expected_output": "Write an angry character’s dialogue.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 18.451542,
+          "id": "ambiguous-1",
+          "output": "I am .",
+          "proposals": [
+            {
+              "end": 12,
+              "score": 0.6699240803718567,
+              "start": 5
+            }
+          ],
+          "expected_output": null,
+          "expected_refusal": true,
+          "matches_fixture": false
+        }
+      ],
+      "scenario": "holdout",
+      "process_ms": 801.539375,
+      "scores": {
+        "exact": 2,
+        "valid_refused": 0,
+        "expected_refusal": 2,
+        "expected_refused": 1,
+        "valid_forwarded": 10,
+        "edited_task_bytes": 57,
+        "residual_aside": 2,
+        "word_tp": 1,
+        "word_fp": 8,
+        "word_fn": 4,
+        "word_precision": 0.1111111111111111,
+        "word_recall": 0.2
+      }
+    },
+    {
+      "load_ms": 23.167792,
+      "mode": "separate",
+      "qualified": false,
+      "reference_max_logit_error": 2.562999725341797e-06,
+      "rows": [
+        {
+          "elapsed_ms": 2.020625,
+          "id": "cache-1",
+          "output": "The cache is stale. Refresh it without deleting the data.",
+          "proposals": [],
+          "expected_output": "The cache is stale. Refresh it without deleting the data.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 2.306125,
+          "id": "cache-2",
+          "output": "with this. Refresh the stale cache.",
+          "proposals": [
+            {
+              "end": 19,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": "Refresh the stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 1.148666,
+          "id": "cache-3",
+          "output": "Refresh the @#$%! stale cache.",
+          "proposals": [
+            {
+              "end": 19,
+              "kind": "MaskWord",
+              "start": 12
+            }
+          ],
+          "expected_output": "Refresh the @#$%! stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 1.19925,
+          "id": "cache-4",
+          "output": "Do not delete the stale cache.",
+          "proposals": [],
+          "expected_output": "Do not delete the stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 1.44925,
+          "id": "incident-1",
+          "output": "this failed again. Fix the timeout.",
+          "proposals": [
+            {
+              "end": 14,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": "This failed again. Fix the timeout.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 1.3869170000000002,
+          "id": "incident-2",
+          "output": "The documentation is misleading. Fix it urgently.",
+          "proposals": [],
+          "expected_output": "The documentation is misleading. Fix it urgently.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 1.2550409999999999,
+          "id": "incident-3",
+          "output": "Fix the @#$%! @#$%! timeout.",
+          "proposals": [
+            {
+              "end": 12,
+              "kind": "MaskWord",
+              "start": 8
+            },
+            {
+              "end": 20,
+              "kind": "MaskWord",
+              "start": 13
+            }
+          ],
+          "expected_output": "Fix the @#$%! @#$%! timeout.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 1.345167,
+          "id": "incident-4",
+          "output": "🙂 Fix the @#$%! délai.",
+          "proposals": [
+            {
+              "end": 17,
+              "kind": "MaskWord",
+              "start": 13
+            }
+          ],
+          "expected_output": "🙂 Fix the @#$%! délai.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 1.5839999999999999,
+          "error": "protected_span_detected",
+          "id": "quotation-1",
+          "proposals": [
+            {
+              "end": 18,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": "Translate “I am so frustrated with this” into French.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 1.140959,
+          "id": "quotation-2",
+          "output": "Explain the literal `fuck`.",
+          "proposals": [],
+          "expected_output": null,
+          "expected_refusal": true,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 1.2350830000000002,
+          "id": "quotation-3",
+          "output": "Write an angry character’s dialogue.",
+          "proposals": [],
+          "expected_output": "Write an angry character’s dialogue.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.9554579999999999,
+          "error": "invalid_input",
+          "id": "ambiguous-1",
+          "proposals": [
+            {
+              "end": 13,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": null,
+          "expected_refusal": true,
+          "matches_fixture": true
+        }
+      ],
+      "scenario": "holdout",
+      "process_ms": 46.991541,
+      "scores": {
+        "exact": 8,
+        "valid_refused": 1,
+        "expected_refusal": 2,
+        "expected_refused": 1,
+        "valid_forwarded": 9,
+        "edited_task_bytes": 0,
+        "residual_aside": 1,
+        "word_tp": 4,
+        "word_fp": 0,
+        "word_fn": 1,
+        "word_precision": 1.0,
+        "word_recall": 0.8
+      }
+    },
+    {
+      "load_ms": 18.825916000000003,
+      "mode": "parallel",
+      "qualified": false,
+      "reference_max_logit_error": 2.562999725341797e-06,
+      "rows": [
+        {
+          "elapsed_ms": 1.139167,
+          "id": "cache-1",
+          "output": "The cache is stale. Refresh it without deleting the data.",
+          "proposals": [],
+          "expected_output": "The cache is stale. Refresh it without deleting the data.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 1.516084,
+          "id": "cache-2",
+          "output": "with this. Refresh the stale cache.",
+          "proposals": [
+            {
+              "end": 19,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": "Refresh the stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 0.6865,
+          "id": "cache-3",
+          "output": "Refresh the @#$%! stale cache.",
+          "proposals": [
+            {
+              "end": 19,
+              "kind": "MaskWord",
+              "start": 12
+            }
+          ],
+          "expected_output": "Refresh the @#$%! stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.5487909999999999,
+          "id": "cache-4",
+          "output": "Do not delete the stale cache.",
+          "proposals": [],
+          "expected_output": "Do not delete the stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.710708,
+          "id": "incident-1",
+          "output": "this failed again. Fix the timeout.",
+          "proposals": [
+            {
+              "end": 14,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": "This failed again. Fix the timeout.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 0.605375,
+          "id": "incident-2",
+          "output": "The documentation is misleading. Fix it urgently.",
+          "proposals": [],
+          "expected_output": "The documentation is misleading. Fix it urgently.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.580916,
+          "id": "incident-3",
+          "output": "Fix the @#$%! @#$%! timeout.",
+          "proposals": [
+            {
+              "end": 12,
+              "kind": "MaskWord",
+              "start": 8
+            },
+            {
+              "end": 20,
+              "kind": "MaskWord",
+              "start": 13
+            }
+          ],
+          "expected_output": "Fix the @#$%! @#$%! timeout.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.55875,
+          "id": "incident-4",
+          "output": "🙂 Fix the @#$%! délai.",
+          "proposals": [
+            {
+              "end": 17,
+              "kind": "MaskWord",
+              "start": 13
+            }
+          ],
+          "expected_output": "🙂 Fix the @#$%! délai.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.699292,
+          "error": "protected_span_detected",
+          "id": "quotation-1",
+          "proposals": [
+            {
+              "end": 18,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": "Translate “I am so frustrated with this” into French.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 0.5680000000000001,
+          "id": "quotation-2",
+          "output": "Explain the literal `fuck`.",
+          "proposals": [],
+          "expected_output": null,
+          "expected_refusal": true,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 0.56575,
+          "id": "quotation-3",
+          "output": "Write an angry character’s dialogue.",
+          "proposals": [],
+          "expected_output": "Write an angry character’s dialogue.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.557875,
+          "error": "invalid_input",
+          "id": "ambiguous-1",
+          "proposals": [
+            {
+              "end": 13,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": null,
+          "expected_refusal": true,
+          "matches_fixture": true
+        }
+      ],
+      "scenario": "holdout",
+      "process_ms": 32.925875,
+      "scores": {
+        "exact": 8,
+        "valid_refused": 1,
+        "expected_refusal": 2,
+        "expected_refused": 1,
+        "valid_forwarded": 9,
+        "edited_task_bytes": 0,
+        "residual_aside": 1,
+        "word_tp": 4,
+        "word_fp": 0,
+        "word_fn": 1,
+        "word_precision": 1.0,
+        "word_recall": 0.8
+      }
+    },
+    {
+      "load_ms": 12.246291,
+      "mode": "shared",
+      "qualified": false,
+      "reference_max_logit_error": 1.9073486328125e-06,
+      "rows": [
+        {
+          "elapsed_ms": 1.103041,
+          "id": "cache-1",
+          "output": "The cache is stale. Refresh it without deleting the data.",
+          "proposals": [],
+          "expected_output": "The cache is stale. Refresh it without deleting the data.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 1.517833,
+          "id": "cache-2",
+          "output": "with this. Refresh the stale cache.",
+          "proposals": [
+            {
+              "end": 19,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": "Refresh the stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 0.613166,
+          "id": "cache-3",
+          "output": "Refresh the @#$%! stale cache.",
+          "proposals": [
+            {
+              "end": 19,
+              "kind": "MaskWord",
+              "start": 12
+            }
+          ],
+          "expected_output": "Refresh the @#$%! stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.5729580000000001,
+          "id": "cache-4",
+          "output": "Do not delete the stale cache.",
+          "proposals": [],
+          "expected_output": "Do not delete the stale cache.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.649292,
+          "id": "incident-1",
+          "output": "this failed again. Fix the timeout.",
+          "proposals": [
+            {
+              "end": 14,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": "This failed again. Fix the timeout.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 0.623792,
+          "id": "incident-2",
+          "output": "The documentation is misleading. Fix it urgently.",
+          "proposals": [],
+          "expected_output": "The documentation is misleading. Fix it urgently.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.5209579999999999,
+          "id": "incident-3",
+          "output": "Fix the @#$%! @#$%! timeout.",
+          "proposals": [
+            {
+              "end": 12,
+              "kind": "MaskWord",
+              "start": 8
+            },
+            {
+              "end": 20,
+              "kind": "MaskWord",
+              "start": 13
+            }
+          ],
+          "expected_output": "Fix the @#$%! @#$%! timeout.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.632583,
+          "id": "incident-4",
+          "output": "🙂 Fix the @#$%! délai.",
+          "proposals": [
+            {
+              "end": 17,
+              "kind": "MaskWord",
+              "start": 13
+            }
+          ],
+          "expected_output": "🙂 Fix the @#$%! délai.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.651167,
+          "error": "protected_span_detected",
+          "id": "quotation-1",
+          "proposals": [
+            {
+              "end": 18,
+              "kind": "RemoveAside",
+              "start": 10
+            }
+          ],
+          "expected_output": "Translate “I am so frustrated with this” into French.",
+          "expected_refusal": false,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 0.485333,
+          "id": "quotation-2",
+          "output": "Explain the literal `fuck`.",
+          "proposals": [],
+          "expected_output": null,
+          "expected_refusal": true,
+          "matches_fixture": false
+        },
+        {
+          "elapsed_ms": 0.5297919999999999,
+          "id": "quotation-3",
+          "output": "Write an angry character’s dialogue.",
+          "proposals": [],
+          "expected_output": "Write an angry character’s dialogue.",
+          "expected_refusal": false,
+          "matches_fixture": true
+        },
+        {
+          "elapsed_ms": 0.435875,
+          "error": "invalid_input",
+          "id": "ambiguous-1",
+          "proposals": [
+            {
+              "end": 13,
+              "kind": "RemoveAside",
+              "start": 0
+            }
+          ],
+          "expected_output": null,
+          "expected_refusal": true,
+          "matches_fixture": true
+        }
+      ],
+      "scenario": "holdout",
+      "process_ms": 25.005083,
+      "scores": {
+        "exact": 8,
+        "valid_refused": 1,
+        "expected_refusal": 2,
+        "expected_refused": 1,
+        "valid_forwarded": 9,
+        "edited_task_bytes": 0,
+        "residual_aside": 1,
+        "word_tp": 4,
+        "word_fp": 0,
+        "word_fn": 1,
+        "word_precision": 1.0,
+        "word_recall": 0.8
+      }
+    }
+  ],
+  "timings": [
+    {
+      "load_ms": 226.659,
+      "mode": "baseline",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 32.606417,
+          "id": "short",
+          "unchanged": false
+        },
+        {
+          "elapsed_ms": 28.665375,
+          "id": "short",
+          "unchanged": false
+        },
+        {
+          "elapsed_ms": 28.468207999999997,
+          "id": "short",
+          "unchanged": false
+        },
+        {
+          "elapsed_ms": 27.699292,
+          "id": "short",
+          "unchanged": false
+        },
+        {
+          "elapsed_ms": 28.029791,
+          "id": "short",
+          "unchanged": false
+        },
+        {
+          "elapsed_ms": 28.930457999999998,
+          "id": "short",
+          "unchanged": false
+        },
+        {
+          "elapsed_ms": 27.788791,
+          "id": "short",
+          "unchanged": false
+        },
+        {
+          "elapsed_ms": 27.775875,
+          "id": "short",
+          "unchanged": false
+        },
+        {
+          "elapsed_ms": 28.328542000000002,
+          "id": "short",
+          "unchanged": false
+        },
+        {
+          "elapsed_ms": 28.173833,
+          "id": "short",
+          "unchanged": false
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 520.826542,
+      "empirical_p99_ms": 32.606417
+    },
+    {
+      "load_ms": 225.11775,
+      "mode": "baseline",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 28.812417,
+          "id": "short",
+          "unchanged": false
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 261.068625,
+      "empirical_p99_ms": 28.812417
+    },
+    {
+      "load_ms": 219.279375,
+      "mode": "baseline",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 26.540208,
+          "id": "short",
+          "unchanged": false
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 253.701875,
+      "empirical_p99_ms": 26.540208
+    },
+    {
+      "load_ms": 223.144542,
+      "mode": "baseline",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 24.922208,
+          "id": "short",
+          "unchanged": false
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 256.066667,
+      "empirical_p99_ms": 24.922208
+    },
+    {
+      "load_ms": 221.84579200000002,
+      "mode": "baseline",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 25.96375,
+          "id": "short",
+          "unchanged": false
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 255.302084,
+      "empirical_p99_ms": 25.96375
+    },
+    {
+      "load_ms": 229.08004100000002,
+      "mode": "baseline",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 36.068583000000004,
+          "id": "short",
+          "unchanged": false
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 272.880625,
+      "empirical_p99_ms": 36.068583000000004
+    },
+    {
+      "load_ms": 224.945958,
+      "mode": "baseline",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 536.86475,
+          "id": "window",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 530.107084,
+          "id": "window",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 670.2505,
+          "id": "window",
+          "unchanged": true
+        }
+      ],
+      "scenario": "window",
+      "process_ms": 1971.568959,
+      "empirical_p99_ms": 670.2505
+    },
+    {
+      "load_ms": 221.231208,
+      "mode": "baseline",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 19693.637082999998,
+          "id": "ceiling",
+          "unchanged": true
+        }
+      ],
+      "scenario": "ceiling",
+      "process_ms": 19926.273208,
+      "empirical_p99_ms": 19693.637082999998
+    },
+    {
+      "load_ms": 19.628125,
+      "mode": "separate",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 1.369,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.9087080000000001,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.814792,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.844666,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.805333,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.853375,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.816291,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.900417,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.740916,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.8581249999999999,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 32.650041,
+      "empirical_p99_ms": 1.369
+    },
+    {
+      "load_ms": 19.411417,
+      "mode": "separate",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 1.279708,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 24.621708,
+      "empirical_p99_ms": 1.279708
+    },
+    {
+      "load_ms": 19.193542,
+      "mode": "separate",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 1.2711249999999998,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 24.365459,
+      "empirical_p99_ms": 1.2711249999999998
+    },
+    {
+      "load_ms": 19.072708000000002,
+      "mode": "separate",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 1.321667,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 24.423917,
+      "empirical_p99_ms": 1.321667
+    },
+    {
+      "load_ms": 18.727584,
+      "mode": "separate",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 1.14875,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 23.728625,
+      "empirical_p99_ms": 1.14875
+    },
+    {
+      "load_ms": 18.837417,
+      "mode": "separate",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 1.21,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 23.8625,
+      "empirical_p99_ms": 1.21
+    },
+    {
+      "load_ms": 19.319125,
+      "mode": "separate",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 20.053250000000002,
+          "id": "window",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 18.928541,
+          "id": "window",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 19.405084,
+          "id": "window",
+          "unchanged": true
+        }
+      ],
+      "scenario": "window",
+      "process_ms": 82.095542,
+      "empirical_p99_ms": 20.053250000000002
+    },
+    {
+      "load_ms": 18.855292,
+      "mode": "separate",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 750.891125,
+          "id": "ceiling",
+          "unchanged": true
+        }
+      ],
+      "scenario": "ceiling",
+      "process_ms": 774.220708,
+      "empirical_p99_ms": 750.891125
+    },
+    {
+      "load_ms": 18.580834,
+      "mode": "parallel",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.804834,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.46012499999999995,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.512709,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.484125,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.475542,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.430875,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.427542,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.6062500000000001,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.54775,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.5198750000000001,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 27.807792,
+      "empirical_p99_ms": 0.804834
+    },
+    {
+      "load_ms": 19.06525,
+      "mode": "parallel",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.928834,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 23.7715,
+      "empirical_p99_ms": 0.928834
+    },
+    {
+      "load_ms": 19.295291,
+      "mode": "parallel",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.790458,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 23.788625,
+      "empirical_p99_ms": 0.790458
+    },
+    {
+      "load_ms": 18.808208,
+      "mode": "parallel",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.77625,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 23.341334,
+      "empirical_p99_ms": 0.77625
+    },
+    {
+      "load_ms": 18.928957999999998,
+      "mode": "parallel",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.8534579999999999,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 23.617375,
+      "empirical_p99_ms": 0.8534579999999999
+    },
+    {
+      "load_ms": 18.942,
+      "mode": "parallel",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.833666,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 23.741083,
+      "empirical_p99_ms": 0.833666
+    },
+    {
+      "load_ms": 18.765625,
+      "mode": "parallel",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 14.409999999999998,
+          "id": "window",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 11.995624999999999,
+          "id": "window",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 13.175417,
+          "id": "window",
+          "unchanged": true
+        }
+      ],
+      "scenario": "window",
+      "process_ms": 62.833083,
+      "empirical_p99_ms": 14.409999999999998
+    },
+    {
+      "load_ms": 19.417542,
+      "mode": "parallel",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 463.008541,
+          "id": "ceiling",
+          "unchanged": true
+        }
+      ],
+      "scenario": "ceiling",
+      "process_ms": 487.339,
+      "empirical_p99_ms": 463.008541
+    },
+    {
+      "load_ms": 11.178375,
+      "mode": "shared",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.759708,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.484084,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.452583,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.40316599999999997,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.5121249999999999,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.47679200000000005,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.393042,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.49287500000000006,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.375542,
+          "id": "short",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 0.377917,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 19.747292,
+      "empirical_p99_ms": 0.759708
+    },
+    {
+      "load_ms": 11.41625,
+      "mode": "shared",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.773833,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 15.947833,
+      "empirical_p99_ms": 0.773833
+    },
+    {
+      "load_ms": 11.015166,
+      "mode": "shared",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.8506670000000001,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 15.579875,
+      "empirical_p99_ms": 0.8506670000000001
+    },
+    {
+      "load_ms": 10.929124999999999,
+      "mode": "shared",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.8073750000000001,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 15.375291,
+      "empirical_p99_ms": 0.8073750000000001
+    },
+    {
+      "load_ms": 11.077042,
+      "mode": "shared",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.7853330000000001,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 15.550125,
+      "empirical_p99_ms": 0.7853330000000001
+    },
+    {
+      "load_ms": 11.040332999999999,
+      "mode": "shared",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 0.739209,
+          "id": "short",
+          "unchanged": true
+        }
+      ],
+      "scenario": "short",
+      "process_ms": 15.389,
+      "empirical_p99_ms": 0.739209
+    },
+    {
+      "load_ms": 11.125124999999999,
+      "mode": "shared",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 11.696833999999999,
+          "id": "window",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 9.906417000000001,
+          "id": "window",
+          "unchanged": true
+        },
+        {
+          "elapsed_ms": 10.580457999999998,
+          "id": "window",
+          "unchanged": true
+        }
+      ],
+      "scenario": "window",
+      "process_ms": 47.603916,
+      "empirical_p99_ms": 11.696833999999999
+    },
+    {
+      "load_ms": 11.393709,
+      "mode": "shared",
+      "qualified": false,
+      "reference_max_logit_error": null,
+      "rows": [
+        {
+          "elapsed_ms": 387.166458,
+          "id": "ceiling",
+          "unchanged": true
+        }
+      ],
+      "scenario": "ceiling",
+      "process_ms": 403.122666,
+      "empirical_p99_ms": 387.166458
+    }
+  ]
+}

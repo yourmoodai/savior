@@ -13,7 +13,11 @@ use savior::{
     FixedMarker, MODEL_ID, MODEL_REVISION, ModelDetector, ModelManifest, Policy, Span,
     artifact_digest,
 };
-use std::{collections::BTreeMap, path::Path};
+use serde::Serialize;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 pub const BASE_FILES: [&str; 5] = [
     "config.json",
@@ -138,6 +142,43 @@ fn validation(head: &Linear, cached: &[Cached<'_>], policy: Policy) -> LabResult
     }
     Ok(best)
 }
+#[derive(Serialize)]
+struct EpochMetrics {
+    epoch: usize,
+    loss: f64,
+    validation_f1: f64,
+    validation_precision: f64,
+    threshold: f32,
+}
+
+#[derive(Serialize)]
+struct TrainingProvenance<'a> {
+    corpus_sha256: &'a str,
+    encoder_sha256: &'a str,
+    seed: u32,
+    optimizer: &'a str,
+    learning_rate: f64,
+    batch_size: usize,
+    epochs: usize,
+    encoder_frozen: bool,
+    labels_reviewed: bool,
+    history: &'a [EpochMetrics],
+    dataset_licenses: BTreeSet<&'a str>,
+    dataset_sources: BTreeSet<&'a str>,
+}
+
+#[derive(Serialize)]
+struct TrainingReport {
+    policy: Policy,
+    encoder_unchanged: bool,
+    classifier_changed: bool,
+    export_probability_max_error: f32,
+    validation_f1: f64,
+    selected_threshold: f32,
+    history: Vec<EpochMetrics>,
+    status: &'static str,
+}
+
 pub fn train(
     base: &Path,
     rows: &[Example],
@@ -165,8 +206,16 @@ pub fn train(
     }
     std::fs::create_dir(output).map_err(|_| "output_exists_or_unavailable")?;
     let mut variables = VarMap::new();
+    let config: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(base.join("config.json")).map_err(|_| "base_model_unavailable")?,
+    )
+    .map_err(|_| "invalid_base_config")?;
+    let hidden_size = config["hidden_size"]
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or("invalid_base_config")?;
     let head = tensor(linear(
-        768,
+        hidden_size,
         2,
         VarBuilder::from_varmap(&variables, DType::F32, &Device::Cpu).pp("classifier"),
     ))?;
@@ -177,7 +226,7 @@ pub fn train(
     ))?;
     tensor(variables.set_one(
         "classifier.weight",
-        tensor(source.get((2, 768), "classifier.weight"))?,
+        tensor(source.get((2, hidden_size), "classifier.weight"))?,
     ))?;
     tensor(variables.set_one("classifier.bias", tensor(source.get(2, "classifier.bias"))?))?;
     let initial = tensor(head.weight().to_vec2::<f32>())?;
@@ -228,7 +277,13 @@ pub fn train(
             tensor(optimizer.backward_step(&loss))?;
         }
         let current = validation(&head, &cached, policy)?;
-        history.push(serde_json::json!({"epoch":epoch+1,"loss":losses/training.len() as f64,"validation_f1":current.0,"validation_precision":current.1,"threshold":current.2}));
+        history.push(EpochMetrics {
+            epoch: epoch + 1,
+            loss: losses / training.len() as f64,
+            validation_f1: current.0,
+            validation_precision: current.1,
+            threshold: current.2,
+        });
         if (current.0, current.1) > (best.0, best.1) {
             best = current;
             tensor(variables.save(output.join("head.safetensors")))?;
@@ -255,9 +310,24 @@ pub fn train(
         labels: vec!["NOT_TOXIC".into(), "TOXIC".into()],
         head_sha256: artifact_digest(&output.join("head.safetensors"))
             .map_err(|_| "artifact_copy_failed")?,
-        provenance: serde_json::json!({"corpus_sha256":corpus_hash,"encoder_sha256":encoder_hash,"seed":42,"optimizer":"adamw","learning_rate":0.001,
-            "batch_size":1,"epochs":epochs,"encoder_frozen":true,"labels_reviewed":rows.iter().filter(|r|r.split!="test").all(|r|r.reviewed),"history":history,
-            "dataset_licenses":rows.iter().map(|r|r.license.clone()).collect::<std::collections::BTreeSet<_>>(),"dataset_sources":rows.iter().map(|r|r.source.clone()).collect::<std::collections::BTreeSet<_>>()}),
+        provenance: serde_json::to_value(TrainingProvenance {
+            corpus_sha256: corpus_hash,
+            encoder_sha256: &encoder_hash,
+            seed: 42,
+            optimizer: "adamw",
+            learning_rate: 0.001,
+            batch_size: 1,
+            epochs,
+            encoder_frozen: true,
+            labels_reviewed: rows
+                .iter()
+                .filter(|r| r.split != "test")
+                .all(|r| r.reviewed),
+            history: &history,
+            dataset_licenses: rows.iter().map(|r| r.license.as_str()).collect(),
+            dataset_sources: rows.iter().map(|r| r.source.as_str()).collect(),
+        })
+        .map_err(|_| "invalid_training_provenance")?,
     };
     crate::write_json(&output.join("manifest.json"), &manifest)?;
     let mut reloaded =
@@ -282,7 +352,17 @@ pub fn train(
     if maximum > 0.0001 {
         return fail("export_parity_failed");
     }
-    let report = serde_json::json!({"policy":policy,"encoder_unchanged":true,"classifier_changed":true,"export_probability_max_error":maximum,"validation_f1":best.0,"selected_threshold":best.2,"history":history,"status":"candidate_not_promoted"});
+    let report = serde_json::to_value(TrainingReport {
+        policy,
+        encoder_unchanged: true,
+        classifier_changed: true,
+        export_probability_max_error: maximum,
+        validation_f1: best.0,
+        selected_threshold: best.2,
+        history,
+        status: "candidate_not_promoted",
+    })
+    .map_err(|_| "invalid_training_report")?;
     crate::write_json(&output.join("training.json"), &report)?;
     Ok(report)
 }

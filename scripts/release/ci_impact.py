@@ -39,6 +39,13 @@ def change_scope(paths):
     return 'full'
 
 
+def receiver_required(paths):
+    inputs = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'models/catalog.json',
+              '.github/workflows/qualification.yml', 'scripts/release/ci_impact.py'}
+    return paths is None or any(path in inputs or path.startswith(
+        ('crates/network/', 'crates/core/', 'fixtures/network/', '.cargo/')) for path in paths)
+
+
 def browser_setup_change(base, head):
     """Compare the native recipe with only the optional Playwright runner setup removed."""
     runner = b"    - if: inputs.runner_label == 'ubuntu-24.04'\n"
@@ -150,6 +157,7 @@ def main():
         scope = change_scope(paths)
     with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
         output.write(f'native_required={str(scope == "full").lower()}\n')
+        output.write(f'receiver_required={str(receiver_required(paths)).lower()}\n')
     message = 'Full native qualification required.' if scope == 'full' else f'Native qualification skipped for a {scope} change.'
     print(message)
     if summary := os.environ.get('GITHUB_STEP_SUMMARY'):

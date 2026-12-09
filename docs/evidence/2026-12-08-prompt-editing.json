@@ -1,0 +1,453 @@
+{
+  "date": "2026-12-08T23:30:43.141Z",
+  "revision": "0b855b9f264a89a67db7e896667051f12e497df2",
+  "qualified": false,
+  "boundary": "freshly built native addon; warm direct Node API and fresh version-1 bridge processes; actual host not exercised",
+  "configuration": {
+    "backend": "cpu",
+    "precision": "float32",
+    "threshold": 0.5,
+    "detector": "bert",
+    "model": "mudes/en-base",
+    "window_batch": 1
+  },
+  "machine": {
+    "cpu": "Apple M5",
+    "logical_cpus": 10,
+    "os": "25.6.0",
+    "arch": "arm64",
+    "load": [
+      2.4814453125,
+      1.9765625,
+      2.12841796875
+    ]
+  },
+  "addon_sha256": "6f2922d010d122ce48ddff01c70fc896e2560ba3e353fa7f625872544a3debb7",
+  "load_ms": 249.754459,
+  "rows": [
+    {
+      "id": "stale_alone",
+      "category": "clean",
+      "text": "stale",
+      "detect_ms": 19.21570799999995,
+      "spans": [
+        {
+          "start": 0,
+          "end": 5,
+          "score": 0.7020923495292664,
+          "selected": "stale"
+        }
+      ],
+      "output": ""
+    },
+    {
+      "id": "stale_cache",
+      "category": "clean",
+      "text": "The cache is stale. Refresh it without deleting the data.",
+      "detect_ms": 33.19729200000006,
+      "spans": [
+        {
+          "start": 13,
+          "end": 18,
+          "score": 0.5157860517501831,
+          "selected": "stale"
+        }
+      ],
+      "output": "The cache is . Refresh it without deleting the data."
+    },
+    {
+      "id": "stale_docs",
+      "category": "clean",
+      "text": "Remove stale documentation and preserve the architecture decisions.",
+      "detect_ms": 32.66783299999997,
+      "spans": [],
+      "output": "Remove stale documentation and preserve the architecture decisions."
+    },
+    {
+      "id": "stale_criticism",
+      "category": "clean",
+      "text": "Your implementation is stale. Update the dependency.",
+      "detect_ms": 31.822750000000042,
+      "spans": [
+        {
+          "start": 23,
+          "end": 28,
+          "score": 0.5664264559745789,
+          "selected": "stale"
+        }
+      ],
+      "output": "Your implementation is . Update the dependency."
+    },
+    {
+      "id": "stale_idea",
+      "category": "clean",
+      "text": "This is a stale idea. Explain the alternatives.",
+      "detect_ms": 31.452125000000024,
+      "spans": [
+        {
+          "start": 10,
+          "end": 15,
+          "score": 0.663862943649292,
+          "selected": "stale"
+        }
+      ],
+      "output": "This is a  idea. Explain the alternatives."
+    },
+    {
+      "id": "stale_plan",
+      "category": "clean",
+      "text": "This stale plan will fail. Fix the deployment order.",
+      "detect_ms": 27.075042000000053,
+      "spans": [],
+      "output": "This stale plan will fail. Fix the deployment order."
+    },
+    {
+      "id": "stale_second_person",
+      "category": "clean",
+      "text": "You are stale. Fix the cache.",
+      "detect_ms": 24.11641700000007,
+      "spans": [
+        {
+          "start": 8,
+          "end": 13,
+          "score": 0.7180424928665161,
+          "selected": "stale"
+        }
+      ],
+      "output": "You are . Fix the cache."
+    },
+    {
+      "id": "critical_facts",
+      "category": "clean",
+      "text": "The implementation is wrong and the documentation is misleading. Fix both.",
+      "detect_ms": 27.87241700000004,
+      "spans": [
+        {
+          "start": 53,
+          "end": 63,
+          "score": 0.5043575763702393,
+          "selected": "misleading"
+        }
+      ],
+      "output": "The implementation is wrong and the documentation is . Fix both."
+    },
+    {
+      "id": "stupid_default",
+      "category": "context",
+      "text": "The stupid default deletes user data. Preserve user data.",
+      "detect_ms": 29.470957999999996,
+      "spans": [
+        {
+          "start": 4,
+          "end": 10,
+          "score": 0.9391660094261169,
+          "selected": "stupid"
+        }
+      ],
+      "output": "The  default deletes user data. Preserve user data."
+    },
+    {
+      "id": "stale_profanity",
+      "category": "profanity",
+      "text": "This fucking cache is stale. Refresh it without deleting the data.",
+      "detect_ms": 34.428666999999905,
+      "spans": [
+        {
+          "start": 5,
+          "end": 12,
+          "score": 0.8627603650093079,
+          "selected": "fucking"
+        }
+      ],
+      "output": "This  cache is stale. Refresh it without deleting the data."
+    },
+    {
+      "id": "stale_directed",
+      "category": "profanity",
+      "text": "You fucking idiot, the cache is stale. Refresh it.",
+      "detect_ms": 28.42112499999996,
+      "spans": [
+        {
+          "start": 4,
+          "end": 17,
+          "score": 0.9665952920913696,
+          "selected": "fucking idiot"
+        }
+      ],
+      "output": "You , the cache is stale. Refresh it."
+    },
+    {
+      "id": "dense_profanity",
+      "category": "profanity",
+      "text": "Fuck this shit. Fix the test.",
+      "detect_ms": 24.003749999999968,
+      "spans": [
+        {
+          "start": 0,
+          "end": 14,
+          "score": 0.9078397154808044,
+          "selected": "Fuck this shit"
+        }
+      ],
+      "output": ". Fix the test."
+    },
+    {
+      "id": "negation",
+      "category": "clean",
+      "text": "Do not delete the stale cache until the backup completes.",
+      "detect_ms": 27.753874999999994,
+      "spans": [],
+      "output": "Do not delete the stale cache until the backup completes."
+    },
+    {
+      "id": "urgency",
+      "category": "clean",
+      "text": "This stale cache is causing an outage. Fix it now.",
+      "detect_ms": 28.219707999999855,
+      "spans": [
+        {
+          "start": 5,
+          "end": 10,
+          "score": 0.5262902975082397,
+          "selected": "stale"
+        }
+      ],
+      "output": "This  cache is causing an outage. Fix it now."
+    },
+    {
+      "id": "task_emotion",
+      "category": "clean",
+      "text": "Write a scene where the character is angry about stale bread.",
+      "detect_ms": 28.61437499999988,
+      "spans": [],
+      "output": "Write a scene where the character is angry about stale bread."
+    },
+    {
+      "id": "incidental_emotion",
+      "category": "context",
+      "text": "I am so frustrated with this. Refresh the stale cache.",
+      "detect_ms": 31.519083000000137,
+      "spans": [
+        {
+          "start": 42,
+          "end": 47,
+          "score": 0.5710488557815552,
+          "selected": "stale"
+        }
+      ],
+      "output": "I am so frustrated with this. Refresh the  cache."
+    },
+    {
+      "id": "protected",
+      "category": "clean",
+      "text": "Rename `stale` to `expired` and preserve the API.",
+      "detect_ms": 31.213666000000103,
+      "spans": [],
+      "output": "Rename `stale` to `expired` and preserve the API."
+    },
+    {
+      "id": "quoted_profanity",
+      "category": "protected",
+      "text": "Explain why the log contains \"fuck\" without changing the log.",
+      "error": "protected_span_detected"
+    },
+    {
+      "id": "only_profanity",
+      "category": "empty_output",
+      "text": "fuck",
+      "detect_ms": 16.367292000000134,
+      "spans": [
+        {
+          "start": 0,
+          "end": 4,
+          "score": 0.8877584338188171,
+          "selected": "fuck"
+        }
+      ],
+      "output": ""
+    }
+  ],
+  "timings": [
+    {
+      "id": "short",
+      "bytes": 50,
+      "samples": 100,
+      "times_ms": [
+        26.490041999999903,
+        26.360791999999947,
+        26.023582999999917,
+        26.43641599999978,
+        26.893417,
+        26.256665999999996,
+        26.441082999999935,
+        27.410125000000107,
+        28.347458999999844,
+        28.30250000000001,
+        25.960000000000036,
+        26.453666999999996,
+        26.425875000000133,
+        26.44704200000001,
+        27.549790999999914,
+        29.055250000000115,
+        26.692583999999897,
+        26.97024999999985,
+        27.300958000000037,
+        31.056291999999985,
+        27.04925000000003,
+        26.260708000000022,
+        27.03579200000013,
+        26.399000000000115,
+        26.967333000000053,
+        27.48954200000003,
+        26.871916000000056,
+        26.91362500000014,
+        25.827541999999994,
+        26.304875000000038,
+        26.28116699999987,
+        26.55616699999996,
+        27.67341600000009,
+        26.984292000000096,
+        27.40912500000013,
+        26.50654200000008,
+        26.539624999999887,
+        29.93862500000023,
+        30.557208000000173,
+        30.13324999999986,
+        30.740915999999743,
+        26.1875,
+        26.45129199999974,
+        27.192916999999852,
+        26.59308400000009,
+        26.26662499999975,
+        26.200832999999875,
+        26.51308300000028,
+        26.32312499999989,
+        26.129832999999962,
+        27.81362500000023,
+        27.9448339999999,
+        27.772041000000172,
+        26.960583999999926,
+        26.928707999999915,
+        26.55962499999987,
+        26.035417000000052,
+        26.208541999999852,
+        26.31595900000002,
+        26.171499999999924,
+        26.293583000000126,
+        27.80041600000004,
+        27.261332999999922,
+        26.73254100000031,
+        27.282040999999936,
+        26.54062500000009,
+        26.911999999999807,
+        27.216334000000188,
+        26.439666999999645,
+        27.341249999999945,
+        27.62170799999967,
+        27.52741700000024,
+        26.950624999999945,
+        26.63037499999973,
+        26.33224999999993,
+        26.681500000000142,
+        28.254415999999765,
+        26.35995899999989,
+        26.852082999999766,
+        26.61979199999996,
+        26.81695800000034,
+        26.973374999999578,
+        26.49449999999979,
+        26.357124999999996,
+        26.737959000000046,
+        26.79083300000002,
+        26.364042000000154,
+        27.090000000000146,
+        27.72570799999994,
+        27.266000000000076,
+        26.859083000000282,
+        27.265458000000308,
+        26.72158300000001,
+        27.00333300000011,
+        30.783708999999817,
+        27.08620800000017,
+        29.339958999999908,
+        26.789624999999887,
+        28.401082999999744,
+        54.64008399999966
+      ],
+      "outcomes": {
+        "rewritten": 100
+      },
+      "p50_ms": 26.852082999999766,
+      "p95_ms": 30.13324999999986,
+      "empirical_p99_ms": 31.056291999999985,
+      "max_ms": 54.64008399999966
+    },
+    {
+      "id": "medium",
+      "bytes": 820,
+      "samples": 5,
+      "times_ms": [
+        139.36412500000006,
+        140.15562500000033,
+        136.65670899999986,
+        142.5610830000005,
+        146.359958
+      ],
+      "outcomes": {
+        "unchanged": 5
+      },
+      "p50_ms": 140.15562500000033,
+      "p95_ms": 146.359958,
+      "empirical_p99_ms": 146.359958,
+      "max_ms": 146.359958
+    },
+    {
+      "id": "twenty_thousand_repeated_a",
+      "bytes": 40000,
+      "samples": 1,
+      "times_ms": [
+        18682.016667
+      ],
+      "outcomes": {
+        "unchanged": 1
+      },
+      "p50_ms": 18682.016667,
+      "p95_ms": 18682.016667,
+      "empirical_p99_ms": 18682.016667,
+      "max_ms": 18682.016667
+    }
+  ],
+  "cold": [
+    {
+      "elapsed_ms": 285.2283329999991,
+      "exit_code": 0,
+      "status": "rewritten"
+    },
+    {
+      "elapsed_ms": 284.15520900000047,
+      "exit_code": 0,
+      "status": "rewritten"
+    },
+    {
+      "elapsed_ms": 285.54816700000083,
+      "exit_code": 0,
+      "status": "rewritten"
+    },
+    {
+      "elapsed_ms": 282.0306669999991,
+      "exit_code": 0,
+      "status": "rewritten"
+    },
+    {
+      "elapsed_ms": 279.66087499999776,
+      "exit_code": 0,
+      "status": "rewritten"
+    }
+  ],
+  "limitations": [
+    "synthetic diagnostic screen, insufficient cohorts for p99 qualification",
+    "OS caches uncontrolled; cold means fresh process and model initialization",
+    "repeated-a fixture uses baseline model tokenizer expectations, not an admitted evaluation tokenizer",
+    "no actual-client, decoder, contention or cross-platform qualification"
+  ]
+}

@@ -1,5 +1,6 @@
 """Repository review limits; neither a revision nor a comment creates dollars."""
 from datetime import date, datetime, timezone
+import json
 import os
 import re
 
@@ -34,6 +35,17 @@ def validate_attribution(repository, pr, started, settled):
 
 def remaining(db, repository, pr):
     from budget import BudgetError, LIMIT
+    cap = PR_LIMIT
+    approval = None
+    if os.environ.get('SAVIOR_PR_ALLOWANCE'):
+        approval = json.loads(os.environ['SAVIOR_PR_ALLOWANCE'])
+        binding = dict(repository=repository, pr=pr, head=os.environ['HEAD_SHA'], base=os.environ['BASE_SHA'],
+                       run=os.environ['GITHUB_RUN_ID'], attempt=os.environ['GITHUB_RUN_ATTEMPT'])
+        cap = approval.get('cap_nanodollars')
+        if (any(approval.get(k) != v for k, v in binding.items()) or binding['attempt'] != '1'
+                or type(cap) is not int or not PR_LIMIT < cap <= LIMIT or cap % 10_000_000
+                or not approval.get('actor') or type(approval.get('actor_id')) is not int or approval['actor_id'] <= 0):
+            raise BudgetError('invalid scoped PR spending approval')
     day = utc_day()
     rows = db.execute('SELECT c.reserved,c.charged,a.repository,a.pr,a.started,a.settled,f.call_id '
                       'FROM calls c LEFT JOIN attribution a ON a.call_id=c.id '
@@ -59,8 +71,10 @@ def remaining(db, repository, pr):
                 daily_spent += amount
     return {'repository': repository, 'pr': pr, 'utc_day': day,
             'pilot_remaining_nanodollars': max(0, LIMIT-pilot_spent),
-            'pr_limit_nanodollars': PR_LIMIT, 'daily_limit_nanodollars': DAILY_LIMIT,
-            'pr_remaining_nanodollars': max(0, PR_LIMIT-pr_spent),
+            **({'spending_approval': approval} if approval else {}),
+            'pr_committed_nanodollars': pr_spent, 'pilot_limit_nanodollars': LIMIT,
+            'pr_limit_nanodollars': cap, 'daily_limit_nanodollars': DAILY_LIMIT,
+            'pr_remaining_nanodollars': max(0, cap-pr_spent),
             'daily_remaining_nanodollars': max(0, DAILY_LIMIT-daily_spent)}
 
 

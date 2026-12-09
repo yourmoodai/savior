@@ -3,6 +3,26 @@ const path = require('node:path');
 const author_gate = require('./author_gate.cjs');
 const {usd} = require('./status.cjs');
 
+async function spending_approval({github,context}) {
+  const inputs=context.payload.inputs;
+  if (context.eventName!=='workflow_dispatch' || context.ref!=='refs/heads/main' ||
+      process.env.GITHUB_RUN_ATTEMPT!=='1' || context.actor!==process.env.GITHUB_TRIGGERING_ACTOR ||
+      !/^[1-9]\d*$/.test(inputs?.pr_number) || !/^\d{1,2}(?:\.\d{1,2})?$/.test(inputs?.pr_budget_usd))
+    throw Error('invalid PR spending approval');
+  const [dollars,cents='']=inputs.pr_budget_usd.split('.');
+  const cap=(Number(dollars)*100+Number(cents.padEnd(2,'0')))*10_000_000;
+  if (cap<=2e9 || cap>11e9) throw Error('approved PR cap must be above $2 and within the $11 pilot');
+  const {data:pr}=await github.rest.pulls.get({...context.repo,pull_number:Number(inputs.pr_number)});
+  ready(pr,context);
+  if (pr.head.sha!==inputs.head_sha || pr.base.sha!==inputs.base_sha || pr.base.sha!==context.sha)
+    throw Error('quote_stale');
+  const {data:user}=await github.rest.users.getByUsername({username:context.actor});
+  if (!await require('../ci/review_policy.cjs').maintainer({github,context},user))
+    throw Error('current maintainer approval required for PR spending');
+  return {repository:pr.base.repo.full_name.toLowerCase(),pr:pr.number,head:pr.head.sha,base:pr.base.sha,
+    run:String(context.runId),attempt:'1',actor:user.login,actor_id:user.id,cap_nanodollars:cap};
+}
+
 function parse(body) {
   if (typeof body !== 'string' || body.length > 100) throw Error('invalid_approval_command');
   const match = /^\/savior review skip ([a-f0-9]{40})$/.exec(body.trim());
@@ -38,18 +58,31 @@ function ready(pr, context) {
       pr.base.ref !== context.payload.repository.default_branch) throw Error('pr_not_ready');
 }
 
-function cost_block(quote, pr, repository) {
+function handoff_block(quote, pr, repository) {
   const p = quote.policy;
+  const grant=p?.spending_approval;
+  const cap=p?.pr_limit_nanodollars;
+  const valid_cap=grant ? Number.isSafeInteger(cap) && cap>2e9 && cap<=11e9 && cap%1e7===0 &&
+    grant.cap_nanodollars===cap && grant.pr===pr.number && grant.repository===repository.toLowerCase() &&
+    grant.head===pr.head.sha && grant.base===pr.base.sha && grant.attempt==='1' && /^[1-9]\d*$/.test(grant.run) &&
+    Number.isSafeInteger(grant.actor_id) && grant.actor_id>0 && typeof grant.actor==='string' && grant.actor.length>0 : cap===2e9;
   const remaining = [p?.pr_remaining_nanodollars, p?.daily_remaining_nanodollars];
   if (p && Object.hasOwn(p,'pilot_remaining_nanodollars')) remaining.push(p.pilot_remaining_nanodollars);
+  const valid_reason = (quote.blocked_reason === 'cost_limit' && quote.next_call_reserved_nanodollars > Math.min(...remaining)) ||
+    (quote.blocked_reason === 'qualification_required' && quote.phase === 'qualification_required' &&
+      quote.qualify_inline === false && quote.next_call_reserved_nanodollars === 0);
   if (quote.schema !== 3 || quote.projection_informational !== true ||
-      quote.blocked_reason !== 'cost_limit' || quote.binding?.repository !== repository ||
+      !valid_reason || quote.binding?.repository !== repository ||
       quote.binding.pr !== pr.number || quote.binding.head !== pr.head.sha || quote.binding.base !== pr.base.sha ||
       !p || p.repository !== repository.toLowerCase() || p.pr !== pr.number ||
-      p.pr_limit_nanodollars !== 2e9 || p.daily_limit_nanodollars !== 5e9 ||
+      !valid_cap || p.daily_limit_nanodollars !== 5e9 ||
       ![quote.next_call_reserved_nanodollars,quote.projected_nanodollars,...remaining].every(n=>Number.isSafeInteger(n) && n>=0) ||
-      p.pr_remaining_nanodollars > 2e9 || p.daily_remaining_nanodollars > 5e9 ||
-      quote.next_call_reserved_nanodollars <= Math.min(...remaining)) throw Error('quote_stale');
+      p.pr_remaining_nanodollars > cap || p.daily_remaining_nanodollars > 5e9) throw Error('quote_stale');
+}
+
+function cost_block(quote, pr, repository) {
+  handoff_block(quote, pr, repository);
+  if (quote.blocked_reason !== 'cost_limit') throw Error('quote_stale');
 }
 
 function verify_archive(archive,artifact,pr,repository,decode) {
@@ -58,7 +91,7 @@ function verify_archive(archive,artifact,pr,repository,decode) {
     quote = decode ? decode(archive) : JSON.parse(execFileSync('python3',
       [path.join(__dirname,'quote.py')],{input:archive,maxBuffer:1000000,stdio:['pipe','pipe','pipe']}).toString());
   } catch { throw Error('quote_expired_or_invalid'); }
-  cost_block(quote,pr,repository);
+  handoff_block(quote,pr,repository);
   if (artifact.name !== `review-cost-block-${pr.number}-${pr.head.sha}-${quote.id}`) throw Error('quote_stale');
   return quote;
 }
@@ -86,6 +119,7 @@ async function from_comment({github,context,core,pr,decode}) {
   if (!trusted_run(run,repository,context.payload.repository.default_branch)) throw Error('untrusted_quote');
   const archive = await github.rest.actions.downloadArtifact({...context.repo,artifact_id:artifact.id,archive_format:'zip'});
   const quote = verify_archive(Buffer.from(archive.data),artifact,pr,repository,decode);
+  cost_block(quote,pr,repository);
   const args = {...context.repo,pull_number:pr.number};
   async function recheck() {
     const pull = (await github.rest.pulls.get(args)).data;
@@ -137,4 +171,4 @@ async function record_failure(action) {
   }
 }
 
-module.exports = {parse,from_comment,trusted_run,revalidate,record_failure,cost_block,verify_archive,latest_reviews};
+module.exports = {parse,from_comment,trusted_run,revalidate,record_failure,cost_block,handoff_block,verify_archive,latest_reviews,spending_approval};

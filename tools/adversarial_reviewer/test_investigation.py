@@ -75,12 +75,12 @@ class InvestigationTests(unittest.TestCase):
 
     def test_quote_reserves_all_chat_transport_attempts(self):
         from quote import item
-        from model_catalog import cost
+        from model_catalog import cost, reserved_input_tokens
         model = load()[0]['models']['gpt_oss_20b']
         with patch('model_catalog.selected', return_value=model):
             quoted = item('assessment', [100], 1024)
         self.assertEqual(quoted['calls'], 6)
-        self.assertEqual(quoted['reserved_nanodollars'], 6*cost(model, model['context_tokens'], 1024))
+        self.assertEqual(quoted['reserved_nanodollars'], 6*cost(model, reserved_input_tokens(model, 100), 1024))
         self.assertEqual(quoted['estimated_nanodollars'], cost(model, 100, 1024))
 
     def test_usage_survives_invalid_content(self):
@@ -113,8 +113,8 @@ class InvestigationTests(unittest.TestCase):
 
     def test_transient_retry_reserves_again_and_cannot_exceed_ceiling(self):
         model = load()[0]['models']['gpt_oss_20b']
-        from model_catalog import cost
-        amount = cost(model, model['context_tokens'], 1024)
+        from model_catalog import cost, reserved_input_tokens
+        amount = cost(model, reserved_input_tokens(model, complete.__globals__['count_tokens']([])), 1024)
         with tempfile.TemporaryDirectory() as directory:
             ledger = Ledger(Path(directory)/'ledger.db')
             ledger.authorize({'id': 'test', 'cap_nanodollars': 10_000_000_000})

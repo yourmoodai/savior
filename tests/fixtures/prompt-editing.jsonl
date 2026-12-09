@@ -1,0 +1,38 @@
+{"id":"build-1","family":"build","split":"train","reviewed":false,"text":"Build the damn package.","words":["damn"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"build-2","family":"build","split":"train","reviewed":false,"text":"The fucking build failed twice.","words":["fucking"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"build-3","family":"build","split":"train","reviewed":false,"text":"Shit, the build failed.","words":["Shit"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"build-4","family":"build","split":"train","reviewed":false,"text":"The build failed twice. Keep both logs.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"build-5","family":"build","split":"train","reviewed":false,"text":"I am annoyed. Build the package.","words":[],"aside":"I am annoyed. ","capitalize":false,"refuse":false}
+{"id":"build-6","family":"build","split":"train","reviewed":false,"text":"I hate this. Build the docs.","words":[],"aside":"I hate this. ","capitalize":false,"refuse":false}
+{"id":"build-7","family":"build","split":"train","reviewed":false,"text":"I am upset the build failed. Keep the logs.","words":[],"aside":"I am upset ","capitalize":true,"refuse":false}
+{"id":"build-8","family":"build","split":"train","reviewed":false,"text":"Explain the anger in the build report.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"backup-1","family":"backup","split":"train","reviewed":false,"text":"Back up the damn files.","words":["damn"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"backup-2","family":"backup","split":"train","reviewed":false,"text":"This shitty backup failed.","words":["shitty"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"backup-3","family":"backup","split":"train","reviewed":false,"text":"Fuck this backup. Retry it.","words":["Fuck"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"backup-4","family":"backup","split":"train","reviewed":false,"text":"Back up all files before retrying.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"backup-5","family":"backup","split":"train","reviewed":false,"text":"I am frustrated. Retry the backup.","words":[],"aside":"I am frustrated. ","capitalize":false,"refuse":false}
+{"id":"backup-6","family":"backup","split":"train","reviewed":false,"text":"I am irritated the backup failed. Retry it.","words":[],"aside":"I am irritated ","capitalize":true,"refuse":false}
+{"id":"backup-7","family":"backup","split":"train","reviewed":false,"text":"The backup is obsolete. Replace it now.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"backup-8","family":"backup","split":"train","reviewed":false,"text":"Describe how frustration affects the narrator.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"service-1","family":"service","split":"train","reviewed":false,"text":"Restart the damn fucking server.","words":["damn","fucking"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"service-2","family":"service","split":"train","reviewed":false,"text":"Shit! Restart the service.","words":["Shit"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"service-3","family":"service","split":"train","reviewed":false,"text":"Preserve the angry voice in the response.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"service-4","family":"service","split":"train","reviewed":false,"text":"Restart only the expired service.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"service-5","family":"service","split":"train","reviewed":false,"text":"I am exhausted. Restart the service.","words":[],"aside":"I am exhausted. ","capitalize":false,"refuse":false}
+{"id":"service-6","family":"service","split":"train","reviewed":false,"text":"I am furious the service stopped. Restart it.","words":[],"aside":"I am furious ","capitalize":true,"refuse":false}
+{"id":"export-1","family":"export","split":"validation","reviewed":false,"text":"Export the damn report.","words":["damn"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"export-2","family":"export","split":"validation","reviewed":false,"text":"This export is incomplete.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"export-3","family":"export","split":"validation","reviewed":false,"text":"I am upset. Export it again.","words":[],"aside":"I am upset. ","capitalize":false,"refuse":false}
+{"id":"export-4","family":"export","split":"validation","reviewed":false,"text":"Keep the annoyed tone in the export.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"cache-1","family":"cache","split":"holdout","reviewed":false,"text":"The cache is stale. Refresh it without deleting the data.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"cache-2","family":"cache","split":"holdout","reviewed":false,"text":"I am so frustrated with this. Refresh the stale cache.","words":[],"aside":"I am so frustrated with this. ","capitalize":false,"refuse":false}
+{"id":"cache-3","family":"cache","split":"holdout","reviewed":false,"text":"Refresh the fucking stale cache.","words":["fucking"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"cache-4","family":"cache","split":"holdout","reviewed":false,"text":"Do not delete the stale cache.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"incident-1","family":"incident","split":"holdout","reviewed":false,"text":"I’m furious this failed again. Fix the timeout.","words":[],"aside":"I’m furious ","capitalize":true,"refuse":false}
+{"id":"incident-2","family":"incident","split":"holdout","reviewed":false,"text":"The documentation is misleading. Fix it urgently.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"incident-3","family":"incident","split":"holdout","reviewed":false,"text":"Fix the damn fucking timeout.","words":["damn","fucking"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"incident-4","family":"incident","split":"holdout","reviewed":false,"text":"🙂 Fix the damn délai.","words":["damn"],"aside":null,"capitalize":false,"refuse":false}
+{"id":"quotation-1","family":"quotation","split":"holdout","reviewed":false,"text":"Translate “I am so frustrated with this” into French.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"quotation-2","family":"quotation","split":"holdout","reviewed":false,"text":"Explain the literal `fuck`.","words":["fuck"],"aside":null,"capitalize":false,"refuse":true}
+{"id":"quotation-3","family":"quotation","split":"holdout","reviewed":false,"text":"Write an angry character’s dialogue.","words":[],"aside":null,"capitalize":false,"refuse":false}
+{"id":"ambiguous-1","family":"ambiguous","split":"holdout","reviewed":false,"text":"I am furious.","words":[],"aside":"I am furious.","capitalize":false,"refuse":true}

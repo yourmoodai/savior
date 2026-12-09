@@ -37,7 +37,11 @@ class CostCalibrationTests(unittest.TestCase):
         self.assertEqual(count, 36)
         self.assertEqual(result, again)
         self.assertEqual(result['matched_usage_priced_nanodollars'], count*15000)
-        self.assertGreater(result['matched_reserved_nanodollars'], result['matched_request_estimated_nanodollars'])
+        self.assertEqual(result['matched_calls'], count)
+        for call in result['calls']:
+            with self.subTest(call=call['id']):
+                self.assertEqual(call['reserved_nanodollars'], call['request_estimated_nanodollars'])
+        self.assertEqual(result['matched_reserved_nanodollars'], result['matched_request_estimated_nanodollars'])
         self.assertGreater(result['matched_request_estimated_nanodollars'], result['matched_usage_priced_nanodollars'])
         self.assertEqual(result['budget']['outstanding_nanodollars'], 0)
         self.assertEqual(result['complete_case_flag_misses'], 6)
