@@ -8,7 +8,13 @@ permissions:
   contents: read
 cache-mode: read
 jobs:
+  deploy:
+    if: inputs.suite == 'deploy'
+    uses: ./.github/workflows/deploy-check.yml
+    with:
+      revision: ${{ inputs.revision }}
   tooling:
+    if: inputs.suite != 'deploy'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -36,7 +42,7 @@ jobs:
       - name: test JavaScript units
         run: >-
           node --test tests/authorize-validation.spec.mjs tests/cache-summary.spec.mjs
-          tests/ci-cancellation.spec.mjs tests/compatibility-window.spec.mjs tests/compatibility.spec.mjs
+          tests/ci-cancellation.spec.mjs tests/compatibility-window.spec.mjs tests/compatibility.spec.mjs tests/deploy-boundary.spec.mjs
           tests/dependabot-merge.spec.mjs tests/development-addon.spec.mjs tests/directories.spec.mjs
           tests/documentation.spec.mjs tests/host-evidence.spec.mjs tests/model-cache.spec.mjs
           tests/models.spec.mjs tests/release-signing.spec.mjs tests/review-transport.spec.mjs
@@ -46,7 +52,7 @@ jobs:
       - run: npm ci --prefix tools/host --no-audit --no-fund
       - run: tools/host/node_modules/.bin/claude plugin test .
   rust:
-    if: inputs.suite != 'none'
+    if: inputs.suite != 'none' && inputs.suite != 'deploy'
     strategy:
       fail-fast: false
       matrix:
