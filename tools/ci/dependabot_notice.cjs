@@ -30,7 +30,6 @@ async function notice_message({github, context}, pr, request) {
       message.text += `\n\n**Changes requested.** Address the findings in the [pull request conversation](${url}).`;
     return message;
   } catch (error) {
-    if (request.signal.aborted) throw error;
     return {error, text:`Savior could not verify approval for ${revision}. See [Checks](${url}/checks).`};
   }
 }
@@ -49,24 +48,26 @@ function approval_message(policy, revision, url) {
 
 async function publish({github, context}, number) {
   if (!/^[1-9]\d*$/.test(String(number)) || !Number.isSafeInteger(Number(number))) throw Error('invalid pr number');
-  const request = {signal:AbortSignal.timeout(60_000)};
-  const pull = {...context.repo, pull_number:Number(number), request};
-  const read = async ()=>(await github.rest.pulls.get(pull)).data;
+  const discovery = {signal:AbortSignal.timeout(60_000)};
+  const pull = {...context.repo, pull_number:Number(number)};
+  const read = async request=>(await github.rest.pulls.get({...pull, request})).data;
   const eligible = pr=>is_dependabot(pr) && pr.base.repo?.full_name === `${context.repo.owner}/${context.repo.repo}`;
-  const pr = await read();
+  const pr = await read(discovery);
   if (!eligible(pr)) return;
   const thread = {...context.repo, issue_number:pr.number};
-  const existing = await find_notice(github, thread, request);
-  const current = await read();
+  const existing = await find_notice(github, thread, discovery);
+  const verification = {signal:AbortSignal.timeout(60_000)};
+  const current = await read(verification);
   if (!eligible(current)) return;
-  const message = await notice_message({github, context}, current, request);
+  const message = await notice_message({github, context}, current, verification);
   const body = marker + '\n' + message.text;
   if ((existing || message.waiting) && existing?.body !== body) {
-    const fresh = await read();
+    const publication = {signal:AbortSignal.timeout(30_000)};
+    const fresh = await read(publication);
     if (fresh.head.sha !== current.head.sha || fresh.base.sha !== current.base.sha || fresh.base.ref !== current.base.ref ||
         fresh.state !== current.state || fresh.draft !== current.draft) throw Error('pr changed while preparing approval notice');
-    if (existing) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request});
-    else await create_notice(github, thread, body, request);
+    if (existing) await github.rest.issues.updateComment({...context.repo, comment_id:existing.id, body, request:publication});
+    else await create_notice(github, thread, body, publication);
   }
   if (message.error) throw message.error;
 }

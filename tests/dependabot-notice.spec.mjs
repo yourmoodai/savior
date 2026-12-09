@@ -144,6 +144,27 @@ test('a comment on a later page is reused and a PR change before writing aborts 
   assert.equal(f.comments.length,1);
 });
 
+test('an exhausted verification deadline can still correct an existing approval notice',async t=>{
+  const f=fixture();
+  await f.publish();
+  f.submit('owner',2);
+  await f.publish();
+  assert.match(f.comments[0].body,/approval received/);
+  const verification=new AbortController();
+  const timeout=AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal,'timeout',ms=>ms===60_000?verification.signal:timeout(ms));
+  f.github.rest.pulls.listReviews=async({request})=>{
+    verification.abort(Error('review deadline expired'));
+    request.signal.throwIfAborted();
+  };
+  const get=f.github.rest.pulls.get, update=f.github.rest.issues.updateComment;
+  f.github.rest.pulls.get=async args=>{args.request.signal.throwIfAborted();return get(args);};
+  f.github.rest.issues.updateComment=async args=>{args.request.signal.throwIfAborted();return update(args);};
+  await assert.rejects(f.publish(),/review deadline expired/);
+  assert.match(f.comments[0].body,/could not verify approval/);
+  assert.equal(f.comments.length,1);
+});
+
 test('backfill dispatches each Dependabot PR independently, including recently closed PRs',async()=>{
   const f=fixture(), queries=[];
   f.context.eventName='schedule';
