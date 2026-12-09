@@ -154,12 +154,12 @@ test('a moving base is reverified and repeated changes bound the number of attem
     return list(args);
   };
   await f.publish();
-  assert.equal(checks,3);
+  assert.equal(checks,4);
   assert.equal(f.comments.length,1);
   f.submit('owner',2);
-  changes=4;
+  changes=6;
   await assert.rejects(f.publish(),/changed repeatedly/);
-  assert.equal(checks,6);
+  assert.equal(checks,10);
   assert.match(f.comments[0].body,/could not verify approval/);
 });
 
@@ -172,6 +172,20 @@ test('a dismissal during codeowner lookup invalidates the approval before public
   await f.publish();
   assert.match(f.comments[0].body,/waiting for approval/);
   assert.deepEqual(f.edits,[]);
+});
+
+test('a head push during the final review listing recomputes authorization',async()=>{
+  const f=fixture(), list=f.github.rest.pulls.listReviews;
+  await f.publish();
+  f.submit('owner',2);
+  let lists=0;
+  f.github.rest.pulls.listReviews=async args=>{
+    if (++lists===2) f.pr.head.sha='d'.repeat(40);
+    return list(args);
+  };
+  await f.publish();
+  assert.match(f.comments[0].body,/waiting for approval of `dddddddddddd`/);
+  assert.doesNotMatch(f.comments[0].body,/approval received/);
 });
 
 test('a failed PR refresh withdraws an existing approval notice',async()=>{

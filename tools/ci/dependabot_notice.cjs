@@ -65,12 +65,13 @@ async function publish({github, context}, number) {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (!eligible(current)) return;
       const candidate = await notice_message({github, context}, current, verification);
+      const same_reviews = candidate.reviews === undefined ||
+        candidate.reviews === review_state(await effective_reviews(github, pull, verification));
       const fresh = await read(verification);
       const stable = fresh.head.sha === current.head.sha && fresh.base.sha === current.base.sha &&
         fresh.base.ref === current.base.ref && fresh.state === current.state && fresh.draft === current.draft;
       current = fresh;
-      if (stable && eligible(fresh) && (candidate.reviews === undefined ||
-          candidate.reviews === review_state(await effective_reviews(github, pull, verification)))) {
+      if (stable && eligible(fresh) && same_reviews) {
         message = candidate;
         break;
       }
