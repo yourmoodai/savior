@@ -56,12 +56,25 @@ test('only an actual Dependabot approval wait creates a comment',async()=>{
     if(state==='closed') f.pr.state='closed';
     if(state==='draft') f.pr.draft=true;
     if(state==='approved') f.submit('owner',2);
-    if(state==='changes') f.reviews.push({id:2,user:actions,state:'CHANGES_REQUESTED'});
+    if(state==='changes') f.submit('owner',2,'CHANGES_REQUESTED');
     if(state==='outage') f.github.rest.pulls.listReviews=async()=>{throw Error('unavailable');};
     if (state==='outage') await assert.rejects(f.publish(),/unavailable/);
     else await f.publish();
     assert.deepEqual(f.comments,[],state);
   }
+});
+
+test('an outstanding bot review and human authorization are reported independently',async()=>{
+  const f=fixture();
+  f.reviews.push({id:1,user:actions,state:'CHANGES_REQUESTED'});
+  await f.publish();
+  assert.match(f.comments[0].body,/maintainer must approve/);
+  assert.match(f.comments[0].body,/Changes requested/);
+  f.submit('owner',2);
+  await f.publish();
+  assert.match(f.comments[0].body,/approval received/);
+  assert.match(f.comments[0].body,/Changes requested/);
+  assert.equal(f.comments.length,1);
 });
 
 test('an ambiguous comment POST is reconciled by reading before it can be retried',async()=>{
