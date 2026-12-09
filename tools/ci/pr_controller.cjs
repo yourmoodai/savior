@@ -1,6 +1,6 @@
 const {authorization} = require('./review_policy.cjs');
 const {publish_local_readiness} = require('./pr_validation.cjs');
-const {restore_hosted_review,validation_jobs} = require('./review_interrupt.cjs');
+const {restore_hosted_review,validation_jobs,manual_retry} = require('./review_interrupt.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
 
@@ -59,14 +59,30 @@ module.exports = async function reconcile({github, context, core}) {
     }
     const {data} = await github.rest.repos.getCombinedStatusForRef({...context.repo, ref:pr.head.sha, per_page:100});
     const status = data.statuses.find(row=>row.context === 'pr readiness');
-    const latest = related.filter(current).sort((a,b)=>b.id-a.id)[0];
+    let latest = related.filter(current).sort((a,b)=>b.id-a.id)[0];
+    const run_prefix=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/`;
+    const owner=status?.target_url?.startsWith(run_prefix) && /^([1-9]\d*)\/attempts\/([1-9]\d*)$/.exec(status.target_url.slice(run_prefix.length));
+    const recovery_status=['restoring hosted code review after local handoff','hosted review recovery needs a maintainer retry'].includes(status?.description);
+    if (policy.authorized && owner && (Number(owner[1]) > (latest?.id || 0) ||
+        (Number(owner[1]) === latest?.id && Number(owner[2]) > latest.run_attempt && !recovery_status))) {
+      try {
+        const {data:observed}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:Number(owner[1])});
+        if (observed.path === '.github/workflows/pr-validation.yml' && observed.event === 'workflow_dispatch' &&
+            observed.head_branch === 'main' && current(observed)) latest=observed;
+      } catch (error) {
+        if (![404,410].includes(error.status)) {
+          core.warning('could not verify readiness owner for PR '+pr.number+': '+error.message);
+          continue;
+        }
+      }
+    }
     const url = latest && `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${latest.id}/attempts/${latest.run_attempt}`;
     const pr_url=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
     const reservation_url=url || pr_url;
     const local_id = latest && / local ([1-9]\d*)$/.exec(latest.display_title)?.[1];
     const approval_id=receipt.approval_id(reviews,pr);
     if (policy.authorized && latest && status?.target_url === url.replace(/\/attempts\/\d+$/, '/attempts/'+(latest.run_attempt+1)) &&
-        ['restoring hosted code review after local handoff', 'hosted review recovery needs a maintainer retry'].includes(status.description)) {
+        recovery_status) {
       if (status.state === 'pending' && Date.now()-Date.parse(status.created_at) < 120_000) continue;
       const {data:observed} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:latest.id});
       if (observed.run_attempt !== latest.run_attempt || observed.status !== 'completed') continue;
@@ -94,6 +110,21 @@ module.exports = async function reconcile({github, context, core}) {
         await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
           state:'pending',description:'local approval requires verification',target_url:url});
     }
+    const local_review = reviews.find(row=>receipt.is_review_bot(row.user) && row.commit_id === pr.head.sha);
+    if (policy.authorized && !dispatched && !requested && !signal && latest?.status === 'completed' &&
+        status?.target_url === url && !local_id && local_review) {
+      try {
+        const result=await restore_hosted_review({github,context,pr,run:latest,url});
+        if (result) {
+          dispatched = result === 'rerun';
+          continue;
+        }
+      } catch (error) {
+        core.warning('hosted review recovery unavailable for PR '+pr.number+': '+error.message);
+        await revoke_local_success();
+        continue;
+      }
+    }
     const bot = reviews.find(review=>accepted_id ? receipt.is_review_bot(review.user) :
       review.user?.login === 'github-actions[bot]' && review.user.type === 'Bot');
     const marker = accepted_id ? `<!-- savior-local-review:${accepted_id}:` :
@@ -109,35 +140,23 @@ module.exports = async function reconcile({github, context, core}) {
         state:'error',description:'local validation dispatch failed; retry from the local reviewer',target_url:reservation_url});
       continue;
     }
+    const awaiting_dispatch = policy.authorized && status?.state === 'error' && status.description === manual_retry && status.target_url === url;
     if (failed && policy.authorized && !changes_requested && (status?.state!=='failure' || status.target_url!==url)) {
       const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
         {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
       const job=jobs.find(j=>['failure','timed_out','cancelled'].includes(j.conclusion));
       await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
         state:'failure',description:('validation failed: '+(job?.name || latest.conclusion)).slice(0,140),target_url:url});
-    } else if (!policy.authorized || changes_requested || bot_missing || !latest || status?.target_url !== url) {
+    } else if (!policy.authorized || (changes_requested && !awaiting_dispatch) || bot_missing || !latest || status?.target_url !== url) {
       const description = !policy.authorized ? policy.reason : changes_requested ? 'outstanding request for changes' :
         bot_missing ? 'current bot approval dismissed or missing' : 'revision needs current validation';
-      const target_url = policy.authorized && latest && latest.status !== 'completed' ? url :
+      const target_url = policy.authorized && latest && (latest.status !== 'completed' || status?.target_url === url) ? url :
         `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
       if (status?.state !== 'pending' || status.description !== description || status.target_url !== target_url)
         await github.rest.repos.createCommitStatus({...context.repo, sha:pr.head.sha, context:'pr readiness',
           state:'pending', description, target_url});
     }
     if (!policy.authorized || dispatched) continue;
-    const local_review = reviews.find(row=>receipt.is_review_bot(row.user) && row.commit_id === pr.head.sha);
-    if (!requested && !signal && latest?.status === 'completed' && !local_id && local_review) {
-      try {
-        if (await restore_hosted_review({github,context,pr,run:latest,url})) {
-          dispatched = true;
-          continue;
-        }
-      } catch (error) {
-        core.warning('hosted review recovery unavailable for PR '+pr.number+': '+error.message);
-        await revoke_local_success();
-        continue;
-      }
-    }
     if (latest && !local_id && !changes_requested && approval_id && (!signal || signal===approval_id) &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
       const jobs=await validation_jobs({github,context,run:latest});

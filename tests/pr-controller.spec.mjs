@@ -77,7 +77,11 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   assert.equal(await restore(),false);
   jobs[1].completed_at='2026-12-09T00:00:10Z';
   jobs[3].steps[0].name='Authorize validation with explicit spending';
-  assert.equal(await restore(),false);
+  assert.equal(await restore(),'manual');
+  const count=f.statuses.length;
+  await reconcile(f);
+  await reconcile(f);
+  assert.equal(f.statuses.length,count);
   assert.match(f.statuses.at(-1).description,/new validation dispatch/);
   assert.deepEqual(calls,[]);
   jobs[3].steps[0].name='Authorize validation with default spending';
@@ -107,6 +111,21 @@ test('a dismissed queued handoff restores only the interrupted hosted review aft
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
   assert.deepEqual(calls,[10]);
+});
+
+test('a newer readiness owner takes precedence over a stale run listing',async()=>{
+  const f=fixture();
+  const run={id:12,run_attempt:1,head_sha:f.pr.base.sha,status:'completed',
+    display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`};
+  f.runs.push(run);
+  const newer={...run,id:15,path:'.github/workflows/pr-validation.yml',event:'workflow_dispatch',head_branch:'main',status:'in_progress'};
+  const url='https://github.com/org/repo/actions/runs/15/attempts/1';
+  f.github.rest.actions.getWorkflowRun=async({run_id})=>{assert.equal(run_id,15);return {data:newer};};
+  f.statuses.push({context:'pr readiness',state:'pending',target_url:url});
+  f.reviews.push({id:1,user:{id:2,type:'Bot'},state:'CHANGES_REQUESTED'});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).target_url,url);
+  assert.deepEqual(f.dispatches,[]);
 });
 
 test('contributor waits without dispatch; a stale run is cancelled', async()=>{

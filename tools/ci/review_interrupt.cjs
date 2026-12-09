@@ -80,6 +80,8 @@ async function validation_jobs({github,context,run}) {
     (job.run_attempt === 1 && job.name === 'start')));
 }
 
+const manual_retry = 'new validation dispatch required to authorize hosted review';
+
 async function restore_hosted_review({github,context,pr,run,url}) {
   if (pr.head.repo?.id !== repo_id || pr.base.repo?.id !== repo_id || run.status !== 'completed') return false;
   const args = {...context.repo,run_id:run.id};
@@ -97,20 +99,19 @@ async function restore_hosted_review({github,context,pr,run,url}) {
   const next_url = `${base_url}/actions/runs/${run.id}/attempts/${run.run_attempt+1}`;
   const {data:combined} = await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
   const status = combined.statuses.find(row=>row.context === 'pr readiness');
-  if (status?.target_url !== url && !(status?.state === 'pending' && status.target_url === base_url+'/pull/'+pr.number)) return false;
+  if (status?.target_url !== url) return false;
   // An explicit spending approval is valid only on the first attempt of its dispatch.
   const start = jobs.find(job=>job.name === 'start');
   if (!start?.steps?.some(step=>step.name === 'Authorize validation with default spending' && step.conclusion === 'success')) {
-    const description = 'new validation dispatch required to authorize hosted review';
-    if (status.state !== 'error' || status.description !== description)
-      await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'error',description,target_url:url});
-    return false;
+    if (status.state !== 'error' || status.description !== manual_retry)
+      await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'error',description:manual_retry,target_url:url});
+    return 'manual';
   }
   // GitHub reruns scope and its dependent verdict and readiness jobs. Native jobs are siblings.
   await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',
     description:'restoring hosted code review after local handoff',target_url:next_url});
   await github.request('POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun',{...context.repo,job_id:scope.id});
-  return true;
+  return 'rerun';
 }
 
-module.exports = {verify,update_notice,validation_jobs,restore_hosted_review};
+module.exports = {verify,update_notice,validation_jobs,restore_hosted_review,manual_retry};
