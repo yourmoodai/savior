@@ -23,10 +23,10 @@ jobs:
     outputs:
       publish: ${{ steps.check.outputs.publish }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          fetch-depth: 0
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}

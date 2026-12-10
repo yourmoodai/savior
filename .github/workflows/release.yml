@@ -44,6 +44,9 @@ jobs:
       contents: read
       id-token: write
   package:
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     timeout-minutes: 60
     needs: [build, windows]
     runs-on: ubuntu-24.04
@@ -56,10 +59,9 @@ jobs:
       WINDOWS_RECORD_SHA256: ${{ needs.windows.outputs.record_sha256 }}
       NATIVE_EVIDENCE_SHA256: ${{ toJSON(needs.build.outputs) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          revision: ${{ github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
@@ -98,7 +100,8 @@ jobs:
           SAVIOR_APPLE_API_BASE64: ${{ secrets.SAVIOR_APPLE_API_BASE64 }}
           SAVIOR_MANIFEST_PRIVATE_BASE64: ${{ secrets.SAVIOR_MANIFEST_PRIVATE_BASE64 }}
           SAVIOR_MANIFEST_PUBLIC_BASE64: ${{ secrets.SAVIOR_MANIFEST_PUBLIC_BASE64 }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           retention-days: 30
@@ -111,29 +114,25 @@ jobs:
             .cache/release/release-public.pem
             .cache/release/release-envelope.*
   installed:
-    timeout-minutes: 100
     needs: package
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-      - uses: ./.github/actions/release-installed
-        with:
-          native: 'true'
-        env:
-          SAVIOR_RELEASE_CONFIG: ${{ vars.SAVIOR_RELEASE_CONFIG }}
-          SAVIOR_RELEASE_PUBLIC_KEY: ${{ vars.SAVIOR_RELEASE_PUBLIC_KEY }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: acceptance-${{ matrix.os }}
-          if-no-files-found: error
-          path: .cache/release/acceptance-*.json
+    uses: yourmoodai/.github/.github/workflows/release.yml@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+    with:
+      revision: ${{ github.sha }}
+      runner: ${{ matrix.os }}
+      suite: installed-native
+      python-version: '3.12.16'
+      artifact-id: ${{ needs.package.outputs.artifact-id }}
+      artifact-digest: ${{ needs.package.outputs.artifact-digest }}
+      download-path: .cache/release
+      configuration: >-
+        ${{ format('[{0},{1}]', toJSON(vars.SAVIOR_RELEASE_CONFIG), toJSON(vars.SAVIOR_RELEASE_PUBLIC_KEY)) }}
+      upload-name: acceptance-${{ matrix.os }}
+      upload-path: .cache/release/acceptance-*.json
+      retention-days: 30
   compatibility:
     needs: package
     uses: ./.github/workflows/compatibility.yml
@@ -146,11 +145,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          fetch-depth: 0
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
@@ -186,17 +184,12 @@ jobs:
         os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+          revision: ${{ github.sha }}
+      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
         with:
           python-version: '3.12.16'
-          version: '0.13.9'
-          enable-cache: false
-          activate-environment: true
-          venv-path: ${{ runner.temp }}/savior-python
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1

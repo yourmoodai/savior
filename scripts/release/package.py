@@ -59,13 +59,9 @@ def verify_linux_architecture(part, target):
             raise ValueError(f'invalid ELF architecture for {target}: {binary.name}')
 
 
-def stage(target, destination):
-    ext, expected, addon = TARGETS[target]
-    declarations = (ROOT/'native/index.d.ts').read_bytes()
-    if declarations != (ROOT/'crates/node/api-v1.d.ts').read_bytes():
-        raise ValueError('native_api_contract_mismatch')
+def install_node(target, directory):
+    ext, expected, _ = TARGETS[target]
     suffix = '.exe' if target.startswith('win32') else ''
-    directory = destination / 'runtime' / target
     directory.mkdir(parents=True, exist_ok=True)
     name = f'node-v{NODE}-{target.replace("win32", "win")}'
     archive = ROOT / '.cache' / f'{name}.{ext}'
@@ -80,6 +76,19 @@ def stage(target, destination):
             source = bundle.open(filename) if suffix else bundle.extractfile(filename)
             with source, (directory/output).open('wb') as stream:
                 shutil.copyfileobj(source,stream)
+    binary = directory / ('node' + suffix)
+    binary.chmod(0o755)
+    return binary
+
+
+def stage(target, destination):
+    addon = TARGETS[target][2]
+    declarations = (ROOT/'native/index.d.ts').read_bytes()
+    if declarations != (ROOT/'crates/node/api-v1.d.ts').read_bytes():
+        raise ValueError('native_api_contract_mismatch')
+    suffix = '.exe' if target.startswith('win32') else ''
+    directory = destination / 'runtime' / target
+    install_node(target, directory)
     for binary, installed in [('savior-installed', 'savior'), ('savior-review', 'savior-review')]:
         shutil.copy2(ROOT/'target/release'/(binary+suffix),directory/(installed+suffix))
     for name in ['node'+suffix,'savior'+suffix,'savior-review'+suffix]:

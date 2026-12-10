@@ -18,7 +18,7 @@ test('the Ubuntu cache writer builds the same workspace checks as the read-only 
   assert.equal(Object.hasOwn(writer.on,'workflow_call'),false);
   assert.equal(warm_ubuntu.if,"github.repository == 'yourmoodai/savior' && github.ref == 'refs/heads/main'");
   assert.equal(Object.values(workflow.jobs).every(job=>job['cache-mode']===undefined || job['cache-mode']==='read'),true);
-  assert.equal(warm_ubuntu.steps[0].with.ref,'${{ github.sha }}');
+  assert.equal(warm_ubuntu.steps[0].with.revision,'${{ github.sha }}');
   assert.equal(cache(rust).uses,cache(warm_ubuntu).uses);
   assert.deepEqual(rust.steps.find(step=>step.uses?.startsWith('dtolnay/')),warm_ubuntu.steps.find(step=>step.uses?.startsWith('dtolnay/')));
   assert.match(cache(rust).with['shared-key'],/pr-workspace-ubuntu-24\.04/);

@@ -15,12 +15,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
+      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
         with:
           python-version: '3.12.16'
       - run: python3 scripts/release/development.py gate
@@ -43,11 +42,10 @@ jobs:
             target: win32-x64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          fetch-depth: 0
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
       - uses: ./.github/actions/release-build
         with:
           target: ${{ matrix.target }}
@@ -59,15 +57,14 @@ jobs:
     outputs:
       key_sha256: ${{ steps.identity.outputs.key_sha256 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          fetch-depth: 0
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.13.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
         with:
           python-version: '3.12.16'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -106,21 +103,16 @@ jobs:
       SAVIOR_CLAUDE_BINARY: ${{ github.workspace }}/tools/host/node_modules/@anthropic-ai/claude-code/bin/claude.exe
       SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          fetch-depth: 0
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.13.1
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
         with:
           python-version: '3.12.16'
-          version: '0.13.9'
-          enable-cache: false
-          activate-environment: true
-          venv-path: ${{ runner.temp }}/savior-python
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: development-release
@@ -147,15 +139,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       DEVELOPMENT_KEY_SHA256: ${{ needs.package.outputs.key_sha256 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          fetch-depth: 0
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.13.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
         with:
           python-version: '3.12.16'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -174,21 +165,16 @@ jobs:
     env:
       DEVELOPMENT_KEY_SHA256: ${{ needs.package.outputs.key_sha256 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          fetch-depth: 0
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.13.1
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
         with:
           python-version: '3.12.16'
-          version: '0.13.9'
-          enable-cache: false
-          activate-environment: true
-          venv-path: ${{ runner.temp }}/savior-python
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: development-release

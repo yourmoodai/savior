@@ -67,12 +67,11 @@ jobs:
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ inputs.test_sha || github.sha }}
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+          revision: ${{ inputs.test_sha || github.sha }}
+          fetch-depth: '0'
+      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
         with:
           python-version: '3.12.16'
       - name: validate pull request context
@@ -100,10 +99,9 @@ jobs:
     env:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ inputs.test_sha || github.sha }}
+          revision: ${{ inputs.test_sha || github.sha }}
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: 1.100.0
@@ -137,14 +135,16 @@ jobs:
       parallel_windows_lint: true
       run_training: ${{ github.event_name == 'workflow_dispatch' && inputs.test_sha == '' && !inputs.main_build }}
   package:
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     timeout-minutes: 15
     needs: [build, windows-lint]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ inputs.test_sha || github.sha }}
+          revision: ${{ inputs.test_sha || github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
@@ -154,7 +154,8 @@ jobs:
       - run: python3 scripts/release/package.py assemble .cache/parts .cache/release/plugin
         env:
           SAVIOR_RELEASE_SIGNING_KEY: ''
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           retention-days: 7
@@ -167,18 +168,19 @@ jobs:
             .cache/release/release-public.pem
             .cache/release/release-envelope.*
   installed:
-    timeout-minutes: 100
     needs: [gate, package]
     strategy:
       fail-fast: false
       matrix: *native_platforms
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.test_sha || github.sha }}
-      - uses: ./.github/actions/release-installed
+    uses: yourmoodai/.github/.github/workflows/release.yml@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+    with:
+      revision: ${{ inputs.test_sha || github.sha }}
+      runner: ${{ matrix.os }}
+      suite: installed
+      python-version: '3.12.16'
+      artifact-id: ${{ needs.package.outputs.artifact-id }}
+      artifact-digest: ${{ needs.package.outputs.artifact-digest }}
+      download-path: .cache/release
   compatibility:
     needs: package
     uses: ./.github/workflows/compatibility.yml
@@ -190,10 +192,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ inputs.test_sha || github.sha }}
+          revision: ${{ inputs.test_sha || github.sha }}
       - env:
           RESULTS: ${{ toJSON(needs) }}
         run: python3 scripts/release/ci_impact.py qualification

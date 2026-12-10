@@ -26,13 +26,9 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 26.13.1
-    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+    - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
       with:
         python-version: '3.12.16'
-        version: '0.13.9'
-        enable-cache: false
-        activate-environment: true
-        venv-path: ${{ runner.temp }}/savior-python
     - name: install node dependencies
       run: python scripts/release/measure.py run install_dependencies npm ci --prefer-offline --no-audit --no-fund
       shell: bash

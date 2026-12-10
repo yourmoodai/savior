@@ -58,10 +58,9 @@ jobs:
       cheap_sha: ${{ steps.control.outputs.cheap_sha }}
       test_sha: ${{ steps.control.outputs.test_sha }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          revision: ${{ github.sha }}
       - name: Verify base and head, two by two
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         id: control
@@ -127,10 +126,9 @@ jobs:
       base: ${{ steps.control.outputs.base }}
       test_sha: ${{ steps.control.outputs.test_sha }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          revision: ${{ github.sha }}
       - name: fetch the proposed merge and its parents
         env:
           TEST_SHA: ${{ needs.start.outputs.cheap_sha }}
@@ -191,10 +189,9 @@ jobs:
       pull-requests: read
       statuses: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          revision: ${{ github.sha }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         env:
           BINDING: ${{ toJSON(needs.start.outputs) }}
@@ -222,10 +219,9 @@ jobs:
       base: ${{ steps.control.outputs.base }}
       test_sha: ${{ steps.control.outputs.test_sha }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          revision: ${{ github.sha }}
       - name: Check merge readiness · send out the dove
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         id: control

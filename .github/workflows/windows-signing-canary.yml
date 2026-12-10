@@ -14,14 +14,13 @@ jobs:
     env:
       SAVIOR_RELEASE_CONFIG: ${{ vars.SAVIOR_RELEASE_CONFIG }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
       - name: require a reviewed main revision
         run: git merge-base --is-ancestor HEAD origin/main
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
         with:
           python-version: '3.14.10'
       - run: cargo build --locked --release --package savior-cli --bin savior

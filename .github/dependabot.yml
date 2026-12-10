@@ -5,7 +5,6 @@ updates:
       - /
       - /.github/actions/model-cache
       - /.github/actions/release-build
-      - /.github/actions/release-installed
     schedule:
       interval: weekly
     groups:

@@ -43,10 +43,9 @@ jobs:
     outputs:
       group: ${{ steps.verdict.outputs.group }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          revision: ${{ github.sha }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         id: verdict
         with:
@@ -68,10 +67,9 @@ jobs:
       pull-requests: read
       issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          revision: ${{ github.sha }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           script: await require('./tools/ci/review_interrupt.cjs').update_notice({github,context,core});
@@ -93,10 +91,9 @@ jobs:
       checks: read
       statuses: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          revision: ${{ github.sha }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           script: await require('./tools/ci/pr_controller.cjs')({github, context, core});

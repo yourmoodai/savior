@@ -1,5 +1,7 @@
 """Project-specific commands used by organization CI and contributor hooks."""
 
+import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,7 +16,17 @@ def main(args: list[str]) -> int:
     if args == ["release", "gate"]:
         release = Path(__file__).resolve().parents[1] / "scripts/release/version_gate.py"
         return subprocess.call([sys.executable, str(release), "--tag"])
-    raise SystemExit("usage: python3 bin/ci.py commits [args] | release gate")
+    if args in (["release", "installed"], ["release", "installed-native"]):
+        command = [sys.executable, "scripts/release/smoke.py", ".cache/release"]
+        environment = os.environ.copy()
+        if args[1] == "installed-native":
+            config, public_key = json.loads(environment["CI_RELEASE_CONFIGURATION"])
+            if not all(isinstance(value, str) and value for value in (config, public_key)):
+                raise ValueError("signed release settings missing")
+            environment.update(SAVIOR_RELEASE_CONFIG=config, SAVIOR_RELEASE_PUBLIC_KEY=public_key)
+            command.append("--native")
+        return subprocess.call(command, env=environment)
+    raise SystemExit("usage: python3 bin/ci.py commits [args] | release {gate,installed,installed-native}")
 
 
 if __name__ == "__main__":
