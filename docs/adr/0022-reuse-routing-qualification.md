@@ -91,7 +91,9 @@ under ADR 10 as well as a new routing pass when they change assessment inputs.
 
 ## Consequences
 
-Unchanged routing can serve multiple PRs without repeated synthetic inference.
+Unchanged routing can serve multiple PRs without repeating full qualification.
+Providers without an attested immutable backend revision still incur the cost
+of a synthetic compatibility probe on every dispatch that reuses a pass.
 The system must maintain separate identities for routing, revision assessment,
 and publication validation, and retain enough evidence to reject stale reuse.
 Behavioral changes behind a stable provider identifier remain a risk; removing
