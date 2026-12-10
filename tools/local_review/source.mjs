@@ -49,5 +49,6 @@ export function snapshot(pr) {
       {env:{...process.env,GIT_NO_REPLACE_OBJECTS:'1'},timeout:60_000,maxBuffer:1_000_000})); // 1 MB of binding metadata
   }
   const patch_for = scope => git([...diff,...range,'--',...scope]);
-  return workflow_evidence({paths,read,patch:git([...diff,...range]),patch_for,available:[...new Set([...trees.new.keys(),...trees.old.keys()])],migration});
+  const mode = (path,side) => trees[side].get(path)?.mode;
+  return workflow_evidence({paths,read,mode,patch:git([...diff,...range]),patch_for,available:[...new Set([...trees.new.keys(),...trees.old.keys()])],migration});
 }
