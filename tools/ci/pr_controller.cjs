@@ -36,14 +36,17 @@ module.exports = async function reconcile({github, context, core}) {
     {...context.repo, workflow_id:'pr-validation.yml', event:'workflow_dispatch', branch:'main', per_page:100});
   const explicit_retry = Boolean(requested && !signal);
   let dispatched = false;
+  const failed_pulls=[];
   for (const candidate of pulls) {
     try {
       await reconcile_pull(candidate);
     } catch (error) {
       if (requested) throw error;
       core.warning('could not reconcile PR '+candidate.number+': '+error.message);
+      failed_pulls.push(candidate.number);
     }
   }
+  if (failed_pulls.length) throw Error('could not reconcile pull requests: '+failed_pulls.join(', '));
 
   async function reconcile_pull(candidate) {
     const pr = (await github.rest.pulls.get({...context.repo, pull_number:candidate.number})).data;
@@ -174,12 +177,13 @@ module.exports = async function reconcile({github, context, core}) {
     }
     const obsolete_owner=owner && related.some(run=>run.id === Number(owner[1]) && !current(run));
     if (policy.authorized && owner && !obsolete_owner && (Number(owner[1]) > (latest?.id || 0) ||
-        (Number(owner[1]) === latest?.id && Number(owner[2]) > latest.run_attempt))) {
+        (Number(owner[1]) === latest?.id && (Number(owner[2]) > latest.run_attempt || status.state==='success')))) {
       try {
         const {data:observed}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:Number(owner[1])});
         if (observed.path === '.github/workflows/pr-validation.yml' && observed.event === 'workflow_dispatch' &&
             observed.head_branch === 'main' && current(observed)) {
           if (observed.run_attempt < Number(owner[2])) throw Error('newer attempt is not visible yet');
+          if (observed.run_attempt>Number(owner[2])) await revoke_success('native checks require current validation');
           latest=observed;
         }
       } catch (error) {
@@ -238,6 +242,10 @@ module.exports = async function reconcile({github, context, core}) {
         wait_for_checks=latest.status!=='completed' || (!local_id && gate && !explicit_retry);
       } catch (error) {
         core.warning('local approval unavailable: '+error.message);
+        if (error.code==='stale_validation_attempt') {
+          await revoke_success('native checks require current validation');
+          return;
+        }
         if (verify_success) await revoke_success('current approval requires verification');
         if (!explicit_retry || latest.status!=='completed') return;
       }

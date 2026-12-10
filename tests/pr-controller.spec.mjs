@@ -35,7 +35,7 @@ test('a scheduled reconciliation still visits other PRs after an API failure',as
   };
   const warnings=[];
   f.core.warning=message=>warnings.push(message);
-  await reconcile(f);
+  await assert.rejects(reconcile(f),/could not reconcile pull requests: 2/);
   assert.ok(warnings.some(message=>message.includes('PR 2')));
   assert.deepEqual(f.dispatches.map(row=>row.inputs.pr_number),['1']);
 });
@@ -676,8 +676,23 @@ test('a local verdict arriving before, during or after tests uses the same valid
       await reconcile(f);
       assert.equal(f.dispatches.length,1);
       f.runs[0].display_title=f.runs[0].display_title.replace(' local 77','');
+      f.reviews.push({id:7,user:{type:'Bot',login:'github-actions[bot]'},state:'APPROVED',commit_id:f.pr.head.sha,
+        body:`<!-- savior-assessment:${f.pr.head.sha}:${f.pr.base.sha}:12:1 -->`});
+      f.statuses.push({context:'pr readiness',state:'success',description:'required checks passed',target_url:url});
+      const get_run=f.github.rest.actions.getWorkflowRun;
+      f.github.rest.actions.getWorkflowRun=async()=>({data:{...f.runs[0],run_attempt:2,
+        path:'.github/workflows/pr-validation.yml',event:'workflow_dispatch',head_branch:'main'}});
+      f.context.payload.inputs={};
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'pending');
+      f.reviews.shift();
+      f.statuses.push({context:'pr readiness',state:'success',description:'required checks passed',target_url:url});
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'pending');
+      f.reviews.unshift({id:3,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:f.pr.head.sha,body:receipt.marker(check)});
+      f.github.rest.actions.getWorkflowRun=get_run;
       check.conclusion='cancelled';
-      f.reviews.push({id:7,user:{type:'Bot',login:'github-actions[bot]'},state:'DISMISSED',commit_id:f.pr.head.sha});
+      f.reviews.at(-1).state='DISMISSED';
       f.statuses.push({context:'pr readiness',state:'success',description:'required checks passed',target_url:url});
       f.context.payload.inputs={};
       await reconcile(f);
