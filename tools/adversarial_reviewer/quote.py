@@ -8,6 +8,8 @@ import sys
 import time
 import zipfile
 
+from model_catalog import output_limit
+
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
@@ -26,7 +28,7 @@ def configuration():
 def item(name, inputs, outputs, role='elephant'):
     from model_catalog import selected, cost, reserved_input_tokens
     model = selected(role)
-    attempts = (3 if model['adapter'] == 'chat_completions' else 1)*model.get('json_attempts', 1)
+    attempts = 3 * model.get('json_attempts', 1)
     return {'phase': name, 'role': role, 'calls': len(inputs)*attempts,
             'estimated_nanodollars': sum(cost(model, n, outputs) for n in inputs),
             'reserved_nanodollars': sum(attempts*cost(model, reserved_input_tokens(model, n), outputs) for n in inputs)}
@@ -37,13 +39,17 @@ def estimate(manifest):
     fresh = [c for c in chunks if not c.get('cached_assessment')]
     items = []
     assessment = [c['input_tokens'] for c in fresh]
-    from model_catalog import input_capacity
+    from model_catalog import input_capacity, selected
     verification = [c.get('verification_input_units', input_capacity('verification')) for c in fresh]
     for role in ('correctness', 'security', 'compatibility'):
-        items.extend([item(role, assessment, 1024, role),
-                      item(role+' retry', assessment, 4096, role),
-                      item(role+' verification', verification*2, 1536, 'verification'),
-                      item(role+' verification retry', verification*2, 4096, 'verification')])
+        model = selected(role)
+        verifier = selected('verification')
+        for suffix, expanded in [('', False), (' retry', True)]:
+            if not expanded or output_limit(model, expanded=True) > output_limit(model):
+                items.append(item(role+suffix, assessment, output_limit(model, expanded=expanded), role))
+            if not expanded or output_limit(verifier, expanded=True) > output_limit(verifier, 'verification'):
+                items.append(item(role+' verification'+suffix, verification*2,
+                                  output_limit(verifier, 'verification', expanded=expanded), 'verification'))
     return items
 
 
@@ -87,7 +93,7 @@ def qualification_estimate():
     items = estimate({'chunks': chunks})
     from model_catalog import selected as selected_model, cost, reserved_input_tokens
     first_model = selected_model('correctness')
-    first_call = cost(first_model, reserved_input_tokens(first_model, chunks[0]['input_tokens']), 1024) if chunks else 0
+    first_call = cost(first_model, reserved_input_tokens(first_model, chunks[0]['input_tokens']), output_limit(first_model)) if chunks else 0
     return {'phase': 'qualification',
             'calls': sum(i['calls'] for i in items),
             'estimated_nanodollars': sum(i['estimated_nanodollars'] for i in items if i['phase'] in FOCUS),
@@ -173,7 +179,7 @@ def create(manifests, summary, qualification, *, now=None, qualify_inline=None):
         items = [{'phase': 'qualification', 'calls': 0, 'estimated_nanodollars': 0, 'reserved_nanodollars': 0},
                  *review_items]
         first_chunk = next((c for c in manifests[selected]['chunks'] if not c.get('cached_assessment')), None)
-        next_reservation = (cost(first_model, reserved_input_tokens(first_model, first_chunk['input_tokens']), 1024)
+        next_reservation = (cost(first_model, reserved_input_tokens(first_model, first_chunk['input_tokens']), output_limit(first_model))
                             if first_chunk is not None else 0)
         estimated_total = sum(i['estimated_nanodollars'] for i in review_items if i['phase'] in FOCUS)
     else:

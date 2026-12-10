@@ -22,7 +22,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from diagnostics import record
 from prompt_profiles import prompts
 from evidence import locations, location_ranges, validate as validate_evidence
-from bedrock_client import BedrockError, complete, estimate_input_units
+from bedrock_client import BedrockError, InvalidModelRequest, complete, estimate_input_units
 from runtime_facts import runtime_facts
 from model_catalog import input_capacity
 
@@ -394,6 +394,8 @@ def _run_model_reviewer(
         return "COMMENT", [], "review incomplete: prompt exceeds the context budget; subdivision required."
     try:
         response = complete(messages, deadline, purpose="verification" if candidate is not None else "assessment")
+    except InvalidModelRequest:
+        raise
     except BedrockError as error:
         return "COMMENT", [], f"review incomplete: {error}."
     stage = 'verification' if candidate is not None else 'assessment'
@@ -627,6 +629,10 @@ def main() -> int:
     plan_token = frozen_execution.set(json.loads(args.plan_file.read_text()) if args.plan_file else None)
     try:
         report = review_diff(diff, relevant_files, mock=args.mock, test_context=test_context, strategy=args.strategy, dry_run=args.dry_run)
+    except InvalidModelRequest as error:
+        report = {'complete': False, 'disposition': 'COMMENT', 'files': len(relevant_files),
+                  'findings': [], 'chunks': [], 'summary': str(error),
+                  'blocked_reason': 'invalid_model_request', 'invalid_request_field': error.field}
     finally:
         snapshots.reset(source_token)
         frozen_execution.reset(plan_token)

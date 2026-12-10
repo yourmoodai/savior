@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import time
 
+from bedrock_client import InvalidModelRequest
 from adversarial_review import review_diff, run_model_reviewer
 from budget import Ledger
 from diagnostics import capture
@@ -117,6 +118,9 @@ def _qualify(output, events):
         result['qualified'] = baseline['passed']
         if baseline['passed'] and adaptive['passed'] and adaptive['cost_usd'] < baseline['cost_usd']:
             result['strategy'] = 'adaptive'
+        return result
+    except InvalidModelRequest as error:
+        result['invalid_request'] = {'field': error.field}
         return result
     finally:
         result['budget'] = ledger.summary()

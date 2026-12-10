@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 import uuid
 
-from model_catalog import active_role, cost, digest
+from model_catalog import active_role, cost, digest, output_limit
 
 EXPERIMENT = 'review-designs-v1'
 CAP = 4_000_000_000  # nanodollars: $4 across all research calls
@@ -134,7 +134,8 @@ class ResearchLedger:
         frozen = json.loads((self.root / 'frozen.json').read_text())
         if (model not in frozen['routing']['models'].values()
                 or type(inputs) is not int or not 0 < inputs <= model['context_tokens']
-                or outputs not in (256, 1024, 1536, 4096)):
+                or outputs not in {output_limit(model, purpose, expanded=expanded) for purpose in
+                                   ('overview', 'assessment', 'verification') for expanded in (False, True)}):
             raise ResearchStopped('reservation differs from frozen routing or token bounds')
         amount = cost(model, inputs, outputs)
         key = uuid.uuid4().hex

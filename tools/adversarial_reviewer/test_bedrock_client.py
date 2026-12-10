@@ -43,7 +43,7 @@ class BedrockClientTests(unittest.TestCase):
         self.assertEqual(value, {'findings': []})
         request = self.request
         self.assertEqual(request['system'], [{'text': 'rules'}])
-        self.assertEqual(request['inferenceConfig']['maxTokens'], 1024)
+        self.assertEqual(request['inferenceConfig'], {'maxTokens': 8192})
         self.assertNotIn('toolConfig', request)
         self.assertNotIn('GITHUB_TOKEN', call.kwargs['env'])
         self.assertEqual(call.kwargs['env']['AWS_MAX_ATTEMPTS'], '1')
@@ -61,6 +61,67 @@ class BedrockClientTests(unittest.TestCase):
             self.assertNotIn('canary', str(error.exception))
         with self.assertRaisesRegex(client.BedrockError, 'invocation failed'):
             self.invoke(code=1)
+
+    def test_ergo_quote_matches_the_ledger_reservation(self):
+        from budget import Ledger
+        from model_catalog import input_capacity, selected
+        from quote import estimate
+        messages = [{'role': 'user', 'content': 'synthetic diff'}]
+        inputs = client.count_tokens(messages)
+        quoted = estimate({'chunks': [{'input_tokens': inputs, 'verification_input_units': inputs}]})
+        first = next(item for item in quoted if item['phase'] == 'correctness')
+        with patch.object(client, 'invoke', side_effect=client.BedrockError('offline')):
+            with self.assertRaises(client.BedrockError):
+                client.complete(messages, time.monotonic()+10)
+        call, = Ledger(os.environ['REVIEW_BUDGET_LEDGER']).summary()['calls']
+        self.assertEqual(first['estimated_nanodollars'], round(call['reserved_usd'] * 1e9))
+        self.assertEqual(first['reserved_nanodollars'], first['calls'] * first['estimated_nanodollars'])
+        self.assertEqual(input_capacity(), selected()['context_tokens'] - 16384)
+
+    def test_reasoning_blocks_are_separate_from_the_final_answer(self):
+        answer = {'text': '{"ok": true}'}
+        reasoning = {'reasoningContent': {'reasoningText': {'text': 'synthetic'}}}
+        for blocks, accepted in [([reasoning, answer], True), ([reasoning], False),
+                                 ([answer, {'toolUse': {}}], False)]:
+            envelope = {'usage': {'inputTokens': 12, 'outputTokens': 18}, 'stopReason': 'end_turn',
+                        'output': {'message': {'content': blocks}}}
+            with self.subTest(blocks=blocks), patch.object(client, 'invoke', return_value=envelope):
+                if accepted:
+                    self.assertEqual(client.complete([], time.monotonic()+10), {'ok': True})
+                else:
+                    with self.assertRaises(client.BedrockError):
+                        client.complete([], time.monotonic()+10)
+
+    def test_validation_stops_qualification_and_redacts_provider_text(self):
+        from qualify import qualify
+        from pathlib import Path
+        message = ("An error occurred (ValidationException) when calling the Converse operation: "
+                   "This model doesn't support the temperature field. Remove temperature and try again. Private details")
+        error = subprocess.CompletedProcess([], 255, '', message)
+        directory = Path(os.environ['REVIEW_BUDGET_LEDGER']).parent
+        from unittest.mock import Mock
+        process = client.subprocess.run
+        aws = Mock(return_value=error)
+        def dispatch(command, *args, **kwargs):
+            return (aws if command[0] == 'aws' else process)(command, *args, **kwargs)
+        with patch.object(client.subprocess, 'run', side_effect=dispatch):
+            report = qualify(directory/'qualification.json')
+        aws.assert_called_once()
+        self.assertFalse(report['qualified'])
+        self.assertEqual(report['invalid_request'], {'field': 'temperature'})
+        self.assertNotIn('Private details', json.dumps(report))
+
+    def test_converse_retries_transient_errors_with_separate_reservations(self):
+        from budget import Ledger
+        failure = subprocess.CompletedProcess([], 255, '', 'An error occurred (ThrottlingException) when calling the Converse operation')
+        output = {'usage': {'inputTokens': 12, 'outputTokens': 18}, 'stopReason': 'end_turn',
+                  'output': {'message': {'content': [{'text': '{}'}]}}}
+        success = subprocess.CompletedProcess([], 0, json.dumps(output), '')
+        with patch.object(client.subprocess, 'run', side_effect=[failure, success]), patch.object(client.time, 'sleep'):
+            self.assertEqual(client.complete([], time.monotonic()+10), {})
+        calls = Ledger(os.environ['REVIEW_BUDGET_LEDGER']).summary()['calls']
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1]['metrics']['usage']['outputTokens'], 18)
 
     def test_configuration_and_deadline_fail_before_request(self):
         for changes in [{'BEDROCK_REVIEW_ENABLED': ''}, {'AWS_REGION': ''}, {'REVIEW_BUDGET_GRANT': ''}]:
@@ -99,8 +160,8 @@ class BedrockClientTests(unittest.TestCase):
         summary = Ledger(os.environ['REVIEW_BUDGET_LEDGER']).summary()
         model = selected()
         expected_inputs = reserved_input_tokens(model, client.count_tokens(messages))
-        self.assertEqual(summary['committed_usd'], cost(model, expected_inputs, 1024)/1e9)
-        self.assertLess(summary['committed_usd'], cost(model, model['context_tokens'], 1024)/1e9)
+        self.assertEqual(summary['committed_usd'], cost(model, expected_inputs, 8192)/1e9)
+        self.assertLess(summary['committed_usd'], cost(model, model['context_tokens'], 8192)/1e9)
 
     def test_only_explicit_truncation_gets_one_larger_retry(self):
         def envelope(stop):
@@ -108,7 +169,7 @@ class BedrockClientTests(unittest.TestCase):
                     'output': {'message': {'content': [{'text': '{}'}]}}}
         with patch('bedrock_client.invoke', side_effect=[envelope('max_tokens'), envelope('end_turn')]) as invoke:
             self.assertEqual(client.complete([], time.monotonic()+10), {})
-            self.assertEqual([c.args[1]['inferenceConfig']['maxTokens'] for c in invoke.call_args_list], [1024,4096])
+            self.assertEqual([c.args[1]['inferenceConfig']['maxTokens'] for c in invoke.call_args_list], [8192,16384])
         with patch('bedrock_client.invoke', return_value=envelope('max_tokens')) as invoke:
             with self.assertRaises(client.BedrockError):
                 client.complete([], time.monotonic()+10)
