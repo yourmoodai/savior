@@ -12,22 +12,32 @@ const checkout_action = /^(?:actions\/checkout|yourmoodai\/\.github\/actions\/ch
 function declarations(document) {
   const jobs = field(document, 'jobs') ?? {};
   if (typeof jobs !== 'object' || Array.isArray(jobs)) throw Error('invalid workflow jobs');
-  const references = [];
-  for (const job of Object.values(jobs)) references.push({kind:'workflow', uses:field(job,'uses')});
-  for (const group of [...Object.values(jobs), field(document,'runs')]) {
-    const steps = field(group,'steps') ?? [];
-    if (!Array.isArray(steps)) throw Error('invalid workflow steps');
-    for (const step of steps) {
-      const uses=field(step,'uses'), options=field(step,'with');
-      const ref={kind:'action',uses};
-      if (typeof uses==='string' && checkout_action.test(uses)) {
-        ref.checkout_repo=field(options,'repository');
-        ref.checkout_ref=field(options,'ref');
+  const references = new Map();
+  const sequences = new Set();
+  function add(kind, uses, step) {
+    if (typeof uses !== 'string') return;
+    const ref={kind,uses};
+    if (step && checkout_action.test(uses)) {
+      const options=field(step,'with');
+      const repo=field(options,'repository'), rev=field(options,'ref');
+      if (typeof repo==='string' && typeof rev==='string') {
+        ref.checkout_repo=repo;
+        ref.checkout_ref=rev;
       }
-      references.push(ref);
     }
+    references.set(JSON.stringify(ref),ref);
   }
-  return references.filter(ref=>typeof ref.uses==='string');
+  const groups=new Set(Object.values(jobs));
+  for (const job of groups) add('workflow',field(job,'uses'));
+  groups.add(field(document,'runs'));
+  for (const group of groups) {
+    const steps=field(group,'steps') ?? [];
+    if (!Array.isArray(steps)) throw Error('invalid workflow steps');
+    if (sequences.has(steps)) continue;
+    sequences.add(steps);
+    for (const step of steps) add('action',field(step,'uses'),step);
+  }
+  return references.values();
 }
 
 function field(mapping,name) {
@@ -60,10 +70,12 @@ export function workflow_evidence(source, get=github_object) {
     const budget = budgets.get(group);
     if (!budget.has(prefix) && budget.size >= 12) throw Error('too many pinned workflow revisions');
     budget.add(prefix);
-    if (failed.has(prefix)) throw failed.get(prefix);
+    const priority = side==='new' && !possible ? 'required' : 'optional';
+    const attempt = priority + ':' + prefix;
+    if (failed.has(attempt)) throw failed.get(attempt);
     if (!revisions.has(prefix)) {
       try { load_tree(prefix,repository,revision); }
-      catch (error) { failed.set(prefix,error); throw error; }
+      catch (error) { failed.set(attempt,error); throw error; }
     }
     revisions.get(prefix).add(side);
     return prefix;
@@ -86,15 +98,17 @@ export function workflow_evidence(source, get=github_object) {
     revisions.set(prefix, sides);
   }
 
-  function read(path, side) {
+  function read(path, side, possible=false) {
     const entry = external.get(path);
     if (!entry) return source.read(path, side);
     if (!entry.sides.has(side)) return null;
     if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > 512*1024) throw Error('workflow evidence exceeds 512 KiB');
     const key = entry.repository + '/' + entry.oid + '/' + entry.size;
-    if (!blobs.has(key)) {
+    const required = side==='new' && !possible;
+    const previous = blobs.get(key);
+    if (!previous || (previous.error && required && !previous.required)) {
       try { blobs.set(key,{text:load_blob(entry)}); }
-      catch (error) { blobs.set(key,{error}); }
+      catch (error) { blobs.set(key,{error,required}); }
     }
     const result = blobs.get(key);
     if (result.error) throw result.error;
@@ -186,7 +200,7 @@ export function workflow_evidence(source, get=github_object) {
       if (node.possible) speculative_reads++;
       let refs;
       try {
-        const text = node.text ?? read(node.path,side);
+        const text = node.text ?? read(node.path,side,node.possible);
         if (text===null && node.possible) continue;
         refs = declarations(load(text,{schema:FAILSAFE_SCHEMA}));
       } catch (error) {
