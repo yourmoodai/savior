@@ -4,7 +4,7 @@ import {posix} from 'node:path';
 import {FAILSAFE_SCHEMA, load} from 'js-yaml';
 
 const org_pin = /^(yourmoodai\/(?:artifact-store-action|code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
-const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/i;
+const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/;
 
 const action_manifest = /(?:^|\/)action\.ya?ml$/i;
 

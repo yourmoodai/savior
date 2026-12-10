@@ -53,6 +53,11 @@ test('local review binds reusable workflow evidence to its caller and pinned blo
   const repaired=workflow_evidence({...source,read:(_,side)=>side==='old'?'jobs: [':'jobs: {}'},assert.fail);
   assert.deepEqual(repaired.workflow_parse_errors,[{caller,side:'old',reason:'previous workflow is invalid YAML'}]);
 });
+test('workflow discovery uses the exact GitHub directory name',()=>{
+  const paths=['.github/WORKFLOWS/fixture.yml','.GitHub/workflows/example.yml','docs/workflows/pr.yml'];
+  const source={paths,available:paths,read:assert.fail};
+  assert.equal(workflow_evidence(source,assert.fail),source);
+});
 test('organization workflows expose nested composite implementations at their own pins',()=>{
   const repo='yourmoodai/.github', caller='.github/workflows/commits.yml';
   const first='a'.repeat(40), second='b'.repeat(40), objects=new Map();
