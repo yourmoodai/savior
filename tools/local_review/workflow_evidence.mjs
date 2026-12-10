@@ -95,6 +95,9 @@ export function workflow_evidence(source, get=github_object) {
 
   const workspace = [];
   const candidates = [];
+  const truncated = new Set();
+  let speculative_reads = 0;
+  let diagnostic_bytes = 0;
   const files = source.paths.filter(path=>workflow_path.test(path) || action_manifest.test(path));
   for (const caller of files) for (const side of ['old','new']) {
     const initial = source.read(caller, side);
@@ -125,8 +128,18 @@ export function workflow_evidence(source, get=github_object) {
       catalog(prefix,owner,revision);
       return prefix;
     }
-    function issue(path, reason) {
-      parse_errors.push({caller,side,...(path!==caller?{path}:{}),reason});
+    function issue(path, reason, possible=false) {
+      const entry = {caller,side,...(path!==caller?{path}:{}),reason};
+      if (possible) {
+        entry.possible = true;
+        const size = Buffer.byteLength(JSON.stringify(entry)) + 1;
+        if (diagnostic_bytes + size > 8192) { // 8 KiB across all optional diagnostics.
+          truncated.add(caller);
+          return;
+        }
+        diagnostic_bytes += size;
+      }
+      parse_errors.push(entry);
     }
 
     function optional_checkouts() {
@@ -135,7 +148,7 @@ export function workflow_evidence(source, get=github_object) {
         if (attempted_checkouts.has(key)) continue;
         attempted_checkouts.add(key);
         try { index(repo,sha,true); } catch {
-          issue('github:'+repo+'@'+sha,'optional checkout tree unavailable');
+          issue('github:'+repo+'@'+sha,'optional checkout tree unavailable',true);
         }
       }
     }
@@ -144,6 +157,11 @@ export function workflow_evidence(source, get=github_object) {
       const visit = JSON.stringify([node.path,node.possible]);
       if (visited.has(visit)) continue;
       visited.add(visit);
+      if (node.possible && speculative_reads >= 8) {
+        truncated.add(caller);
+        continue;
+      }
+      if (node.possible) speculative_reads++;
       let refs;
       try {
         const text = node.text ?? read(node.path,side);
@@ -151,7 +169,7 @@ export function workflow_evidence(source, get=github_object) {
         refs = declarations(load(text,{schema:FAILSAFE_SCHEMA}));
       } catch (error) {
         if (side==='new' && !node.possible) throw error;
-        issue(node.path, side==='old' && error.name==='YAMLException' ? 'previous workflow is invalid YAML' : error.message);
+        issue(node.path, side==='old' && error.name==='YAMLException' ? 'previous workflow is invalid YAML' : error.message,node.possible);
         continue;
       }
       for (const {kind,uses,checkout_repo,checkout_ref} of refs) {
@@ -197,7 +215,7 @@ export function workflow_evidence(source, get=github_object) {
           const exists = prefix ? external.has(path) : caller_paths.has(path) && source.read(path,side)!==null;
           if (!exists) {
             if (side==='new' && !node.possible) throw Error('missing workflow dependency: '+path);
-            issue(path,'dependency missing from '+side+' tree');
+            issue(path,'dependency missing from '+side+' tree',node.possible);
             continue;
           }
           if (!node.possible) read(path,side);
@@ -205,12 +223,12 @@ export function workflow_evidence(source, get=github_object) {
           if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,owner,revision,possible:node.possible});
         } catch (error) {
           if (side==='new' && !node.possible) throw error;
-          issue(node.path,error.message);
+          issue(node.path,error.message,node.possible);
         }
       }
     }
   }
   if (!roots.length && !parse_errors.length && !workspace.length) return source;
   return {...source, workflow_roots:roots, workflow_parse_errors:parse_errors, workspace_actions:workspace,
-    workspace_candidates:candidates, caller_available:source.available, available:[...source.available,...external.keys()], read};
+    workspace_candidates:candidates, workflow_index_truncated:[...truncated], caller_available:source.available, available:[...source.available,...external.keys()], read};
 }

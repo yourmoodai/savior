@@ -94,6 +94,7 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
       : {path,side:'absent',text:null});
     const evidence = {scope,prior,added,removed,files,extra:[],changed:source.paths,available:source.available,
       patch:whole ? source.patch : source.patch_for(scope), grouping_allowed:whole && scope.length>1, planning_only:false};
+    if (source.workflow_index_truncated?.some(path=>scope.includes(path))) evidence.workflow_index_truncated=true;
     const workspace = source.workspace_actions?.filter(row=>scope.includes(row.caller)) || [];
     if (workspace.length) {
       evidence.workspace_actions = workspace;
@@ -126,6 +127,7 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
         data.available = [...new Set([...source.caller_available,...(source.workflow_roots || [])
           .filter(row=>scope.includes(row.caller)).map(row=>row.path),...data.supplied.map(pair=>pair[0])])];
         delete data.possible_workspace_sources;
+        if (data.workflow_parse_errors) data.workflow_parse_errors=data.workflow_parse_errors.filter(issue=>!issue.possible);
         if (data.workspace_actions) data.workspace_actions=data.workspace_actions.filter(row=>!row.possible);
         data.workflow_index_truncated=true;
         prompt=instructions+'\n'+JSON.stringify(data);

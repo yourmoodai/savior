@@ -220,6 +220,30 @@ test('large optional workflow indexes leave space for required files',async()=>{
     return {verdict:'approve',coverage:[{path,reason:'verified job mapping'}],prior:[],findings:[]};
   });
 });
+test('optional manifests have a shared read and diagnostic budget',()=>{
+  const caller='.github/workflows/review.yml', org='yourmoodai/.github', sha='d'.repeat(40);
+  const tree='e'.repeat(40), yaml='jobs: {ci: {steps: [{uses: actions/checkout@v7, with: {repository: '+
+    org+', ref: '+sha+'}}, {uses: ./adapter}]}}';
+  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?yaml:null};
+  const blobs=new Map(), rows=[];
+  for(let i=0;i<100;i++) {
+    const text='runs: [syntax '+i, bytes=Buffer.from(text);
+    const oid=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+    rows.push({path:'actions/action-'+i+'/action.yml',type:'blob',mode:'100644',sha:oid,size:bytes.length});
+    blobs.set(oid,{encoding:'base64',content:bytes.toString('base64')});
+  }
+  let reads=0;
+  const evidence=workflow_evidence(source,key=>{
+    if (key==='commits/'+sha) return {sha,tree:{sha:tree}};
+    if (key.startsWith('trees/')) return {sha:tree,truncated:false,tree:rows};
+    reads++;
+    return blobs.get(key.slice(6));
+  });
+  assert.ok(reads<=8);
+  assert.deepEqual(evidence.workflow_index_truncated,[caller]);
+  assert.ok(evidence.workflow_parse_errors.every(issue=>issue.possible));
+  assert.ok(Buffer.byteLength(JSON.stringify(evidence.workflow_parse_errors))<=8193);
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};
