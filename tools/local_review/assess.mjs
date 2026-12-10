@@ -94,6 +94,11 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
       : {path,side:'absent',text:null});
     const evidence = {scope,prior,added,removed,files,extra:[],changed:source.paths,available:source.available,
       patch:whole ? source.patch : source.patch_for(scope), grouping_allowed:whole && scope.length>1, planning_only:false};
+    const workspace = source.workspace_actions?.filter(row=>scope.includes(row.caller)) || [];
+    if (workspace.length) {
+      evidence.workspace_actions = workspace;
+      evidence.workspace_source_note = 'These are literal action references in the runner workspace. Its runtime contents are unresolved. Request relevant tracked sources from the available index.';
+    }
     for (const {caller,path,side} of source.workflow_roots || []) {
       if (scope.includes(caller) && !supplied.has(JSON.stringify([path,side]))) evidence.extra.push(file(path,side));
     }
@@ -111,8 +116,16 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
       }
     }
     function input(round) {
-      const prompt=instructions+'\n'+JSON.stringify({conversation_receipt:conversation?.receipt,remaining_context_rounds:context_rounds-round,supplied:[...supplied.values()],...evidence,
-        grouping_allowed:evidence.grouping_allowed && round===0});
+      const data = {conversation_receipt:conversation?.receipt,remaining_context_rounds:context_rounds-round,
+        supplied:[...supplied.values()],...evidence,grouping_allowed:evidence.grouping_allowed && round===0};
+      let prompt = instructions+'\n'+JSON.stringify(data);
+      if (source.caller_available && Buffer.byteLength(prompt)>packet_limit) {
+        // On-demand lookup still accepts exact paths. Optional indexes must leave room for the diff.
+        data.available = [...new Set([...source.caller_available,...(source.workflow_roots || [])
+          .filter(row=>scope.includes(row.caller)).map(row=>row.path),...data.supplied.map(pair=>pair[0])])];
+        data.workflow_index_truncated=true;
+        prompt=instructions+'\n'+JSON.stringify(data);
+      }
       const field=',"review_history":';
       const history=fit_history(options.history || [],packet_limit-Buffer.byteLength(prompt)-field.length);
       if (!history) return prompt;
