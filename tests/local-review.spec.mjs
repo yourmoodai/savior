@@ -117,32 +117,30 @@ test('nested local actions expose org pins and permit repairs of absent old targ
     const source={paths:[caller],available:[caller,helper],read:(path,side)=>
       path===caller ? (side==='new'?next:old) : path===helper ? 'runs:\n  steps:\n    - uses: '+repository+'/actions/python@'+sha : null};
     const evidence=workflow_evidence(source,key=>objects[key]);
-    assert.equal(evidence.workflow_parse_errors[0].side,'old');
-    assert.equal(evidence.workflow_parse_errors[0].caller,caller);
-    assert.ok(evidence.workflow_roots.some(r=>r.path==='github:'+repository+'@'+sha+'/'+dependency && r.side==='new'));
-    assert.throws(()=>workflow_evidence({...source,read:(path)=>source.read(path,'old')},key=>objects[key]),/missing workflow dependency/);
+    if (old.includes('uses: ./.github/actions/')) {
+      assert.ok(evidence.workspace_actions.some(row=>row.side==='old'));
+    } else {
+      assert.equal(evidence.workflow_parse_errors[0].side,'old');
+      assert.throws(()=>workflow_evidence({...source,read:(path)=>source.read(path,'old')},key=>objects[key]),/missing workflow dependency/);
+    }
+    assert.ok(evidence.workspace_candidates.some(row=>row.path==='github:'+repository+'@'+sha+'/'+dependency && row.side==='new'));
   }
 });
-test('relative actions follow checkout paths and flag unresolved workspace provenance',()=>{
+test('workspace action references remain separate from verified source pins',()=>{
   const caller='.github/workflows/pr.yml', helper='.github/actions/tool/dockerfile';
-  function collect(options, uses) {
-    const source={paths:[caller],available:[caller,helper],read:(path,side)=>{
-      if (side==='old') return null;
-      if (path===helper) return 'FROM scratch';
-      if (path===caller) return JSON.stringify({jobs:{ci:{steps:[{uses:'actions/checkout@v7',with:options},{uses}]}}});
-      return null;
-    }};
-    return workflow_evidence(source,assert.fail);
+  function collect(checkouts, uses) {
+    const steps=checkouts.map(options=>({uses:'actions/checkout@v7',with:options}));
+    const workflow=JSON.stringify({jobs:{ci:{steps:[...steps,{uses}]}}});
+    return workflow_evidence({paths:[caller],available:[caller,helper],read:(path,side)=>
+      side==='old'?null:path===helper?'FROM scratch':workflow},assert.fail);
   }
-  for(const [options,uses] of [[{path:'src'},'./src/.github/actions/tool/'],[{},'./.github/actions/./tool//']]) {
+  for(const [options,uses] of [[[{path:'src'}],'./src/.github/actions/tool/'],
+    [[{path:'src'}, {repository:'different/repo'}],'./src/.github/actions/tool'],
+    [[{ref:'another-branch'}],'./.github/actions/tool'], [[], './.github/actions/./tool//']]) {
     const evidence=collect(options,uses);
-    assert.ok(evidence.workflow_roots.some(row=>row.path===helper));
-    assert.deepEqual(evidence.workflow_parse_errors,[]);
-  }
-  for(const options of [{repository:'org/other'},{ref:'another-branch'},{path:'${{ inputs.destination }}'}]) {
-    const evidence=collect(options,'./.github/actions/tool');
     assert.deepEqual(evidence.workflow_roots,[]);
-    assert.match(evidence.workflow_parse_errors[0].reason,/runtime checkout/);
+    assert.ok(evidence.workspace_candidates.some(row=>row.path===helper));
+    assert.ok(evidence.workspace_actions.some(row=>row.path===caller && row.uses===uses));
   }
 });
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
