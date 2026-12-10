@@ -5,7 +5,7 @@ import json
 from pathlib import PurePosixPath
 import re
 
-from model_catalog import cost, selected
+from model_catalog import cost, output_limit, selected
 
 ASSESSMENT_LIMIT = 512
 ASSESSMENT_INPUT_LIMIT = 36000  # Leaves 12 kB for one bounded finding and verification instructions.
@@ -219,7 +219,7 @@ def manifest(planned):
                'evidence_ids': [a['id'] for a in anchors(c['units'])],
                **{k: c[k] for k in ('verification_input_units', 'request_bytes_bound') if k in c},
                **{k: c[k] for k in ('input_tokens', 'support_tokens', 'omitted_support', 'prompt_sha256')},
-               'maximum_assessment_usd': sum(cost(selected(role), reserved_input_tokens(selected(role), c['input_tokens']), 4096)
+               'maximum_assessment_usd': sum(cost(selected(role), reserved_input_tokens(selected(role), c['input_tokens']), output_limit(selected(role), expanded=True))
                                              for role in ('correctness', 'security', 'compatibility'))/1e9}
               for i, c in enumerate(planned['chunks'], 1)]
     return {**{k: v for k, v in planned.items() if k != 'chunks'}, 'chunks': chunks,

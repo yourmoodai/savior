@@ -6,6 +6,7 @@ import subprocess
 import sys
 import sqlite3
 
+from bedrock_client import InvalidModelRequest
 from budget import Ledger, BudgetError
 from chunk_plan import ASSESSMENT_LIMIT
 from reporting import finalize, render, fallback_overview
@@ -55,6 +56,8 @@ try:
         raise ValueError('routing qualification requires explicit authorization')
     qualification = qualify('review-result/qualification.json')
     report['qualified'] = qualification['qualified']
+    if 'invalid_request' in qualification:
+        raise InvalidModelRequest(qualification['invalid_request']['field'])
     if not qualification['qualified']:
         report['blocked_reason'] = 'qualification_failed'
         report['summary'] = 'Live model qualification failed; PR assessment did not start.'
@@ -91,6 +94,10 @@ try:
     if not path.exists():
         raise ValueError('review did not produce a report')
     report = json.loads(path.read_text())
+except InvalidModelRequest as error:
+    report['blocked_reason'] = 'invalid_model_request'
+    report['invalid_request_field'] = error.field
+    report['review_failures'].append(str(error))
 except PlanningError as error:
     report['blocked_reason'] = 'planning_failed'
     report['review_failures'].append(str(error))

@@ -8,6 +8,8 @@
       "region": "us-east-1",
       "context_tokens": 1048576,
       "output_tokens": 131072,
+      "review_output_tokens": 8192,
+      "temperature_supported": false,
       "resources": [
         "arn:aws:bedrock:us-east-1:463509296941:inference-profile/us.amazon.ergo-1.0",
         "arn:aws:bedrock:us-east-1::foundation-model/amazon.ergo-1.0",

@@ -7,6 +7,7 @@ const reasons = {
   cost_limit:'Hosted review reached its spending limit. Awaiting local review.',
   qualification_required:'Hosted review paused: the configured model routing is not yet qualified. Run routing qualification or a local review.',
   budget_exhausted:'Review stopped at its spending limit. Coverage is incomplete.',
+  invalid_model_request:'Bedrock rejected the model request (ValidationException). Check the model-specific inference parameters before retrying.',
   qualification_failed:'Review not performed: live model qualification failed.',
   infrastructure_failed:'Review unavailable: an infrastructure prerequisite failed. Inspect the linked workflow; this is not a code finding.',
   quote_stale:'Waiver rejected: the revision or cost evidence changed. Request a fresh review run.',
@@ -62,6 +63,8 @@ function render(reason, quote, budget, report) {
       '', '<details><summary>PR cost estimates (excluding routing qualification)</summary>', '',
       `PR whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
   } else lines.push(reasons[reason] || reasons.infrastructure_failed);
+  if (reason === 'invalid_model_request' && ['temperature','topP','maxTokens','stopSequences'].includes(report?.invalid_request_field))
+    lines.push('Unsupported parameter: ' + report.invalid_request_field + '.');
   const sizing = report?.review_sizing || quote?.review_sizing;
   if (sizing) {
     for (const strategy of ['baseline','adaptive']) {
