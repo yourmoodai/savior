@@ -16,36 +16,48 @@ function assert_approval(reviews, binding, local_marker) {
       !r.body?.startsWith(marker)) throw Error('current code review approval required');
 }
 
+const tooling_paths = new Set([
+  '.github/workflows/dependabot-notice.yml', '.github/workflows/dependabot-pr-signal.yml',
+  '.github/workflows/pr-controller.yml', '.github/workflows/pr-review-signal.yml', '.github/workflows/pr-validation.yml',
+  'tests/dependabot-notice.spec.mjs', 'tests/pr-controller.spec.mjs', 'tests/pr-validation.spec.mjs', 'tests/workflow-policy.spec.mjs',
+]);
+
 function native_suite(files, count) {
   if (!files.length || files.length!==count || files.length>=3000) return 'workspace';
   const paths=files.flatMap(file=>[file.filename,...(file.previous_filename ? [file.previous_filename] : [])]);
-  const native=paths.filter(path=>!(/^(?:docs\/.*\.md$|(?:README|CONTRIBUTING|SECURITY)\.md$|site\/|tools\/(?:adversarial_reviewer|review_routing_research|local_review|ci)\/)/.test(path)));
+  const native=paths.filter(path=>!tooling_paths.has(path) && !(/^(?:docs\/.*\.md$|(?:README|CONTRIBUTING|SECURITY)\.md$|site\/|tools\/(?:adversarial_reviewer|review_routing_research|local_review|ci)\/)/.test(path)));
   if (!native.length) return 'none';
   return native.every(path=>path.startsWith('crates/network/') || path.startsWith('fixtures/network/')) ? 'network' : 'workspace';
 }
 
 // Call only after the native checks for this exact validation attempt passed.
-async function publish_local_readiness({github,context,pr,target,url,expected_url=url}) {
-  if (pr.head.repo?.id!==receipt.repo_id || pr.base.repo?.id!==receipt.repo_id) return false;
+async function publish_review_readiness({github,context,pr,target,url,expected_url=url,run,hosted=false}) {
+  const same_repo=pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id;
+  if (!same_repo && !hosted) return false;
   const args={...context.repo,pull_number:pr.number};
   const history=()=>github.paginate(github.rest.pulls.listReviews,{...args,per_page:100});
-  const id=receipt.approval_id(await history(),pr);
-  if (!id) return false;
-  const stamp=await receipt.validate_receipt({github,context,pr,id});
-  const checks=await github.paginate(github.rest.checks.listForRef,{...context.repo,ref:target.head,
-    check_name:receipt.check_name,filter:'all',per_page:100});
+  const id=same_repo && receipt.approval_id(await history(),pr);
+  if (!id && !hosted) return false;
+  let stamp;
+  if (id) {
+    try { stamp=await receipt.validate_receipt({github,context,pr,id}); }
+    catch (error) { if (!hosted) throw error; }
+  }
+  const checks=same_repo ? await github.paginate(github.rest.checks.listForRef,{...context.repo,ref:target.head,
+    check_name:receipt.check_name,filter:'all',per_page:100}) : [];
   const fresh=(await github.rest.pulls.get(args)).data;
   assert_target(fresh,target);
   if (!(await require('./review_policy.cjs').authorization({github,context},fresh)).authorized)
     throw Error('current maintainer authorization required');
   const reviews=await history();
   receipt.assert_no_conflict(checks,reviews,fresh);
-  assert_approval(reviews,target,stamp);
+  assert_approval(reviews,run ? {...target,run:run.id,attempt:run.run_attempt} : target,stamp);
+  if (run) await require('./review_interrupt.cjs').current_attempt({github,context,run});
   const {data}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:target.head,per_page:100});
   const status=data.statuses.find(row=>row.context===context_name);
   if (status?.target_url!==expected_url) throw Error('local review validation superseded');
-  const description='required checks passed with local review '+id;
-  if (status.state!=='success' || status.description!==description) {
+  const description=stamp ? 'required checks passed with local review '+id : 'required checks passed with hosted review';
+  if (status.state!=='success' || status.description!==description || status.target_url!==url) {
     await github.rest.repos.createCommitStatus({...context.repo,sha:target.head,context:context_name,
       state:'success',description,target_url:url});
   }
@@ -146,7 +158,7 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
       if (failed.length) throw Error('required checks failed: '+failed.join(', '));
       if (!local) {
         try {
-          if (await publish_local_readiness({github,context,pr,target,url:run_url})) return;
+          if (await publish_review_readiness({github,context,pr,target,url:run_url})) return;
         } catch (error) {
           core.warning('local approval unavailable: '+error.message);
         }
@@ -169,7 +181,9 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
         throw Error('code review approval required');
       assert_target((await github.rest.pulls.get(args)).data,target);
       await approval();
-      await status('success',metadata_only ? 'approved manifest metadata; builds skipped' : 'lint, unit tests and code review passed');
+      const description=local ? 'required checks passed with local review '+local :
+        metadata_only ? 'approved manifest metadata; builds skipped' : 'lint, unit tests and code review passed';
+      await status('success',description);
       return;
     }
     const merge=(await github.rest.git.getCommit({...context.repo,commit_sha:pr.merge_commit_sha})).data;
@@ -197,4 +211,4 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
     throw error;
   }
 }
-module.exports={changed_files,native_suite,execute,assert_target,assert_approval,publish_local_readiness};
+module.exports={changed_files,native_suite,execute,assert_target,assert_approval,publish_review_readiness};

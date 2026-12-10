@@ -40,6 +40,7 @@ jobs:
         with:
           script: await require('./tools/ci/review_interrupt.cjs').verify({github,context,core});
   interrupt_hosted_review:
+    name: interrupt ${{ needs.verify_local_review.outputs.group }}
     needs: verify_local_review
     if: needs.verify_local_review.outputs.group != ''
     concurrency:
