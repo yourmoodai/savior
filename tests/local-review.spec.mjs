@@ -123,6 +123,28 @@ test('nested local actions expose org pins and permit repairs of absent old targ
     assert.throws(()=>workflow_evidence({...source,read:(path)=>source.read(path,'old')},key=>objects[key]),/missing workflow dependency/);
   }
 });
+test('relative actions follow checkout paths and flag unresolved workspace provenance',()=>{
+  const caller='.github/workflows/pr.yml', helper='.github/actions/tool/dockerfile';
+  function collect(options, uses) {
+    const source={paths:[caller],available:[caller,helper],read:(path,side)=>{
+      if (side==='old') return null;
+      if (path===helper) return 'FROM scratch';
+      if (path===caller) return JSON.stringify({jobs:{ci:{steps:[{uses:'actions/checkout@v7',with:options},{uses}]}}});
+      return null;
+    }};
+    return workflow_evidence(source,assert.fail);
+  }
+  for(const [options,uses] of [[{path:'src'},'./src/.github/actions/tool/'],[{},'./.github/actions/./tool//']]) {
+    const evidence=collect(options,uses);
+    assert.ok(evidence.workflow_roots.some(row=>row.path===helper));
+    assert.deepEqual(evidence.workflow_parse_errors,[]);
+  }
+  for(const options of [{repository:'org/other'},{ref:'another-branch'},{path:'${{ inputs.destination }}'}]) {
+    const evidence=collect(options,'./.github/actions/tool');
+    assert.deepEqual(evidence.workflow_roots,[]);
+    assert.match(evidence.workflow_parse_errors[0].reason,/runtime checkout/);
+  }
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};

@@ -1,20 +1,33 @@
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {posix} from 'node:path';
 import {load} from 'js-yaml';
 
 const org_pin = /^(yourmoodai\/(?:code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
 const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/i;
 
-function reference(uses, kind, owner, revision) {
+function workspace_path(raw) {
+  if (typeof raw !== 'string' || /[\\\x00-\x1f]/.test(raw)) return;
+  const file = posix.normalize(raw).replace(/\/$/, '');
+  if (file === '..' || file.startsWith('../') || posix.isAbsolute(file)) return;
+  return file === '.' ? '' : file;
+}
+
+function reference(uses, kind, owner, revision, checkouts) {
   if (typeof uses !== 'string') return;
   let file;
   if (uses.startsWith('./')) {
-    file = uses.slice(2);
-    // Relative steps load from the runner workspace. Relative reusable workflows
-    // load from the repository and commit containing the workflow.
+    file = workspace_path(uses.slice(2));
+    if (file === undefined) return {issue:'relative dependency is outside the workspace'};
     if (kind === 'action') {
-      owner = undefined;
-      revision = undefined;
+      const checkout = [...checkouts].reverse().filter(item =>
+        item.path === '' || file === item.path || file.startsWith(item.path + '/'))
+        .sort((a,b)=>b.path.length-a.path.length)[0];
+      if (checkouts.some(item=>item.path===undefined) || checkout?.unresolved)
+        return {issue:'local action '+uses+' depends on a runtime checkout'};
+      if (checkout?.path) file = file.slice(checkout.path.length).replace(/^\//, '');
+      owner = checkout?.owner;
+      revision = checkout?.revision;
     }
   } else {
     const match = org_pin.exec(uses);
@@ -22,23 +35,42 @@ function reference(uses, kind, owner, revision) {
     [,owner,file,revision] = match;
     owner = owner.toLowerCase();
     revision = revision.toLowerCase();
+    if (kind === 'action' && (owner !== 'yourmoodai/.github' || !file.startsWith('actions/'))) return;
+    if (workspace_path(file) !== file) throw Error('invalid workflow dependency path');
   }
   if (kind === 'workflow' && !workflow_path.test(file)) return;
-  if (kind === 'action' && owner && (owner !== 'yourmoodai/.github' || !file.startsWith('actions/'))) return;
-  if (/[\\\x00-\x1f]/.test(file) || file.split('/').some(part => !part || part === '.' || part === '..'))
-    throw Error('invalid workflow dependency path');
-  return {owner, revision, file, kind};
+  return {owner, revision, file, kind, checkouts:[...checkouts]};
 }
 
-function dependencies(document, owner, revision) {
+function checkout_at(step) {
+  const options = field(step, 'with') || {};
+  const raw = field(options, 'path') || '.';
+  const path = typeof raw !== 'string' || raw.includes('${{') ? undefined : workspace_path(raw);
+  const repo = field(options,'repository'), ref = field(options,'ref') ?? field(options,'revision');
+  const pinned = typeof ref==='string' && /^[a-f0-9]{40}$/i.test(ref);
+  if (!field(step,'if') && pinned && /^yourmoodai\/(?:code-review-action|\.github)$/i.test(repo))
+    return {path, owner:repo.toLowerCase(), revision:ref.toLowerCase()};
+  const same = !repo || repo === '${{ github.repository }}';
+  return {path, unresolved:!!field(step,'if') || !same || !!ref && ref !== '${{ github.sha }}'};
+}
+
+function dependencies(document, owner, revision, inherited) {
   const jobs = field(document, 'jobs') ?? {};
   if (typeof jobs !== 'object' || Array.isArray(jobs)) throw Error('invalid workflow jobs');
   const calls = [];
-  for (const job of Object.values(jobs)) calls.push(reference(field(job, 'uses'), 'workflow', owner, revision));
-  for (const group of [...Object.values(jobs), field(document, 'runs')]) {
+  for (const job of Object.values(jobs)) calls.push(reference(field(job,'uses'),'workflow',owner,revision,[]));
+  const groups = Object.values(jobs).map(job=>[job,[]]);
+  groups.push([field(document,'runs'),inherited]);
+  for (const [group,initial] of groups) {
     const steps = field(group, 'steps') ?? [];
     if (!Array.isArray(steps)) throw Error('invalid workflow steps');
-    for (const step of steps) calls.push(reference(field(step, 'uses'), 'action', owner, revision));
+    const checkouts = [...initial];
+    for (const step of steps) {
+      const uses = field(step,'uses');
+      calls.push(reference(uses, 'action', owner, revision, checkouts));
+      if (typeof uses === 'string' && /^(?:actions\/checkout|yourmoodai\/\.github\/actions\/checkout)@/i.test(uses))
+        checkouts.push(checkout_at(step));
+    }
   }
   return calls.filter(Boolean);
 }
@@ -103,9 +135,9 @@ export function workflow_evidence(source, get=github_object) {
     for (const side of ['old','new']) {
       const text = source.read(caller, side);
       if (text === null) continue;
-      function children(path, contents, owner, revision) {
+      function children(path, contents, owner, revision, checkouts = []) {
         try {
-          return dependencies(load(contents), owner, revision);
+          return dependencies(load(contents), owner, revision, checkouts);
         } catch (error) {
           if (side === 'new') throw error;
           const reason = error.name === 'YAMLException' ? 'previous workflow is invalid YAML'
@@ -121,19 +153,23 @@ export function workflow_evidence(source, get=github_object) {
       const visited = new Set([caller]);
       const pending = children(caller, text);
       while (pending.length) {
-        const {owner, revision, file, kind} = pending.pop();
+        const {owner, revision, file, kind, issue, checkouts} = pending.pop();
+        if (issue) {
+          parse_errors.push({caller, side, reason:issue});
+          continue;
+        }
         const prefix = owner ? register(owner, revision, side) : '';
         let path = prefix + file;
         if (kind === 'action') {
-          const manifest = ['action.yml','action.yaml','Dockerfile'].find(name => {
-            const candidate = path + '/' + name;
+          const manifest = ['action.yml','action.yaml','Dockerfile','dockerfile'].find(name => {
+            const candidate = path + (file ? '/' : '') + name;
             return owner ? external.has(candidate) : caller_paths.has(candidate) && source.read(candidate, side) !== null;
           });
           if (!manifest) {
             missing(path);
             continue;
           }
-          path += '/' + manifest;
+          path += (file ? '/' : '') + manifest;
         }
         if (visited.has(path)) continue;
         const contents = owner && !external.has(path) ? null : read(path, side);
@@ -143,7 +179,7 @@ export function workflow_evidence(source, get=github_object) {
         }
         visited.add(path);
         roots.push({caller, side, path});
-        if (!path.endsWith('/Dockerfile')) pending.push(...children(path, contents, owner, revision));
+        if (!/(^|\/)dockerfile$/i.test(path)) pending.push(...children(path, contents, owner, revision, checkouts));
       }
     }
   }
