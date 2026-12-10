@@ -25,6 +25,20 @@ test('maintainer authorization dispatches only the current immutable revision on
     inputs:{pr_number:'1',head_sha:f.pr.head.sha,base_sha:f.pr.base.sha}}]);
 });
 
+test('a scheduled reconciliation still visits other PRs after an API failure',async()=>{
+  const f=fixture(), read=f.github.paginate, pull=f.github.rest.pulls.get;
+  f.github.paginate=async(method,args)=>method==='pulls' ? [{number:2},f.pr] : read(method,args);
+  f.github.rest.pulls.get=async args=>{
+    if (args.pull_number===2) throw Error('unavailable');
+    return pull(args);
+  };
+  const warnings=[];
+  f.core.warning=message=>warnings.push(message);
+  await reconcile(f);
+  assert.ok(warnings.some(message=>message.includes('PR 2')));
+  assert.deepEqual(f.dispatches.map(row=>row.inputs.pr_number),['1']);
+});
+
 test('a lost handoff dispatches a fresh validation after native checks pass',async()=>{
   const {repo_id}=receipt;
   const f=fixture(), {pr,github,context}=f;
@@ -564,6 +578,18 @@ test('a local verdict arriving before, during or after tests uses the same valid
     assert.deepEqual(f.dispatches,[]);
     assert.deepEqual(f.cancelled,[]);
     if (state==='completed') {
+      const paginate=f.github.paginate;
+      f.github.paginate=async(method,args)=>{
+        if (method==='jobs') throw Error('native gate unavailable');
+        return paginate(method,args);
+      };
+      f.core.warning=()=>{};
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'pending');
+      assert.match(f.statuses.at(-1).description,/requires verification/);
+      f.github.paginate=paginate;
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'success');
       f.context.payload.inputs={pr_number:'1'};
       await reconcile(f);
       assert.equal(f.dispatches.length,1);

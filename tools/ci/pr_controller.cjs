@@ -37,8 +37,17 @@ module.exports = async function reconcile({github, context, core}) {
   const explicit_retry = Boolean(requested && !signal);
   let dispatched = false;
   for (const candidate of pulls) {
+    try {
+      await reconcile_pull(candidate);
+    } catch (error) {
+      if (requested) throw error;
+      core.warning('could not reconcile PR '+candidate.number+': '+error.message);
+    }
+  }
+
+  async function reconcile_pull(candidate) {
     const pr = (await github.rest.pulls.get({...context.repo, pull_number:candidate.number})).data;
-    if (pr.base.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}` || pr.base.ref !== 'main') continue;
+    if (pr.base.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}` || pr.base.ref !== 'main') return;
     const prefix = `pr validation #${pr.number} `;
     const title = `${prefix}${pr.head.sha} ${pr.base.sha}`;
     const related = runs.filter(run=>run.display_title?.startsWith(prefix));
@@ -179,7 +188,7 @@ module.exports = async function reconcile({github, context, core}) {
         } catch (recovery_error) {
           core.warning('missing-owner recovery unavailable for PR '+pr.number+': '+recovery_error.message);
         }
-        continue;
+        return;
       }
     }
     const url = latest && `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${latest.id}/attempts/${latest.run_attempt}`;
@@ -194,13 +203,13 @@ module.exports = async function reconcile({github, context, core}) {
         if (await lost_handoff({github,context,pr,run:latest})) {
           await revoke_success('local review no longer authorizes readiness');
           await request_replacement(latest);
-          continue;
+          return;
         }
       } catch (error) {
         core.warning('hosted review recovery unavailable for PR '+pr.number+': '+error.message);
         if (changes_requested || bot_missing || accepted_id)
           await revoke_success(changes_requested ? 'outstanding request for changes' : 'local approval requires verification');
-        continue;
+        return;
       }
     }
     const failed = local_id && latest.status==='completed' && latest.conclusion!=='success';
@@ -210,7 +219,7 @@ module.exports = async function reconcile({github, context, core}) {
     if (reservation && !(expired && signal===reservation)) {
       if (expired) await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
         state:'error',description:dispatch_failed,target_url:reservation_url});
-      continue;
+      return;
     }
     const awaiting_dispatch = policy.authorized && reserved && status.target_url === url;
     if (failed && policy.authorized && !changes_requested && (status?.state!=='failure' || status.target_url!==url)) {
@@ -228,25 +237,27 @@ module.exports = async function reconcile({github, context, core}) {
         await github.rest.repos.createCommitStatus({...context.repo, sha:pr.head.sha, context:'pr readiness',
           state:'pending', description, target_url});
     }
-    if (!policy.authorized || dispatched) continue;
+    if (!policy.authorized || dispatched) return;
     const dedicated_approval=!explicit_retry && local_id && local_id === approval_id && latest.status === 'completed' && latest.conclusion === 'success';
     if (latest && (!local_id || dedicated_approval) && !changes_requested && approval_id && (!signal || signal===approval_id) &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
-      const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
-        {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
-      const gate=jobs.find(job=>job.name==='required_checks');
-      if (gate?.conclusion==='success' && (status?.target_url===url ||
-          (status?.target_url===pr_url && status.state==='pending'))) {
-        try {
+      try {
+        const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
+          {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
+        const gate=jobs.find(job=>job.name==='required_checks');
+        if (gate?.conclusion==='success' && (status?.target_url===url ||
+            (status?.target_url===pr_url && status.state==='pending'))) {
           if (await publish_local_readiness({github,context,pr,target:{head:pr.head.sha,base:pr.base.sha},url,
-            expected_url:status.target_url})) continue;
-        } catch (error) {
-          core.warning('local approval unavailable: '+error.message);
-          if (accepted_id) await revoke_success('local approval requires verification');
+            expected_url:status.target_url})) return;
         }
+        if (accepted_id) await revoke_success('local approval requires verification');
+        // An explicit retry of failed native checks remains available through the controller.
+        if (latest.status!=='completed' || (gate && (!requested || signal))) return;
+      } catch (error) {
+        core.warning('local approval unavailable: '+error.message);
+        if (accepted_id) await revoke_success('local approval requires verification');
+        return;
       }
-      // An explicit retry of failed native checks remains available through the controller.
-      if (latest.status!=='completed' || (gate && (!requested || signal))) continue;
     }
     let check;
     const retry = failed && signal===local_id;
@@ -259,14 +270,14 @@ module.exports = async function reconcile({github, context, core}) {
         check = await continuation({github,context,pr,reviews,runs:related,title,retry});
       } catch (error) {
         core.warning('local continuation unavailable: '+error.message);
-        if (signal || latest) continue;
+        if (signal || latest) return;
       }
     }
-    if (signal && signal!==check) continue;
-    if (awaiting_dispatch && explicit_retry && !check) { await request_replacement(); continue; }
+    if (signal && signal!==check) return;
+    if (awaiting_dispatch && explicit_retry && !check) { await request_replacement(); return; }
     // A new human approval can authorize one retry; polling cannot spend in a loop.
     const fresh_approval = latest && policy.reviewed_at > Date.parse(latest.created_at) && status?.state !== 'success';
-    if (latest && ((!check && !requested && !fresh_approval) || latest.status !== 'completed')) continue;
+    if (latest && ((!check && !requested && !fresh_approval) || latest.status !== 'completed')) return;
     await dispatch_validation(check,reservation_url);
 
     async function dispatch_validation(check,target_url,replacement_notice,handoff,expected) {
