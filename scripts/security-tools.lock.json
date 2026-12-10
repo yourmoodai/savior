@@ -1,13 +1,27 @@
 {
-  "version": "0.76.2",
-  "assets": {
-    "Linux": {
-      "url": "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz",
-      "sha256": "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
-    },
-    "macOS": {
-      "url": "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_macOS-ARM64.tar.gz",
-      "sha256": "ae7ea358326960406b703c77b2ac490190797d80b306b5b50c2a27221da0a5b8"
+  "trivy": {
+    "version": "0.76.2",
+    "assets": {
+      "Linux-x86_64": {
+        "url": "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz",
+        "sha256": "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf",
+        "member": "trivy"
+      },
+      "Darwin-arm64": {
+        "url": "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_macOS-ARM64.tar.gz",
+        "sha256": "ae7ea358326960406b703c77b2ac490190797d80b306b5b50c2a27221da0a5b8",
+        "member": "trivy"
+      }
+    }
+  },
+  "cargo-audit": {
+    "version": "0.23.0",
+    "assets": {
+      "Linux-x86_64": {
+        "url": "https://github.com/RustSec/rustsec/releases/download/cargo-audit%2Fv0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz",
+        "sha256": "4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811",
+        "member": "cargo-audit-x86_64-unknown-linux-musl-v0.23.0/cargo-audit"
+      }
     }
   }
 }

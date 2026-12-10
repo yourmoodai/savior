@@ -91,11 +91,13 @@ runs:
     - name: finish detector cache measurement
       run: python scripts/release/measure.py end detector_cache
       shell: bash
-    - name: native release tests
-      run: |
-        python scripts/release/measure.py run test_runners npm run build:test-runners -- --features savior-review/judge,savior-review/inspector
-        python scripts/release/measure.py run rust_tests cargo test --locked --release --workspace --features savior-review/judge,savior-review/inspector
-        python scripts/release/measure.py run node_tests node --test tests/*.spec.mjs
+    - name: Run Rust tests and build example runners
+      run: python scripts/release/measure.py run rust_tests cargo test --locked --release --workspace --features savior-review/judge,savior-review/inspector
+      env:
+        SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
+      shell: bash
+    - name: Run JavaScript tests with native runners
+      run: python scripts/release/measure.py run node_tests node --test tests/*.spec.mjs
       env:
         SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
       shell: bash

@@ -20,27 +20,34 @@ class SecurityAuditTests(unittest.TestCase):
             (root / 'scripts').mkdir()
             archive = io.BytesIO()
             with tarfile.open(fileobj=archive, mode='w:gz') as bundle:
-                info = tarfile.TarInfo('trivy')
+                info = tarfile.TarInfo('release/cargo-audit')
                 info.size = 9
                 bundle.addfile(info, io.BytesIO(b'synthetic'))
             payload = archive.getvalue()
-            lock = {'assets': {'macOS': {'url': 'https://example.invalid/scanner',
-                                        'sha256': '0' * 64}}}
+            asset = {'url': 'https://example.invalid/scanner', 'sha256': '0' * 64,
+                     'member': 'release/cargo-audit'}
+            lock = {'cargo-audit': {'assets': {'Linux-x86_64': asset}}}
             path = root / 'scripts/security-tools.lock.json'
             path.write_text(json.dumps(lock))
             def download(url, destination):
                 Path(destination).write_bytes(payload)
             with patch.object(installer, 'ROOT', root), \
-                    patch.object(installer.platform, 'system', return_value='Darwin'), \
-                    patch.object(installer.platform, 'machine', return_value='arm64'), \
+                    patch.object(installer.platform, 'system', return_value='Linux'), \
+                    patch.object(installer.platform, 'machine', return_value='x86_64'), \
                     patch.object(installer.urllib.request, 'urlretrieve', side_effect=download):
                 with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
-                    installer.install()
-                self.assertFalse((root / '.cache/security/bin/trivy').exists())
-                lock['assets']['macOS']['sha256'] = hashlib.sha256(payload).hexdigest()
+                    installer.install('cargo-audit')
+                binary = root / '.cache/security/bin/cargo-audit'
+                self.assertFalse(binary.exists())
+                asset['sha256'] = hashlib.sha256(payload).hexdigest()
                 path.write_text(json.dumps(lock))
-                installer.install()
-                self.assertEqual((root / '.cache/security/bin/trivy').read_bytes(), b'synthetic')
+                installer.install('cargo-audit')
+                self.assertEqual(binary.read_bytes(), b'synthetic')
+
+    def test_container_scanner_assets_support_local_and_ci_installation(self):
+        lock = json.loads((installer.ROOT / 'scripts/security-tools.lock.json').read_text())
+        for target in ('Darwin-arm64', 'Linux-x86_64'):
+            self.assertEqual(lock['trivy']['assets'][target]['member'], 'trivy')
 
     def test_npm_rejects_low_severity_and_service_errors(self):
         clean = {'metadata': {'vulnerabilities': {'total': 0}}, 'vulnerabilities': {}}

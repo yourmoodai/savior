@@ -219,6 +219,11 @@ are in [`models/catalog.json`](models/catalog.json) and
 
 ## Release and review workflows
 
-[Release preparation](docs/releases.md) owns packaging, signing-key setup,
-qualification, and recovery.
+| When you want to… | Where to look |
+| --- | --- |
+| Find out whether a PR can merge | Open `pr readiness` on the PR. Preflight and commit checks feed admission. The admitted revision then goes to tests and code review. [PR validation runs](https://github.com/yourmoodai/savior/actions/workflows/pr-validation.yml) |
+| Retry a PR or reconcile open PRs | Run `gh workflow run pr-controller.yml --ref main -f pr_number=123`. Omit `-f pr_number=123` to reconcile all open PRs. Dependabot updates follow this same path. |
+| Investigate a failure on `main` | `verify` runs repository checks and dependency audits. Release qualification builds and exercises native packages when the change requires it. [Verify runs](https://github.com/yourmoodai/savior/actions/workflows/verify.yml) · [Qualification runs](https://github.com/yourmoodai/savior/actions/workflows/qualification.yml) |
+| Prepare or promote a release | Prepare release opens the version PR. The release guide covers tags, signing, qualification and promotion. [Prepare release](https://github.com/yourmoodai/savior/actions/workflows/prepare-release.yml) · [Release guide](docs/releases.md) |
+
 [Inspection](docs/inspection.md) covers user-visible edits and saved traces.

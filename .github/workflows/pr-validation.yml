@@ -62,7 +62,8 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+      - name: Verify base and head, two by two
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         id: control
         env:
           BINDING: '{}'
@@ -225,7 +226,8 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+      - name: Check merge readiness · send out the dove
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         id: control
         env:
           BINDING: ${{ toJSON(needs.start.outputs) }}

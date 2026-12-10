@@ -1,9 +1,0 @@
-name: merge verified dependabot update
-on: workflow_dispatch
-permissions: {}
-jobs:
-  retired:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 1
-    steps:
-      - run: echo 'dependency prs use pr preflight and the trusted pr controller'

@@ -1,5 +1,6 @@
-"""Install the checksum-pinned container scanner without extracting archive paths."""
+"""Install a pinned scanner by copying only its verified archive member."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -12,23 +13,22 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def install():
-    system = platform.system()
-    supported = {('Linux', 'x86_64'), ('Darwin', 'arm64')}
-    if (system, platform.machine()) not in supported:
-        raise ValueError('unsupported scanner platform')
+def install(scanner='trivy'):
     lock = json.loads((ROOT / 'scripts/security-tools.lock.json').read_text())
-    spec = lock['assets']['macOS' if system == 'Darwin' else system]
-    destination = ROOT / '.cache/security/bin/trivy'
+    target = f'{platform.system()}-{platform.machine()}'
+    spec = lock[scanner]['assets'].get(target)
+    if spec is None:
+        raise ValueError('unsupported scanner platform')
+    destination = ROOT / '.cache/security/bin' / scanner
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
-        archive = Path(temporary) / 'trivy.tar.gz'
+        archive = Path(temporary) / 'scanner.tar.gz'
         urllib.request.urlretrieve(spec['url'], archive)
         with archive.open('rb') as source:
             if hashlib.file_digest(source, 'sha256').hexdigest() != spec['sha256']:
                 raise ValueError('scanner checksum mismatch')
         with tarfile.open(archive) as bundle:
-            member = bundle.getmember('trivy')
+            member = bundle.getmember(spec['member'])
             if not member.isfile():
                 raise ValueError('invalid scanner binary')
             with bundle.extractfile(member) as source:
@@ -37,5 +37,11 @@ def install():
     print(destination.parent)
 
 
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('scanner', nargs='?', default='trivy', choices=('trivy', 'cargo-audit'))
+    install(parser.parse_args().scanner)
+
+
 if __name__ == '__main__':
-    install()
+    main()

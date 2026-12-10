@@ -20,7 +20,7 @@ module.exports = async ({github, context, core}) => {
     ['Exact cache hit',process.env.CACHE_HIT || 'false'],
     ['Restore seconds',timings.get('rust_restore') || seconds(job?.steps.find(step=>step.name==='restore rust dependencies'))],
     ['Build seconds',timings.get('native_build') || seconds(job?.steps.find(step=>step.name==='native build'))],
-    ...['install_dependencies','release_lint','formatting','type_checks','detector_cache','test_runners',
+    ...['install_dependencies','release_lint','formatting','type_checks','detector_cache',
       'rust_tests','node_tests','bootstrap_tests','detector_evaluation','browser_tests','packaging']
       .map(name=>[name+' seconds',timings.get(name) || 'unavailable']),
     ['Existing cache bytes for this ref and namespace',String(bytes)],
