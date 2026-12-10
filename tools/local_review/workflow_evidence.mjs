@@ -255,10 +255,10 @@ export function workflow_evidence(source, get=github_object) {
             const shared=owner==='yourmoodai/.github' && file.startsWith('actions/');
             const cache=owner==='yourmoodai/artifact-store-action' && ['restore','save','cargo-chef'].includes(file);
             if (!shared && !cache) continue;
-          }
-          if (file.split('/').some(part=>!part || part==='.' || part==='..') || /[\\\x00-\x1f]/.test(file)) {
-            invalid_target(node.path,'invalid workflow dependency path');
-            continue;
+            if (file.split('/').includes('..') || file.includes('\\')) {
+              invalid_target(node.path,'invalid workflow dependency path');
+              continue;
+            }
           }
           prefix = register(owner,revision,side);
         }

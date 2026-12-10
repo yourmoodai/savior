@@ -28,10 +28,10 @@ test('a cancelled run without a report needs complete proof that inference and p
   assert.equal(cancelled_before_inference({...run,run_attempt:2},[job]),false);
 });
 test('local review binds reusable workflow evidence to its caller and pinned blobs',async()=>{
-  const caller='.github/workflows/pr-validation.yml', path='.github/workflows/revue-équipe\u2028nom.yml';
+  const caller='.github/workflows/pr-validation.yml', path='.github/workflows/revue-équipe\u2028nom\\ci.yml';
   const sha='a'.repeat(40), tree_sha='b'.repeat(40), content='name: upstream\n';
   const oid=createHash('sha1').update('blob '+content.length+'\0'+content).digest('hex');
-  const changed='Jobs:\n  review:\n    Uses: "yourmoodai/code-review-\\x61ction/'+path.replace('\u2028','\\u2028')+'@'+sha.toUpperCase()+'"';
+  const changed='Jobs:\n  review:\n    Uses: "yourmoodai/code-review-\\x61ction/'+path.replace('\\','\\\\').replace('\u2028','\\u2028')+'@'+sha.toUpperCase()+'"';
   const source={paths:[caller],available:[caller],patch:changed,read:(_,side)=>side==='new'?changed:null};
   const tree={sha:tree_sha,truncated:false,tree:[{path,type:'blob',mode:'100644',sha:oid,size:content.length}]};
   const blob={content:Buffer.from(content).toString('base64'),encoding:'base64'};
