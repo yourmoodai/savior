@@ -53,6 +53,31 @@ test('local review binds reusable workflow evidence to its caller and pinned blo
   const repaired=workflow_evidence({...source,read:(_,side)=>side==='old'?'jobs: [':'jobs: {}'},assert.fail);
   assert.deepEqual(repaired.workflow_parse_errors,[{caller,side:'old',reason:'previous workflow is invalid YAML'}]);
 });
+test('organization workflows expose nested composite implementations at their own pins',()=>{
+  const repo='yourmoodai/.github', caller='.github/workflows/commits.yml';
+  const first='a'.repeat(40), second='b'.repeat(40), objects=new Map();
+  function record(sha,files) {
+    const tree=createHash('sha1').update(sha).digest('hex'), rows=[];
+    for (const [path,text] of Object.entries(files)) {
+      const bytes=Buffer.from(text);
+      const oid=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+      rows.push({path,sha:oid,size:bytes.length,type:'blob',mode:'100644'});
+      objects.set('blobs/'+oid,{encoding:'base64',content:bytes.toString('base64')});
+    }
+    objects.set('commits/'+sha,{sha,tree:{sha:tree}});
+    objects.set('trees/'+tree+'?recursive=1',{sha:tree,truncated:false,tree:rows});
+  }
+  const workflow='.github/workflows/pr.yml', action='actions/pr-context';
+  record(first,{[workflow]:'jobs:\n  check:\n    steps:\n      - uses: '+repo+'/'+action+'@'+second});
+  record(second,{[action+'/action.yml']:'runs: {using: composite, steps: []}',[action+'/context.py']:'check()'});
+  const patch='jobs:\n  check:\n    uses: '+repo+'/'+workflow+'@'+first;
+  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?patch:null};
+  const evidence=workflow_evidence(source,(key,owner)=>{assert.equal(owner,repo);return objects.get(key);});
+  const prefix='github:'+repo+'@'+second+'/';
+  assert.ok(evidence.workflow_roots.some(row=>row.caller===caller && row.path===prefix+action+'/action.yml'));
+  assert.equal(evidence.read(prefix+action+'/context.py','new'),'check()');
+  assert.equal(evidence.read(prefix+action+'/context.py','old'),null);
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};
