@@ -1,9 +1,26 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import summarize from '../scripts/release/cache-summary.cjs';
-import {mkdtempSync, writeFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+import {load} from 'js-yaml';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+
+test('the Ubuntu cache writer builds the same workspace checks as the read-only PR job',()=>{
+  const workflow=load(readFileSync('.github/workflows/pr-unit-tests.yml','utf8'));
+  const {rust,warm_ubuntu}=workflow.jobs;
+  const cache=job=>job.steps.find(step=>step.uses?.startsWith('Swatinem/rust-cache@'));
+  assert.equal(workflow['cache-mode'],'read');
+  assert.equal(cache(rust).with['save-if'],false);
+  assert.equal(warm_ubuntu['cache-mode'],'write');
+  assert.match(warm_ubuntu.if,/github\.workflow_ref == format/);
+  assert.equal(warm_ubuntu.steps[0].with.ref,'${{ github.sha }}');
+  assert.equal(cache(rust).uses,cache(warm_ubuntu).uses);
+  assert.match(cache(rust).with['shared-key'],/pr-workspace-ubuntu-24\.04/);
+  assert.equal(cache(warm_ubuntu).with['shared-key'],'pr-workspace-ubuntu-24.04-${{ runner.arch }}');
+  const checks=rust.steps.find(step=>step.run?.includes('savior-review/inspector')).run;
+  assert.equal(warm_ubuntu.steps.at(-1).run,checks);
+});
 
 test('cache measurements use this job and namespace and preserve unavailable timings',async()=>{
   const saved={...process.env};
