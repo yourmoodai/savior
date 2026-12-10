@@ -93,7 +93,7 @@ jobs:
       actions: read
       pull-requests: write
       id-token: write
-    uses: yourmoodai/code-review-action/.github/workflows/review.yml@47d19f83c669c3b3cf7b9bb9392b74596e1099c3
+    uses: yourmoodai/code-review-action/.github/workflows/review.yml@87258601694cdc39523430ceeb017057a2b677f3
     with:
       command_prefix: /savior review
       marker_prefix: savior
@@ -106,7 +106,7 @@ jobs:
       review_plan: ${{ inputs.review_plan }}
       qualify_routing: ${{ inputs.qualify_routing }}
       pr_budget_usd: ${{ inputs.pr_budget_usd }}
-      reviewer_ref: 47d19f83c669c3b3cf7b9bb9392b74596e1099c3
+      reviewer_ref: 87258601694cdc39523430ceeb017057a2b677f3
   admission:
     needs: [start, preflight, commits]
     if: needs.start.outputs.authorized == 'true' && needs.preflight.result == 'success' && needs.commits.result == 'success'
