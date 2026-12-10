@@ -101,117 +101,40 @@ test('an invalid previous action is evidence when the new pin repairs it',()=>{
     assert.ok(evidence.workflow_roots.some(row=>row.side==='new' && row.path.includes(head)));
   }
 });
-test('nested local actions expose org pins and permit repairs of absent old targets',()=>{
-  const caller='.github/actions/build/wrapper/action.yml';
-  const helper='.github/actions/tool/action.yaml', dependency='actions/python/action.yml';
-  const repository='yourmoodai/.github', sha='c'.repeat(40), tree='d'.repeat(40);
-  const content='runs: {using: composite, steps: []}';
-  const oid=createHash('sha1').update('blob '+content.length+'\0'+content).digest('hex');
-  const objects={['commits/'+sha]:{sha,tree:{sha:tree}},['trees/'+tree+'?recursive=1']:{
-    sha:tree,truncated:false,tree:[{path:dependency,mode:'100644',type:'blob',sha:oid,size:content.length}]},
-    ['blobs/'+oid]:{encoding:'base64',content:Buffer.from(content).toString('base64')}};
-  const next='runs:\n  steps:\n    - uses: ./.github/actions/tool';
-  for(const old of ['jobs:\n  child:\n    uses: ./.github/workflows/absent.yml',
-    'runs:\n  steps:\n    - uses: '+repository+'/actions/missing@'+sha,
-    'runs:\n  steps:\n    - uses: ./.github/actions/missing']) {
-    const source={paths:[caller],available:[caller,helper],read:(path,side)=>
-      path===caller ? (side==='new'?next:old) : path===helper ? 'runs:\n  steps:\n    - uses: '+repository+'/actions/python@'+sha : null};
-    const evidence=workflow_evidence(source,key=>objects[key]);
-    if (old.includes('uses: ./.github/actions/')) {
-      assert.ok(evidence.workspace_actions.some(row=>row.side==='old'));
-    } else {
-      assert.equal(evidence.workflow_parse_errors[0].side,'old');
-      assert.throws(()=>workflow_evidence({...source,read:(path)=>source.read(path,'old')},key=>objects[key]),/missing workflow dependency/);
-    }
-    assert.ok(evidence.workspace_candidates.some(row=>row.path==='github:'+repository+'@'+sha+'/'+dependency && row.side==='new'));
-  }
+test('relative actions report their literal workspace path without guessing checkout contents',()=>{
+  const caller='.github/workflows/ci.yml', unrelated='other/action.yml';
+  const revision='1'.repeat(40), org='yourmoodai/.github';
+  const workflow=JSON.stringify({jobs:{ci:{steps:[
+    {uses:'actions/checkout@v7',with:{repository:org,ref:revision,path:'elsewhere'}},
+    {uses:'./runtime/tool'},
+  ]}}});
+  const source={paths:[caller],available:[caller,unrelated],read:(path,side)=>{
+    assert.equal(path,caller);
+    return side==='new'?workflow:null;
+  }};
+  const result=workflow_evidence(source,assert.fail);
+  assert.deepEqual(result.workspace_actions,[{caller,side:'new',path:caller,uses:'./runtime/tool'}]);
+  assert.deepEqual(result.workflow_roots,[]);
+  assert.deepEqual(result.available,[caller,unrelated]);
 });
-test('workspace action references remain separate from verified source pins',()=>{
-  const caller='.github/workflows/pr.yml', helper='.github/actions/tool/dockerfile';
-  function collect(checkouts, uses) {
-    const steps=checkouts.map(options=>({uses:'actions/checkout@v7',with:options}));
-    const workflow=JSON.stringify({jobs:{ci:{steps:[...steps,{uses}]}}});
-    return workflow_evidence({paths:[caller],available:[caller,helper],read:(path,side)=>
-      side==='old'?null:path===helper?'FROM scratch':workflow},assert.fail);
-  }
-  for(const [options,uses] of [[[{path:'src'}],'./src/.github/actions/tool/'],
-    [[{path:'src'}, {repository:'different/repo'}],'./src/.github/actions/tool'],
-    [[{ref:'another-branch'}],'./.github/actions/tool'], [[], './.github/actions/./tool//']]) {
-    const evidence=collect(options,uses);
-    assert.deepEqual(evidence.workflow_roots,[]);
-    assert.ok(evidence.workspace_candidates.some(row=>row.path===helper));
-    assert.ok(evidence.workspace_actions.some(row=>row.path===caller && row.uses===uses));
-  }
-});
-test('unavailable previous references and optional checkout trees do not block a repair',()=>{
-  const caller='.github/workflows/check.yml', sha='a'.repeat(40), repo='yourmoodai/.github';
-  for(const previous of [
-    {uses:repo+'/actions/check@'+sha},
-    {uses:repo+'/actions//check@'+sha},
-    {uses:'actions/checkout@v7',with:{ref:sha,Ref:sha,repository:repo}},
-  ]) {
-    const source={paths:[caller],available:[caller],read:(_,side)=>JSON.stringify({jobs:{
-      ci:{steps:side==='old'?[previous]:[{uses:'actions/checkout@v7',if:false,with:{ref:sha,repository:repo}}]}
-    }})};
-    const calls=[];
-    const evidence=workflow_evidence(source,key=>{calls.push(key);throw Error('not found');});
-    assert.ok(evidence.workflow_parse_errors.every(row=>row.side==='old'));
-    assert.ok(evidence.workflow_parse_errors.length);
-    assert.ok(calls.length<=1);
-  }
-});
-test('candidate revisions and unreadable historical pins cannot displace current declarations',()=>{
-  const caller='.github/workflows/ci.yml', candidate='.github/actions/extra/action.yml';
-  const removed='.github/actions/retired/Dockerfile', org='yourmoodai/.github';
-  const current='a'.repeat(40), previous='b'.repeat(40), path='actions/check/action.yml';
-  const refs=Array.from({length:13},(_,i)=>({uses:'actions/checkout@v7',
-    with:{repository:org,ref:i.toString(16).padStart(40,'0')}}));
-  const workflow=side=>JSON.stringify({jobs:{check:{steps:[...refs,{uses:'./tool'},
-    {uses:org+'/actions/check@'+(side==='old'?previous:current)}]}}});
-  const source={paths:[caller],available:[caller,candidate,removed],read:(file,side)=>
-    file===caller?workflow(side):file===removed?(side==='old'?'FROM scratch':null):
-    'runs: {steps: [{uses: ./inner}]}'};
+test('ambiguous checkout arguments do not hide the pinned action implementation',()=>{
+  const caller='.github/workflows/ci.yml', org='yourmoodai/.github', sha='1'.repeat(40);
+  const uses=org+'/actions/checkout@'+sha, manifest='actions/checkout/action.yml';
   const body='runs: {steps: []}', oid=createHash('sha1').update('blob '+body.length+'\0'+body).digest('hex');
-  const evidence=workflow_evidence(source,key=>{
-    if (key.startsWith('commits/')) {const sha=key.slice(8);return {sha,tree:{sha}};}
-    if (key.startsWith('trees/')) {
-      const sha=key.slice(6,46);
-      return {sha,truncated:false,tree:[{path,type:'blob',mode:'100644',sha:oid,
-        size:sha===previous?524289:body.length}]};
-    }
+  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?null:
+    JSON.stringify({jobs:{ci:{steps:[{uses,with:{ref:'main',Ref:'other'}}]}}})};
+  const result=workflow_evidence(source,key=>{
+    if (key==='commits/'+sha) return {sha,tree:{sha}};
+    if (key.startsWith('trees/')) return {sha,truncated:false,tree:[{path:manifest,type:'blob',mode:'100644',size:body.length,sha:oid}]};
     return {encoding:'base64',content:Buffer.from(body).toString('base64')};
   });
-  assert.ok(evidence.workflow_roots.some(row=>row.path.includes(current) && row.side==='new'));
-  assert.ok(!evidence.workflow_roots.some(row=>row.path.includes(previous)));
-  assert.ok(evidence.workflow_parse_errors.some(row=>row.side==='old' && /512 KiB/.test(row.reason)));
-  assert.ok(!evidence.workspace_candidates.some(row=>row.path===removed && row.side==='new'));
-  assert.ok(evidence.workflow_index_truncated.includes(caller));
-  assert.ok(evidence.workspace_actions.some(row=>row.path===caller && !row.possible));
-});
-test('numeric checkout pins remain exact and rejected trees expose no partial index',()=>{
-  const caller='.github/workflows/pr.yml', sha='1'.repeat(40), org='yourmoodai/.github';
-  const collision='github:'+org+'@'+sha+'/z/action.yml', tree='c'.repeat(40);
-  const yaml=['jobs:', '  check:', '    steps:', '      - uses: actions/checkout@v7',
-    '        with:', '          repository: '+org, '          ref: '+sha, '      - uses: ./tool'].join('\n');
-  const source={paths:[caller],available:[caller,collision],read:(path,side)=>
-    path===caller && side==='new'?yaml:null};
-  const calls=[];
-  const evidence=workflow_evidence(source,key=>{
-    calls.push(key);
-    if (key==='commits/'+sha) return {sha,tree:{sha:tree}};
-    return {sha:tree,truncated:false,tree:['a','z/action.yml'].map(path=>({
-      path,type:'blob',mode:'100644',sha,size:0}))};
-  });
-  assert.ok(calls.includes('commits/'+sha));
-  assert.ok(!evidence.available.includes('github:'+org+'@'+sha+'/a'));
-  assert.ok(evidence.workflow_parse_errors.some(row=>row.reason.includes('unavailable')));
+  assert.deepEqual(result.workflow_roots,[{caller,side:'old',path:'github:'+org+'@'+sha+'/'+manifest}]);
 });
 test('large optional workflow indexes leave space for required files',async()=>{
-  const path='ci.yml', text='jobs: {}', available=Array.from({length:6000},(_,i)=>
-    'github:owner/repo@'+'a'.repeat(40)+'/actions/'+i+'/action.yml');
+  const path='ci.yml', text='jobs: {}', available=Array.from({length:3200},(_,i)=>
+    'github:owner/repo@'+'a'.repeat(40)+'/actions/'+'nested/'.repeat(16)+i+'/action.yml');
   const source={paths:[path],caller_available:[path],available:[path,...available],patch:text,
-    read:(name,side)=>name===path && side==='new'?text:null,workspace_actions:[{caller:path,side:'new',uses:'./tool'}],
-    workspace_candidates:available.map(name=>({caller:path,path:name,side:'new'}))};
+    read:(name,side)=>name===path && side==='new'?text:null,workspace_actions:[{caller:path,side:'new',uses:'./tool'}]};
   await assess(source,[],prompt=>{
     const packet=JSON.parse(prompt.split('\n').at(-1));
     assert.equal(packet.workflow_index_truncated,true);
@@ -219,37 +142,6 @@ test('large optional workflow indexes leave space for required files',async()=>{
     assert.match(packet.files[0].text,/jobs/);
     return {verdict:'approve',coverage:[{path,reason:'verified job mapping'}],prior:[],findings:[]};
   });
-});
-test('optional manifests have a shared read and diagnostic budget',()=>{
-  const caller='.github/workflows/review.yml', org='yourmoodai/.github', sha='d'.repeat(40);
-  const tree='e'.repeat(40), yaml='jobs: {ci: {steps: [{uses: actions/checkout@v7, with: {repository: '+
-    org+', ref: '+sha+'}}, {uses: ./adapter}]}}';
-  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?yaml:null};
-  const blobs=new Map(), rows=[];
-  for(let i=0;i<100;i++) {
-    const text='runs: [syntax '+i, bytes=Buffer.from(text);
-    const oid=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
-    rows.push({path:'actions/action-'+i+'/action.yml',type:'blob',mode:'100644',sha:oid,size:bytes.length});
-    blobs.set(oid,{encoding:'base64',content:bytes.toString('base64')});
-  }
-  let reads=0;
-  const evidence=workflow_evidence(source,key=>{
-    if (key==='commits/'+sha) return {sha,tree:{sha:tree}};
-    if (key.startsWith('trees/')) return {sha:tree,truncated:false,tree:rows};
-    reads++;
-    return blobs.get(key.slice(6));
-  });
-  assert.ok(reads<=8);
-  assert.deepEqual(evidence.workflow_index_truncated,[caller]);
-  assert.ok(evidence.workflow_parse_errors.every(issue=>issue.possible));
-  assert.ok(Buffer.byteLength(JSON.stringify(evidence.workflow_parse_errors))<=8193);
-});
-test('relative declarations in a candidate keep their speculative provenance',()=>{
-  const caller='.github/workflows/ci.yml', local='tool/action.yml';
-  const source={paths:[caller],available:[caller,local],read:(file,side)=>side==='old'?null:
-    file===caller?'jobs: {ci: {steps: [{uses: ./tool}]}}':'runs: {steps: [{uses: ./inner}]}'};
-  const evidence=workflow_evidence(source,assert.fail);
-  assert.ok(evidence.workspace_actions.some(row=>row.path===local && row.possible && row.uses==='./inner'));
 });
 test('repeated unavailable historical pins use one lookup',()=>{
   const caller='.github/workflows/ci.yml', pin='yourmoodai/.github/actions/check@'+'1'.repeat(40);
@@ -363,15 +255,15 @@ test('historical request timeouts and revision limits stop assessment',()=>{
   assert.throws(()=>workflow_evidence(source,()=>{throw Object.assign(Error('limit'),{code:'ENOBUFS'});}),/response exceeds collection limit/);
   assert.throws(()=>workflow_evidence(source,()=>{throw Error('historical repository unavailable');}),/too many pinned/);
 });
-test('oversized optional trees publish no partial paths',()=>{
-  const caller='.github/workflows/ci.yml', org='yourmoodai/.github', sha='b'.repeat(40);
-  const yaml='jobs: {ci: {steps: [{uses: actions/checkout@v7, with: {repository: '+org+
-    ', ref: '+sha+'}}, {uses: ./tool}]}}';
-  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?yaml:null};
-  const tree=Array.from({length:4097},(_,i)=>({path:'test/'+i,mode:'100644',type:'blob',sha,size:0}));
-  const result=workflow_evidence(source,key=>key.startsWith('commits/')?{sha,tree:{sha}}:{sha,truncated:false,tree});
-  assert.deepEqual(result.available,[caller]);
-  assert.deepEqual(result.workflow_index_truncated,[caller]);
+test('truncated GitHub trees and local Git reads stop historical collection',()=>{
+  const caller='.github/workflows/ci.yml', child='.github/workflows/child.yml', sha='a'.repeat(40);
+  const source=(uses)=>({paths:[caller],available:[caller,child],read:(path,side)=>{
+    if (path===child) throw Object.assign(Error('git output exceeded limit'),{code:'ENOBUFS'});
+    return side==='new'?null:JSON.stringify({jobs:{ci:{uses}}});
+  }});
+  assert.throws(()=>workflow_evidence(source('./'+child),assert.fail),/local workflow read exceeded/);
+  assert.throws(()=>workflow_evidence(source('yourmoodai/.github/'+child+'@'+sha),key=>
+    key.startsWith('commits/')?{sha,tree:{sha}}:{sha,truncated:true,tree:[]}),/response truncated/);
 });
 test('a malformed old job still exposes the other job’s declared workflow',()=>{
   const caller='.github/workflows/pr.yml', child='.github/workflows/child.yml';

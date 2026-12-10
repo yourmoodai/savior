@@ -94,12 +94,10 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
       : {path,side:'absent',text:null});
     const evidence = {scope,prior,added,removed,files,extra:[],changed:source.paths,available:source.available,
       patch:whole ? source.patch : source.patch_for(scope), grouping_allowed:whole && scope.length>1, planning_only:false};
-    if (source.workflow_index_truncated?.some(path=>scope.includes(path))) evidence.workflow_index_truncated=true;
     const workspace = source.workspace_actions?.filter(row=>scope.includes(row.caller)) || [];
     if (workspace.length) {
       evidence.workspace_actions = workspace;
-      evidence.possible_workspace_sources = source.workspace_candidates.filter(row=>scope.includes(row.caller));
-      evidence.workspace_source_note = 'These are tracked source candidates. A relative action loads from the runner workspace at execution time.';
+      evidence.workspace_source_note = 'These are literal action references in the runner workspace. Its runtime contents are unresolved. Request relevant tracked sources from the available index.';
     }
     for (const {caller,path,side} of source.workflow_roots || []) {
       if (scope.includes(caller) && !supplied.has(JSON.stringify([path,side]))) evidence.extra.push(file(path,side));
@@ -107,7 +105,7 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
     for (const issue of source.workflow_parse_errors || []) {
       if (!scope.includes(issue.caller)) continue;
       (evidence.workflow_parse_errors ||= []).push(issue);
-      if (!issue.possible && !supplied.has(JSON.stringify([issue.caller,issue.side]))) evidence.extra.push(file(issue.caller,issue.side));
+      if (!supplied.has(JSON.stringify([issue.caller,issue.side]))) evidence.extra.push(file(issue.caller,issue.side));
     }
     if (migration && scope.includes('bridge/cli.mjs')) {
       evidence.native_loader_migration = migration.contract;
@@ -125,9 +123,6 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
         // On-demand lookup still accepts exact paths. Optional indexes must leave room for the diff.
         data.available = [...new Set([...source.caller_available,...(source.workflow_roots || [])
           .filter(row=>scope.includes(row.caller)).map(row=>row.path),...data.supplied.map(pair=>pair[0])])];
-        delete data.possible_workspace_sources;
-        if (data.workflow_parse_errors) data.workflow_parse_errors=data.workflow_parse_errors.filter(issue=>!issue.possible);
-        if (data.workspace_actions) data.workspace_actions=data.workspace_actions.filter(row=>!row.possible);
         data.workflow_index_truncated=true;
         prompt=instructions+'\n'+JSON.stringify(data);
       }
