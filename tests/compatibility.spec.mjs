@@ -9,6 +9,7 @@ test('adapter selection is exact and follows the qualified native client pin', (
   const lock = JSON.parse(readFileSync(new URL('../tools/host/package-lock.json', import.meta.url)));
   assert.equal(lock.packages['node_modules/@anthropic-ai/claude-code'].version, version);
   assert.ok(select_adapter(version), 'the pinned host requires an exact adapter mapping');
+  assert.equal(select_adapter('2.1.337')?.id, 'composer_2_1_337');
   const current = select_adapter('2.1.334');
   const previous = select_adapter('2.1.330');
   assert.equal(current?.id, 'composer_2_1_334');
