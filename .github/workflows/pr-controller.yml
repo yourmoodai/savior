@@ -1,4 +1,10 @@
 name: pr controller
+run-name: >-
+  ${{ inputs.local_check_id && format('Reconcile local review for PR #{0}', inputs.pr_number) ||
+      inputs.pr_number && format('Retry validation for PR #{0}', inputs.pr_number) ||
+      github.event_name == 'workflow_run' && format('Reconcile after {0} run {1}', github.event.workflow_run.name, github.event.workflow_run.run_number) ||
+      github.event_name == 'push' && 'Reconcile open PRs after main advanced' ||
+      'Reconcile open PRs' }}
 on:
   workflow_run:
     workflows: [pr preflight, pr review signal, pr validation]
