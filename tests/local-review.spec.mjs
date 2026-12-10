@@ -58,6 +58,18 @@ test('workflow discovery uses the exact GitHub directory name',()=>{
   const source={paths,available:paths,read:assert.fail};
   assert.equal(workflow_evidence(source,assert.fail),source);
 });
+test('extension-only workflow names are discoverable and local links remain unsupported',()=>{
+  const caller='.github/workflows/.yaml', child='.github/workflows/.yml';
+  const old='jobs: {ci: {uses: ./'+child+'}}';
+  const source={paths:[caller],available:[caller,child],read:(path,side)=>side==='new'?null:
+    path===caller?old:path===child?'jobs: {}':null};
+  assert.deepEqual(workflow_evidence(source,assert.fail).workflow_roots,[{caller,side:'old',path:child}]);
+  for (const mode of ['120000','160000']) {
+    const unsupported={...source,mode:path=>path==='.github/workflows'?mode:undefined,
+      read:(path,side)=>path===child?null:source.read(path,side)};
+    assert.throws(()=>workflow_evidence(unsupported,assert.fail),/unsupported workflow dependency mode/);
+  }
+});
 test('only workflow jobs and composite action steps declare dependencies',()=>{
   const uses='yourmoodai/.github/actions/tool@'+'a'.repeat(40);
   const documents={

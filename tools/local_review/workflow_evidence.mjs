@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {FAILSAFE_SCHEMA, load} from 'js-yaml';
 
 const org_pin = /^(yourmoodai\/(?:artifact-store-action|code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
-const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/;
+const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]*\.ya?ml$/;
 
 const action_manifest = /(?:^|\/)action\.ya?ml$/;
 
@@ -135,13 +135,14 @@ export function workflow_evidence(source, get=github_object) {
     for (const row of tree.tree) {
       if (row.mode === '040000' && row.type === 'tree') continue;
       if (!/^[0-9a-f]{40}$/.test(row.sha)) throw Error('invalid workflow tree entry');
-      const regular = ['100644','100755'].includes(row.mode) && row.type === 'blob';
+      if ((['100644','100755','120000'].includes(row.mode) && row.type !== 'blob') ||
+          (row.mode === '160000' && row.type !== 'commit')) throw Error('invalid workflow tree entry');
       const path = prefix + row.path;
       bytes+=Buffer.byteLength(path)+row.sha.length;
       if (used.bytes+bytes>1024*1024 || used.count+entries.size>=4096) // 1 MiB of indexed paths per graph.
         throw Error('review incomplete: workflow tree index exceeds collection limit');
       if (caller_paths.has(path) || entries.has(path)) throw Error('ambiguous workflow dependency path');
-      entries.set(path, {repository, oid:row.sha, size:row.size, sides, regular});
+      entries.set(path, {repository, oid:row.sha, size:row.size, sides, mode:row.mode});
     }
     indexes.set(group,{bytes:used.bytes+bytes,count:used.count+entries.size});
     for (const [path,entry] of entries) external.set(path,entry);
@@ -162,7 +163,7 @@ export function workflow_evidence(source, get=github_object) {
       if (incomplete.has(side)) throw Error('review incomplete: workflow reachability unknown on '+side+' side');
       return null;
     }
-    if (!entry.regular) throw Error('unsupported workflow dependency mode: '+path);
+    if (!['100644','100755'].includes(entry.mode)) throw Error('unsupported workflow dependency mode: '+path);
     if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > 512*1024) throw Error('workflow evidence exceeds 512 KiB');
     const key = entry.repository + '/' + entry.oid + '/' + entry.size;
     if (blobs.has(key)) return blobs.get(key);
@@ -260,14 +261,13 @@ export function workflow_evidence(source, get=github_object) {
           prefix = register(owner,revision,side);
         }
         let path = prefix + file;
-        if (prefix) {
-          let ancestor = prefix;
-          for (const part of file.split('/')) {
-            ancestor += part;
-            if (external.has(ancestor) && !external.get(ancestor).regular)
-              throw Error('unsupported workflow dependency mode: '+ancestor);
-            ancestor += '/';
-          }
+        let ancestor = prefix;
+        for (const part of file.split('/')) {
+          ancestor += part;
+          const mode = prefix ? external.get(ancestor)?.mode : source.mode?.(ancestor,side);
+          if (mode && !['100644','100755'].includes(mode))
+            throw Error('unsupported workflow dependency mode: '+ancestor);
+          ancestor += '/';
         }
         if (kind==='action') {
           const manifest=['action.yml','action.yaml','Dockerfile','dockerfile'].find(name=>external.has(path+'/'+name));
