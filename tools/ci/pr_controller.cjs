@@ -176,6 +176,9 @@ module.exports = async function reconcile({github, context, core}) {
         description:missing,target_url:status.target_url});
     }
     const obsolete_owner=owner && related.some(run=>run.id === Number(owner[1]) && !current(run));
+    if (owner && latest && (latest.id>Number(owner[1]) ||
+        (latest.id===Number(owner[1]) && latest.run_attempt>Number(owner[2]))))
+      await revoke_success('native checks require current validation');
     if (policy.authorized && owner && !obsolete_owner && (Number(owner[1]) > (latest?.id || 0) ||
         (Number(owner[1]) === latest?.id && (Number(owner[2]) > latest.run_attempt || status.state==='success')))) {
       try {
@@ -184,7 +187,7 @@ module.exports = async function reconcile({github, context, core}) {
             observed.head_branch === 'main' && current(observed)) {
           if (observed.run_attempt < Number(owner[2])) throw Error('newer attempt is not visible yet');
           if (observed.run_attempt>Number(owner[2])) await revoke_success('native checks require current validation');
-          latest=observed;
+          if (observed.id!==latest?.id || observed.run_attempt>=latest.run_attempt) latest=observed;
         }
       } catch (error) {
         try {

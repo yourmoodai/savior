@@ -215,6 +215,26 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
   assert.equal(f.statuses.at(-1).target_url,ahead);
 });
 
+test('a newer listed attempt invalidates hosted success even when the direct endpoint lags',async()=>{
+  for (const unavailable of [false,true]) {
+    const f=fixture(), {pr}=f, base=pr.base.sha, head=pr.head.sha;
+    const run={id:12,run_attempt:2,head_sha:base,status:'completed',conclusion:'failure',
+      display_title:`pr validation #1 ${head} ${base}`,path:'.github/workflows/pr-validation.yml',event:'workflow_dispatch',head_branch:'main'};
+    f.runs.push(run);
+    f.reviews.push({id:7,user:{type:'Bot',login:'github-actions[bot]'},state:'APPROVED',commit_id:head,
+      body:`<!-- savior-assessment:${head}:${base}:12:1 -->`});
+    f.statuses.push({id:9,context:'pr readiness',state:'success',description:'required checks passed',
+      target_url:'https://github.com/org/repo/actions/runs/12/attempts/1'});
+    f.github.rest.actions.getWorkflowRun=async()=>{
+      if (unavailable) throw Object.assign(Error('service unavailable'),{status:503});
+      return {data:{...run,run_attempt:1,conclusion:'success'}};
+    };
+    await reconcile(f);
+    assert.equal(f.statuses.at(-1).state,'pending');
+    assert.ok(f.statuses.slice(1).every(row=>row.state!=='success'));
+  }
+});
+
 test('a deleted owner on an unchanged head cannot block validation of the new base',async()=>{
   const f=fixture();
   f.reviews.push({id:3,user:{id:2,type:'Bot',login:'github-actions[bot]'},state:'CHANGES_REQUESTED',commit_id:f.pr.head.sha,
