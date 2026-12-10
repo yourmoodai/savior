@@ -338,6 +338,22 @@ test('required transitive manifests stop within the remote call budget',()=>{
   }),/collection limit/);
   assert.equal(calls,64);
 });
+test('declared aliases at distinct paths charge the mandatory packet on either side',()=>{
+  const caller='.github/workflows/pr.yml', sha='f'.repeat(40), repo='yourmoodai/.github';
+  const body='runs: {steps: []}\n#'+'a'.repeat(150000);
+  const oid=createHash('sha1').update('blob '+body.length+'\0'+body).digest('hex');
+  const paths=Array.from({length:8},(_,i)=>'actions/a'+i);
+  const declaration=JSON.stringify({jobs:{ci:{steps:paths.map(p=>({uses:repo+'/'+p+'@'+sha}))}}});
+  for (const target of ['old','new']) {
+    const source={paths:[caller],available:[caller],read:(_,side)=>side===target?declaration:'jobs: {}'};
+    assert.throws(()=>workflow_evidence(source,key=>{
+      if (key.startsWith('commits/')) return {sha,tree:{sha}};
+      if (key.startsWith('trees/')) return {sha,truncated:false,tree:paths.map(p=>({
+        path:p+'/action.yml',type:'blob',mode:'100644',sha:oid,size:body.length}))};
+      return {encoding:'base64',content:Buffer.from(body).toString('base64')};
+    }),/mandatory workflow evidence exceeds collection limit/);
+  }
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};

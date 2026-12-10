@@ -9,6 +9,8 @@ const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/i;
 const action_manifest = /(?:^|\/)action\.ya?ml$/i;
 const checkout_action = /^(?:actions\/checkout|yourmoodai\/\.github\/actions\/checkout)@/i;
 
+class CollectionLimit extends Error {}
+
 function declarations(document) {
   const jobs = field(document, 'jobs') ?? {};
   if (typeof jobs !== 'object' || Array.isArray(jobs)) throw Error('invalid workflow jobs');
@@ -54,6 +56,24 @@ function github_object(endpoint, repository, timeout) {
 
 export function workflow_evidence(source, get=github_object) {
   const roots = [];
+  const root_edges = new Set();
+  const mandatory_sources = new Set();
+  let mandatory_bytes = 0;
+  function include_root(caller,side,path,text) {
+    const source_key=JSON.stringify([path,side]);
+    if (!mandatory_sources.has(source_key)) {
+      mandatory_bytes+=Buffer.byteLength(text);
+      if (mandatory_bytes>1024*1024 || mandatory_sources.size>=256) // 1 MiB before numbering.
+        throw new CollectionLimit('review incomplete: mandatory workflow evidence exceeds collection limit');
+      mandatory_sources.add(source_key);
+    }
+    const edge=JSON.stringify([caller,side,path]);
+    if (!root_edges.has(edge)) {
+      if (root_edges.size>=4096) throw new CollectionLimit('review incomplete: too many workflow dependencies');
+      root_edges.add(edge);
+      roots.push({caller,side,path});
+    }
+  }
   const parse_errors=[];
   const revisions = new Map();
   const referenced_sides = new Map();
@@ -67,7 +87,7 @@ export function workflow_evidence(source, get=github_object) {
     }
     const allowance=allowances.get(group);
     if (allowance.requests===0 || bytes>allowance.bytes || allowance.ms<1)
-      throw Error('review incomplete: workflow collection limit reached');
+      throw new CollectionLimit('review incomplete: workflow collection limit reached');
     allowance.requests--;
     allowance.bytes-=bytes;
     const start=performance.now();
@@ -242,7 +262,7 @@ export function workflow_evidence(source, get=github_object) {
         if (text===null && node.possible) continue;
         refs = declarations(load(text,{schema:FAILSAFE_SCHEMA}));
       } catch (error) {
-        if (side==='new' && !node.possible) throw error;
+        if (!node.possible && (side==='new' || error instanceof CollectionLimit)) throw error;
         issue(node.path, side==='old' && error.name==='YAMLException' ? 'previous workflow is invalid YAML' : error.message,node.possible);
         continue;
       }
@@ -298,13 +318,12 @@ export function workflow_evidence(source, get=github_object) {
             issue(path,'dependency missing from '+side+' tree',node.possible);
             continue;
           }
-          if (!node.possible) read(path,side);
           if (node.possible) {
             if (!candidate(path)) continue;
-          } else roots.push({caller,side,path});
+          } else include_root(caller,side,path,read(path,side));
           if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,owner,revision,possible:node.possible});
         } catch (error) {
-          if (side==='new' && !node.possible) throw error;
+          if (!node.possible && (side==='new' || error instanceof CollectionLimit)) throw error;
           issue(node.path,error.message,node.possible);
         }
       }
