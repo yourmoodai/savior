@@ -280,9 +280,9 @@ test('repeated relative declarations from aliased jobs produce one review edge',
   const result=workflow_evidence({paths:[caller],available:[caller],read:(_,side)=>side==='new'?workflow:null},assert.fail);
   assert.equal(result.workspace_actions.length,1);
 });
-test('retained nested declarations stay readable on both sides when old pins exceed the budget',()=>{
+test('retained nested declarations stay readable on both sides at the old lookup limit',()=>{
   const caller='.github/workflows/pr.yml', org='yourmoodai/.github', parent='d'.repeat(40), child='e'.repeat(40);
-  const steps=side=>[...(side==='old'?Array.from({length:13},(_,i)=>i.toString(16).padStart(40,'0')):[]),parent]
+  const steps=side=>[...(side==='old'?Array.from({length:12},(_,i)=>i.toString(16).padStart(40,'0')):[]),parent]
     .map(pin=>({uses:org+'/actions/test@'+pin}));
   const source={paths:[caller],available:[caller],read:(_,side)=>JSON.stringify({jobs:{ci:{steps:steps(side)}}})};
   const leaf='runs: {steps: []}', nested='runs: {steps: [{uses: '+org+'/actions/test@'+child+'}]}';
@@ -301,7 +301,7 @@ test('retained nested declarations stay readable on both sides when old pins exc
     assert.ok(result.workflow_roots.some(row=>row.path===path && row.side===side));
     assert.equal(result.read(path,side),text);
   }
-  assert.ok(result.workflow_parse_errors.some(issue=>issue.side==='old' && issue.reason.includes('too many')));
+  assert.equal(result.workflow_parse_errors.length,0);
 });
 test('an unresolved historical parent leaves its child membership unknown',()=>{
   const caller='.github/workflows/pr.yml', org='yourmoodai/artifact-store-action', sha='c'.repeat(40);
@@ -353,6 +353,14 @@ test('declared aliases at distinct paths charge the mandatory packet on either s
       return {encoding:'base64',content:Buffer.from(body).toString('base64')};
     }),/mandatory workflow evidence exceeds collection limit/);
   }
+});
+test('historical request timeouts and revision limits stop assessment',()=>{
+  const caller='.github/workflows/ci.yml',org='yourmoodai/.github';
+  const pins=Array.from({length:13},(_,i)=>i.toString(16).padStart(40,'0'));
+  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?'jobs: {}':
+    JSON.stringify({jobs:{ci:{steps:pins.map(pin=>({uses:org+'/actions/test@'+pin}))}}})};
+  assert.throws(()=>workflow_evidence(source,()=>{throw Object.assign(Error('timeout'),{code:'ETIMEDOUT'});}),/collection timed out/);
+  assert.throws(()=>workflow_evidence(source,()=>{throw Error('historical repository unavailable');}),/too many pinned/);
 });
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};

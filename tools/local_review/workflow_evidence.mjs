@@ -92,7 +92,13 @@ export function workflow_evidence(source, get=github_object) {
     allowance.bytes-=bytes;
     const start=performance.now();
     try { return get(endpoint,repository,Math.max(1,Math.floor(allowance.ms))); }
-    finally { allowance.ms-=performance.now()-start; }
+    catch (error) {
+      if (error.code==='ETIMEDOUT') throw new CollectionLimit('review incomplete: workflow collection timed out');
+      throw error;
+    } finally {
+      allowance.ms-=performance.now()-start;
+      if (allowance.ms<=0) throw new CollectionLimit('review incomplete: workflow collection timed out');
+    }
   }
   const blobs = new Map();
   const budgets = new Map();
@@ -107,10 +113,9 @@ export function workflow_evidence(source, get=github_object) {
     const group = side + (possible ? ':candidate' : ':declared');
     if (!budgets.has(group)) budgets.set(group,new Set());
     const budget = budgets.get(group);
-    if (!budget.has(prefix) && budget.size >= 12) throw Error('too many pinned workflow revisions');
+    if (!budget.has(prefix) && budget.size >= 12) throw new CollectionLimit('review incomplete: too many pinned workflow revisions');
     budget.add(prefix);
-    const priority = side==='new' && !possible ? 'required' : 'optional';
-    const attempt = priority + ':' + prefix;
+    const attempt = group + ':' + prefix;
     if (failed.has(attempt)) throw failed.get(attempt);
     try { load_tree(prefix,repository,revision,group); }
     catch (error) { failed.set(attempt,error); throw error; }
@@ -143,15 +148,13 @@ export function workflow_evidence(source, get=github_object) {
     }
     if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > 512*1024) throw Error('workflow evidence exceeds 512 KiB');
     const key = entry.repository + '/' + entry.oid + '/' + entry.size;
-    const required = side==='new' && !possible;
-    const previous = blobs.get(key);
-    if (!previous || (previous.error && required && !previous.required)) {
-      try { blobs.set(key,{text:load_blob(entry,side+(possible ? ':candidate' : ':declared'))}); }
-      catch (error) { blobs.set(key,{error,required}); }
-    }
-    const result = blobs.get(key);
-    if (result.error) throw result.error;
-    return result.text;
+    if (blobs.has(key)) return blobs.get(key);
+    const group=side+(possible ? ':candidate' : ':declared');
+    const attempt=group+':blob:'+key;
+    if (failed.has(attempt)) throw failed.get(attempt);
+    try { blobs.set(key,load_blob(entry,group)); }
+    catch (error) { failed.set(attempt,error); throw error; }
+    return blobs.get(key);
   }
 
   function load_blob(entry,group) {
@@ -169,6 +172,7 @@ export function workflow_evidence(source, get=github_object) {
   const truncated = new Set();
   let speculative_reads = 0;
   let diagnostic_bytes = 0;
+  const workspace_bytes = new Map();
   const files = source.paths.filter(path=>workflow_path.test(path) || action_manifest.test(path));
   // Resolve the proposed graph before traversing its historical counterparts.
   for (const side of ['new','old']) for (const caller of files) {
@@ -273,7 +277,17 @@ export function workflow_evidence(source, get=github_object) {
           if (kind==='action' && uses.startsWith('./')) {
             // Checkout order, conditions and shell steps can change workspace contents.
             // Index declarations as possible sources without attesting runtime provenance.
-            workspace.push({caller,side,path:node.path,uses,possible:node.possible});
+            const row={caller,side,path:node.path,uses,possible:node.possible};
+            const pool=side+(node.possible?':candidate':':declared');
+            const size=(workspace_bytes.get(pool)||0)+Buffer.byteLength(JSON.stringify(row))+1;
+            if (size>65536) { // 64 KiB of declarations per side and provenance.
+              if (!node.possible) throw new CollectionLimit('review incomplete: workspace declarations exceed collection limit');
+              truncated.add(caller);
+              incomplete.add(side);
+              continue;
+            }
+            workspace_bytes.set(pool,size);
+            workspace.push(row);
             if (!has_workspace_action) {
               has_workspace_action = true;
               optional_checkouts();
