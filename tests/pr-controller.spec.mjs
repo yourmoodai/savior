@@ -161,12 +161,16 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
     assert.match(f.statuses.at(-1).description,/outstanding request/);
     const count=f.statuses.length;
     await reconcile(f);
-    assert.equal(f.statuses.length,count);
+    if (code===404) assert.match(f.statuses.at(-1).description,/confirming missing/);
+    else assert.equal(f.statuses.length,count);
   }
   f.reviews.length=0;
   f.reviews.push({id:2,user:{id:2,type:'Bot',login:'github-actions[bot]'},state:'APPROVED',commit_id:f.pr.head.sha,
     body:`<!-- savior-assessment:${f.pr.head.sha}:${f.pr.base.sha}:15:1 -->`});
   f.statuses.push({context:'pr readiness',state:'success',target_url:url});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'success');
+  f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('temporarily missing'),{status:404});};
   await reconcile(f);
   assert.equal(f.statuses.at(-1).state,'success');
   f.reviews[0]={id:2,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:f.pr.head.sha,
@@ -198,7 +202,7 @@ test('a deleted owner on an unchanged head cannot block validation of the new ba
   f.runs.push({id:10,run_attempt:1,status:'completed',head_sha:f.pr.base.sha,
     display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`});
   const url='https://github.com/org/repo/actions/runs/15/attempts/1';
-  f.statuses.push({context:'pr readiness',state:'success',target_url:url});
+  f.statuses.push({context:'pr readiness',state:'pending',target_url:url});
   f.core.warning=()=>{};
   f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status:404});};
   await reconcile(f);

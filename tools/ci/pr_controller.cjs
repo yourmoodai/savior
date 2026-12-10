@@ -120,16 +120,13 @@ module.exports = async function reconcile({github, context, core}) {
     async function unavailable_owner(error) {
       core.warning('could not verify readiness owner for PR '+pr.number+': '+error.message);
       // A hosted assessment binds its run and base. Local approvals require a separate native gate for that base.
-      if (changes_requested || status_local_id || approval_missing(owner[1],owner[2]))
+      if (status.state==='success') {
+        if (!changes_requested && !status_local_id && !approval_missing(owner[1],owner[2])) return;
         await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
+        if (!requested) return;
+      }
       if (![404,410].includes(error.status) || dispatched ||
           related.some(run=>blocks_replacement(run,true))) return;
-      if (changes_requested && !explicit_retry && reviews.some(review=>{
-        if (review.state!=='CHANGES_REQUESTED') return false;
-        const hosted=review.user?.type==='Bot' && review.user.login==='github-actions[bot]' &&
-          /^<!-- savior-assessment:([a-f0-9]{40}):([a-f0-9]{40}):[1-9]\d*:[1-9]\d* -->/.exec(review.body || '');
-        return !hosted || hosted[1]!==review.commit_id || (hosted[1]===pr.head.sha && hosted[2]===pr.base.sha);
-      })) return;
       if (pending_local && pending_local[2]===pr.base.sha) {
         if (!(Date.now()-Date.parse(status.created_at)>120_000)) return;
         if (!signal && !explicit_retry) {
