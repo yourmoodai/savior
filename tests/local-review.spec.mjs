@@ -67,16 +67,39 @@ test('organization workflows expose nested composite implementations at their ow
     objects.set('commits/'+sha,{sha,tree:{sha:tree}});
     objects.set('trees/'+tree+'?recursive=1',{sha:tree,truncated:false,tree:rows});
   }
-  const workflow='.github/workflows/pr.yml', action='actions/pr-context';
-  record(first,{[workflow]:'jobs:\n  check:\n    steps:\n      - uses: '+repo+'/'+action+'@'+second});
-  record(second,{[action+'/action.yml']:'runs: {using: composite, steps: []}',[action+'/context.py']:'check()'});
+  const workflow='.github/workflows/pr.yml', child='.github/workflows/child.yml', action='actions/build/context.v2';
+  record(first,{[workflow]:'jobs:\n  child:\n    uses: ./'+child,
+    [child]:'jobs:\n  check:\n    steps:\n      - uses: '+repo+'/'+action+'@'+second});
+  record(second,{[action+'/action.yaml']:'runs: {using: composite, steps: []}',[action+'/context.py']:'check()'});
   const patch='jobs:\n  check:\n    uses: '+repo+'/'+workflow+'@'+first;
   const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?patch:null};
   const evidence=workflow_evidence(source,(key,owner)=>{assert.equal(owner,repo);return objects.get(key);});
   const prefix='github:'+repo+'@'+second+'/';
-  assert.ok(evidence.workflow_roots.some(row=>row.caller===caller && row.path===prefix+action+'/action.yml'));
+  assert.ok(evidence.workflow_roots.some(row=>row.caller===caller && row.path===prefix+action+'/action.yaml'));
   assert.equal(evidence.read(prefix+action+'/context.py','new'),'check()');
   assert.equal(evidence.read(prefix+action+'/context.py','old'),null);
+});
+test('an invalid previous action is evidence when the new pin repairs it',()=>{
+  const caller='.github/workflows/pr.yml', owner='yourmoodai/.github';
+  const old='a'.repeat(40), head='b'.repeat(40), action='actions/check/action.yml';
+  const source={paths:[caller],available:[caller],read:(path,side)=>
+    path===caller ? 'jobs:\n  ci:\n    steps:\n      - uses: '+owner+'/actions/check@'+(side==='old'?old:head) : null};
+  for(const previous of ['runs: [','runs: {steps: {invalid: mapping}}']) {
+    const objects=new Map();
+    for(const [revision,content] of [[old,previous],[head,'runs: {using: composite, steps: []}']]) {
+      const bytes=Buffer.from(content), oid=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+      const tree=createHash('sha1').update(revision).digest('hex');
+      objects.set('commits/'+revision,{sha:revision,tree:{sha:tree}});
+      objects.set('trees/'+tree+'?recursive=1',{sha:tree,truncated:false,tree:[{path:action,mode:'100644',type:'blob',sha:oid,size:bytes.length}]});
+      objects.set('blobs/'+oid,{encoding:'base64',content:bytes.toString('base64')});
+    }
+    const evidence=workflow_evidence(source,key=>objects.get(key));
+    assert.equal(evidence.workflow_parse_errors.length,1);
+    const issue=evidence.workflow_parse_errors[0];
+    assert.equal(issue.side,'old');
+    assert.equal(evidence.read(issue.path,'old'),previous);
+    assert.ok(evidence.workflow_roots.some(row=>row.side==='new' && row.path.includes(head)));
+  }
 });
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};

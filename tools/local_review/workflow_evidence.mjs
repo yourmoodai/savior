@@ -2,22 +2,39 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {load} from 'js-yaml';
 
-const workflow_pin = /^(yourmoodai\/(?:code-review-action|\.github))\/(\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml)@([0-9a-f]{40})$/i;
-const action_pin = /^(yourmoodai\/\.github)\/(actions\/[\w-]+)@([0-9a-f]{40})$/i;
+const org_pin = /^(yourmoodai\/(?:code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
+const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/i;
 
-function dependencies(document) {
-  const jobs = Object.values(field(document, 'jobs') || {});
-  const calls = jobs.map(job => workflow_pin.exec(field(job, 'uses') || '')).filter(Boolean);
-  for (const group of [...jobs, field(document, 'runs')]) {
-    for (const step of field(group, 'steps') || []) {
-      const match = action_pin.exec(field(step, 'uses') || '');
-      if (match) {
-        match[2] += '/action.yml';
-        calls.push(match);
-      }
-    }
+function reference(uses, kind, owner, revision) {
+  if (typeof uses !== 'string') return;
+  let file;
+  if (uses.startsWith('./') && kind === 'workflow') {
+    file = uses.slice(2);
+  } else {
+    const match = org_pin.exec(uses);
+    if (!match) return;
+    [,owner,file,revision] = match;
+    owner = owner.toLowerCase();
+    revision = revision.toLowerCase();
   }
-  return calls;
+  if (kind === 'workflow' && !workflow_path.test(file)) return;
+  if (kind === 'action' && (owner !== 'yourmoodai/.github' || !file.startsWith('actions/'))) return;
+  if (/[\\\x00-\x1f]/.test(file) || file.split('/').some(part => !part || part === '.' || part === '..'))
+    throw Error('invalid workflow dependency path');
+  return {owner, revision, file, kind};
+}
+
+function dependencies(document, owner, revision) {
+  const jobs = field(document, 'jobs') ?? {};
+  if (typeof jobs !== 'object' || Array.isArray(jobs)) throw Error('invalid workflow jobs');
+  const calls = [];
+  for (const job of Object.values(jobs)) calls.push(reference(field(job, 'uses'), 'workflow', owner, revision));
+  for (const group of [...Object.values(jobs), field(document, 'runs')]) {
+    const steps = field(group, 'steps') ?? [];
+    if (!Array.isArray(steps)) throw Error('invalid workflow steps');
+    for (const step of steps) calls.push(reference(field(step, 'uses'), 'action', owner, revision));
+  }
+  return calls.filter(Boolean);
 }
 
 function field(mapping,name) {
@@ -80,22 +97,35 @@ export function workflow_evidence(source, get=github_object) {
     for (const side of ['old','new']) {
       const text = source.read(caller, side);
       if (text === null) continue;
-      let document;
-      try { document = load(text); } catch (error) {
-        if (side === 'new') throw error;
-        parse_errors.push({caller,side,reason:'previous workflow is invalid YAML'});
-        continue;
+      function children(path, contents, owner, revision) {
+        try {
+          return dependencies(load(contents), owner, revision);
+        } catch (error) {
+          if (side === 'new') throw error;
+          const reason = error.name === 'YAMLException' ? 'previous workflow is invalid YAML'
+            : 'invalid previous workflow: ' + error.message;
+          parse_errors.push({caller, side, ...(path !== caller ? {path} : {}), reason});
+          return [];
+        }
       }
-      const visited = new Set();
-      const pending = dependencies(document);
+      const visited = new Set([caller]);
+      const pending = children(caller, text);
       while (pending.length) {
-        const [, owner, file, sha] = pending.pop();
-        const path = register(owner.toLowerCase(), sha.toLowerCase(), side) + file;
+        const {owner, revision, file, kind} = pending.pop();
+        const prefix = owner ? register(owner, revision, side) : '';
+        let path = prefix + file;
+        if (kind === 'action') {
+          const manifest = ['action.yml','action.yaml','Dockerfile'].find(name=>external.has(path+'/'+name));
+          if (!manifest) throw Error('missing pinned action: ' + path);
+          path += '/' + manifest;
+        }
+        if (owner && !external.has(path)) throw Error('missing pinned workflow: ' + path);
         if (visited.has(path)) continue;
-        if (!external.has(path)) throw Error('missing pinned workflow or action');
+        const contents = read(path, side);
+        if (contents === null || contents === undefined) throw Error('missing pinned workflow: ' + path);
         visited.add(path);
         roots.push({caller, side, path});
-        pending.push(...dependencies(load(read(path, side))));
+        if (!path.endsWith('/Dockerfile')) pending.push(...children(path, contents, owner, revision));
       }
     }
   }
