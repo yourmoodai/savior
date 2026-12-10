@@ -56,6 +56,7 @@ export function workflow_evidence(source, get=github_object) {
   const roots = [];
   const parse_errors=[];
   const revisions = new Map();
+  const referenced_sides = new Map();
   const failed = new Map();
   const external = new Map();
   const blobs = new Map();
@@ -70,6 +71,8 @@ export function workflow_evidence(source, get=github_object) {
     const budget = budgets.get(group);
     if (!budget.has(prefix) && budget.size >= 12) throw Error('too many pinned workflow revisions');
     budget.add(prefix);
+    if (!referenced_sides.has(prefix)) referenced_sides.set(prefix,new Set());
+    referenced_sides.get(prefix).add(side);
     const priority = side==='new' && !possible ? 'required' : 'optional';
     const attempt = priority + ':' + prefix;
     if (!revisions.has(prefix)) {
@@ -86,7 +89,7 @@ export function workflow_evidence(source, get=github_object) {
     if (commit.sha !== revision || !/^[0-9a-f]{40}$/.test(commit.tree?.sha)) throw Error('invalid workflow commit');
     const tree = get('trees/' + commit.tree.sha + '?recursive=1', repository);
     if (tree.truncated || tree.sha !== commit.tree.sha) throw Error('incomplete workflow dependency tree');
-    const sides = new Set();
+    const sides = referenced_sides.get(prefix);
     const entries = new Map();
     for (const row of tree.tree) {
       if (!['100644','100755'].includes(row.mode) || row.type !== 'blob' || !/^[0-9a-f]{40}$/.test(row.sha)) continue;
@@ -125,7 +128,8 @@ export function workflow_evidence(source, get=github_object) {
   }
 
   const workspace = [];
-  const candidates = [];
+  const candidates = new Map();
+  let candidate_bytes = 0;
   const truncated = new Set();
   let speculative_reads = 0;
   let diagnostic_bytes = 0;
@@ -140,6 +144,19 @@ export function workflow_evidence(source, get=github_object) {
     const checkouts = new Map(), attempted_checkouts = new Set();
     let has_workspace_action = false;
 
+    function candidate(path) {
+      const row = {caller,side,path};
+      const key = JSON.stringify(row);
+      if (candidates.has(key)) return true;
+      const size = Buffer.byteLength(key) + 1;
+      if (candidate_bytes + size > 65536) { // 64 KiB for all caller-to-candidate relationships.
+        truncated.add(caller);
+        return false;
+      }
+      candidate_bytes += size;
+      candidates.set(key,row);
+      return true;
+    }
     function catalog(prefix, owner, revision) {
       if (!has_workspace_action || catalogued.has(prefix)) return;
       catalogued.add(prefix);
@@ -150,7 +167,7 @@ export function workflow_evidence(source, get=github_object) {
         if (!action_manifest.test(local) && !/(^|\/)dockerfile$/i.test(local)) continue;
 
         if (!prefix && !contains(path,side)) continue;
-        candidates.push({caller,side,path});
+        if (!candidate(path)) break;
         if (action_manifest.test(local)) pending.push({path,owner,revision,possible:true});
       }
     }
@@ -257,7 +274,9 @@ export function workflow_evidence(source, get=github_object) {
             continue;
           }
           if (!node.possible) read(path,side);
-          (node.possible ? candidates : roots).push({caller,side,path});
+          if (node.possible) {
+            if (!candidate(path)) continue;
+          } else roots.push({caller,side,path});
           if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,owner,revision,possible:node.possible});
         } catch (error) {
           if (side==='new' && !node.possible) throw error;
@@ -268,5 +287,5 @@ export function workflow_evidence(source, get=github_object) {
   }
   if (!roots.length && !parse_errors.length && !workspace.length) return source;
   return {...source, workflow_roots:roots, workflow_parse_errors:parse_errors, workspace_actions:workspace,
-    workspace_candidates:candidates, workflow_index_truncated:[...truncated], caller_available:source.available, available:[...source.available,...external.keys()], read};
+    workspace_candidates:[...candidates.values()], workflow_index_truncated:[...truncated], caller_available:source.available, available:[...source.available,...external.keys()], read};
 }

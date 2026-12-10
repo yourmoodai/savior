@@ -294,6 +294,8 @@ test('a required revision can recover from a historical tree or blob failure',()
       return {encoding:'base64',content:Buffer.from(text).toString('base64')};
     });
     assert.ok(result.workflow_roots.some(row=>row.side==='new'));
+    const dep='github:'+org+'@'+sha+'/actions/test/action.yml';
+    assert.equal(result.read(dep,'old'),text);
     assert.equal(result.workflow_parse_errors.length,1);
   }
 });

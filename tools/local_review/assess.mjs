@@ -98,8 +98,7 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
     const workspace = source.workspace_actions?.filter(row=>scope.includes(row.caller)) || [];
     if (workspace.length) {
       evidence.workspace_actions = workspace;
-      evidence.possible_workspace_sources = [...new Set(source.workspace_candidates.filter(row=>scope.includes(row.caller))
-        .map(row=>JSON.stringify([row.path,row.side])))].map(pair=>JSON.parse(pair));
+      evidence.possible_workspace_sources = source.workspace_candidates.filter(row=>scope.includes(row.caller));
       evidence.workspace_source_note = 'These are tracked source candidates. A relative action loads from the runner workspace at execution time.';
     }
     for (const {caller,path,side} of source.workflow_roots || []) {
