@@ -8,7 +8,7 @@ const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/i;
 
 const action_manifest = /(?:^|\/)action\.ya?ml$/i;
 
-class CollectionLimit extends Error {}
+class InvalidDeclaration extends Error {}
 
 function declarations(document, on_error) {
   function decode(operation) {
@@ -16,7 +16,7 @@ function declarations(document, on_error) {
     catch (error) { on_error(error); }
   }
   const jobs = field(document, 'jobs') ?? {};
-  if (typeof jobs !== 'object' || Array.isArray(jobs)) throw Error('invalid workflow jobs');
+  if (typeof jobs !== 'object' || Array.isArray(jobs)) throw new InvalidDeclaration('invalid workflow jobs');
   const references = {workflow:new Set(), action:new Set()};
   const sequences = new Set();
   function add(kind, uses) {
@@ -28,7 +28,7 @@ function declarations(document, on_error) {
   groups.add(decode(()=>field(document,'runs')));
   for (const group of groups) decode(()=>{
     const steps=field(group,'steps') ?? [];
-    if (!Array.isArray(steps)) throw Error('invalid workflow steps');
+    if (!Array.isArray(steps)) throw new InvalidDeclaration('invalid workflow steps');
     if (sequences.has(steps)) return;
     sequences.add(steps);
     for (const step of steps) {
@@ -44,7 +44,7 @@ function declarations(document, on_error) {
 function field(mapping,name) {
   if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) return;
   const keys=Object.keys(mapping).filter(key=>key.toLowerCase()===name);
-  if (keys.length>1) throw Error('ambiguous workflow field: '+name);
+  if (keys.length>1) throw new InvalidDeclaration('ambiguous workflow field: '+name);
   return keys.length ? mapping[keys[0]] : undefined;
 }
 
@@ -64,12 +64,12 @@ export function workflow_evidence(source, get=github_object) {
     if (!mandatory_sources.has(source_key)) {
       mandatory_bytes+=Buffer.byteLength(text);
       if (mandatory_bytes>1024*1024 || mandatory_sources.size>=256) // 1 MiB before numbering.
-        throw new CollectionLimit('review incomplete: mandatory workflow evidence exceeds collection limit');
+        throw Error('review incomplete: mandatory workflow evidence exceeds collection limit');
       mandatory_sources.add(source_key);
     }
     const edge=JSON.stringify([caller,side,path]);
     if (!root_edges.has(edge)) {
-      if (root_edges.size>=4096) throw new CollectionLimit('review incomplete: too many workflow dependencies');
+      if (root_edges.size>=4096) throw Error('review incomplete: too many workflow dependencies');
       root_edges.add(edge);
       roots.push({caller,side,path});
     }
@@ -77,7 +77,6 @@ export function workflow_evidence(source, get=github_object) {
   const parse_errors=[];
   const revisions = new Map();
   const referenced_sides = new Map();
-  const failed = new Map();
   const external = new Map();
   const indexes = new Map();
   const incomplete = new Set();
@@ -88,18 +87,18 @@ export function workflow_evidence(source, get=github_object) {
     }
     const allowance=allowances.get(group);
     if (allowance.requests===0 || bytes>allowance.bytes || allowance.ms<1)
-      throw new CollectionLimit('review incomplete: workflow collection limit reached');
+      throw Error('review incomplete: workflow collection limit reached');
     allowance.requests--;
     allowance.bytes-=bytes;
     const start=performance.now();
     try { return get(endpoint,repository,Math.max(1,Math.floor(allowance.ms))); }
     catch (error) {
-      if (error.code==='ENOBUFS') throw new CollectionLimit('review incomplete: workflow response exceeds collection limit');
-      if (error.code==='ETIMEDOUT') throw new CollectionLimit('review incomplete: workflow collection timed out');
+      if (error.code==='ENOBUFS') throw Error('review incomplete: workflow response exceeds collection limit');
+      if (error.code==='ETIMEDOUT') throw Error('review incomplete: workflow collection timed out');
       throw error;
     } finally {
       allowance.ms-=performance.now()-start;
-      if (allowance.ms<=0) throw new CollectionLimit('review incomplete: workflow collection timed out');
+      if (allowance.ms<=0) throw Error('review incomplete: workflow collection timed out');
     }
   }
   const blobs = new Map();
@@ -111,15 +110,11 @@ export function workflow_evidence(source, get=github_object) {
     if (!referenced_sides.has(prefix)) referenced_sides.set(prefix,new Set());
     referenced_sides.get(prefix).add(side);
     if (revisions.has(prefix)) return prefix;
-    const group = side;
-    if (!budgets.has(group)) budgets.set(group,new Set());
-    const budget = budgets.get(group);
-    if (!budget.has(prefix) && budget.size >= 12) throw new CollectionLimit('review incomplete: too many pinned workflow revisions');
+    if (!budgets.has(side)) budgets.set(side,new Set());
+    const budget = budgets.get(side);
+    if (!budget.has(prefix) && budget.size >= 12) throw Error('review incomplete: too many pinned workflow revisions');
     budget.add(prefix);
-    const attempt = group + ':' + prefix;
-    if (failed.has(attempt)) throw failed.get(attempt);
-    try { load_tree(prefix,repository,revision,group); }
-    catch (error) { failed.set(attempt,error); throw error; }
+    load_tree(prefix,repository,revision,side);
     return prefix;
   }
 
@@ -127,20 +122,22 @@ export function workflow_evidence(source, get=github_object) {
     const commit = request('commits/' + revision, repository,group);
     if (commit.sha !== revision || !/^[0-9a-f]{40}$/.test(commit.tree?.sha)) throw Error('invalid workflow commit');
     const tree = request('trees/' + commit.tree.sha + '?recursive=1', repository,group);
-    if (tree.truncated) throw new CollectionLimit('incomplete workflow dependency tree: response truncated');
-    if (tree.sha !== commit.tree.sha) throw Error('incomplete workflow dependency tree');
+    if (tree.truncated) throw Error('incomplete workflow dependency tree: response truncated');
+    if (tree.truncated !== false || tree.sha !== commit.tree.sha) throw Error('incomplete workflow dependency tree');
     const sides = referenced_sides.get(prefix);
     const entries = new Map();
     const used=indexes.get(group) || {count:0,bytes:0};
     let bytes=0;
     for (const row of tree.tree) {
-      if (!['100644','100755'].includes(row.mode) || row.type !== 'blob' || !/^[0-9a-f]{40}$/.test(row.sha)) continue;
+      if (row.mode === '040000' && row.type === 'tree') continue;
+      if (!/^[0-9a-f]{40}$/.test(row.sha)) throw Error('invalid workflow tree entry');
+      const regular = ['100644','100755'].includes(row.mode) && row.type === 'blob';
       const path = prefix + row.path;
       bytes+=Buffer.byteLength(path)+row.sha.length;
       if (used.bytes+bytes>1024*1024 || used.count+entries.size>=4096) // 1 MiB of indexed paths per graph.
-        throw new CollectionLimit('review incomplete: workflow tree index exceeds collection limit');
+        throw Error('review incomplete: workflow tree index exceeds collection limit');
       if (caller_paths.has(path) || entries.has(path)) throw Error('ambiguous workflow dependency path');
-      entries.set(path, {repository, oid:row.sha, size:row.size, sides});
+      entries.set(path, {repository, oid:row.sha, size:row.size, sides, regular});
     }
     indexes.set(group,{bytes:used.bytes+bytes,count:used.count+entries.size});
     for (const [path,entry] of entries) external.set(path,entry);
@@ -153,7 +150,7 @@ export function workflow_evidence(source, get=github_object) {
       try { return source.read(path, side); }
       catch (error) {
         if (error.code === 'ENOBUFS' || error.code === 'ETIMEDOUT')
-          throw new CollectionLimit('review incomplete: local workflow read exceeded its limit');
+          throw Error('review incomplete: local workflow read exceeded its limit');
         throw error;
       }
     }
@@ -161,14 +158,11 @@ export function workflow_evidence(source, get=github_object) {
       if (incomplete.has(side)) throw Error('review incomplete: workflow reachability unknown on '+side+' side');
       return null;
     }
-    if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > 512*1024) throw new CollectionLimit('workflow evidence exceeds 512 KiB');
+    if (!entry.regular) throw Error('unsupported workflow dependency mode: '+path);
+    if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > 512*1024) throw Error('workflow evidence exceeds 512 KiB');
     const key = entry.repository + '/' + entry.oid + '/' + entry.size;
     if (blobs.has(key)) return blobs.get(key);
-    const group=side;
-    const attempt=group+':blob:'+key;
-    if (failed.has(attempt)) throw failed.get(attempt);
-    try { blobs.set(key,load_blob(entry,group)); }
-    catch (error) { failed.set(attempt,error); throw error; }
+    blobs.set(key,load_blob(entry,side));
     return blobs.get(key);
   }
 
@@ -198,14 +192,19 @@ export function workflow_evidence(source, get=github_object) {
       if (diagnostics.has(key)) return;
       diagnostic_bytes += Buffer.byteLength(key) + 1;
       if (diagnostic_bytes > 65536) // 64 KiB across historical diagnostics.
-        throw new CollectionLimit('review incomplete: workflow diagnostics exceed collection limit');
+        throw Error('review incomplete: workflow diagnostics exceed collection limit');
       diagnostics.add(key);
       parse_errors.push(entry);
     }
 
     function previous_error(path, error) {
-      if (side === 'new' || error instanceof CollectionLimit) throw error;
+      if (side === 'new' || !(error instanceof InvalidDeclaration || error.name === 'YAMLException')) throw error;
       issue(path, error.name === 'YAMLException' ? 'previous workflow is invalid YAML' : error.message);
+    }
+
+    function invalid_target(path, reason) {
+      if (side === 'new') throw Error(reason);
+      issue(path, reason);
     }
 
     while (pending.length) {
@@ -221,51 +220,63 @@ export function workflow_evidence(source, get=github_object) {
         continue;
       }
       for (const {kind, uses} of refs) {
-        try {
-          let {owner, revision} = node;
-          let file, prefix = '';
-          if (kind === 'action' && uses.startsWith('./')) {
-            // Only the running job knows which checkout and preceding steps populated its workspace.
-            const row = {caller, side, path:node.path, uses};
-            workspace_bytes += Buffer.byteLength(JSON.stringify(row)) + 1;
-            if (workspace_bytes > 65536) // 64 KiB of literal workspace declarations.
-              throw new CollectionLimit('review incomplete: workspace declarations exceed collection limit');
-            workspace.push(row);
+        let {owner, revision} = node;
+        let file, prefix = '';
+        if (kind === 'action' && uses.startsWith('./')) {
+          // Only the running job knows which checkout and preceding steps populated its workspace.
+          const row = {caller, side, path:node.path, uses};
+          workspace_bytes += Buffer.byteLength(JSON.stringify(row)) + 1;
+          if (workspace_bytes > 65536) // 64 KiB of literal workspace declarations.
+            throw Error('review incomplete: workspace declarations exceed collection limit');
+          workspace.push(row);
+          continue;
+        }
+        if (uses.startsWith('./') && kind==='workflow') {
+          file = posix.normalize(uses.slice(2));
+          if (!workflow_path.test(file)) continue;
+          if (owner) prefix = register(owner,revision,side);
+        } else {
+          const match = org_pin.exec(uses);
+          if (!match) continue;
+          [,owner,file,revision] = match;
+          owner = owner.toLowerCase(); revision = revision.toLowerCase();
+          if (kind==='workflow' && !workflow_path.test(file)) continue;
+          if (kind==='action') {
+            const shared=owner==='yourmoodai/.github' && file.startsWith('actions/');
+            const cache=owner==='yourmoodai/artifact-store-action' && ['restore','save','cargo-chef'].includes(file);
+            if (!shared && !cache) continue;
+          }
+          if (file.split('/').some(part=>!part || part==='.' || part==='..') || /[\\\x00-\x1f]/.test(file)) {
+            invalid_target(node.path,'invalid workflow dependency path');
             continue;
           }
-          if (uses.startsWith('./') && kind==='workflow') {
-            file = posix.normalize(uses.slice(2));
-            if (!workflow_path.test(file)) continue;
-            if (owner) prefix = register(owner,revision,side);
-          } else {
-            const match = org_pin.exec(uses);
-            if (!match) continue;
-            [,owner,file,revision] = match;
-            owner = owner.toLowerCase(); revision = revision.toLowerCase();
-            if (kind==='workflow' && !workflow_path.test(file)) continue;
-            if (kind==='action') {
-              const shared=owner==='yourmoodai/.github' && file.startsWith('actions/');
-              const cache=owner==='yourmoodai/artifact-store-action' && ['restore','save','cargo-chef'].includes(file);
-              if (!shared && !cache) continue;
-            }
-            if (file.split('/').some(part=>!part || part==='.' || part==='..') || /[\\\x00-\x1f]/.test(file))
-              throw Error('invalid workflow dependency path');
-            prefix = register(owner,revision,side);
-          }
-          let path = prefix + file;
-          if (kind==='action') {
-            const manifest=['action.yml','action.yaml','Dockerfile','dockerfile'].find(name=>external.has(path+'/'+name));
-            if (!manifest) throw Error('missing workflow dependency: '+path);
-            path += '/'+manifest;
-          }
-          if (prefix && !external.has(path)) throw Error('missing workflow dependency: '+path);
-          const text = read(path,side);
-          if (text === null) throw Error('missing workflow dependency: '+path);
-          include_root(caller,side,path,text);
-          if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,text,owner,revision});
-        } catch (error) {
-          previous_error(node.path,error);
+          prefix = register(owner,revision,side);
         }
+        let path = prefix + file;
+        if (prefix) {
+          let ancestor = prefix;
+          for (const part of file.split('/')) {
+            ancestor += part;
+            if (external.has(ancestor) && !external.get(ancestor).regular)
+              throw Error('unsupported workflow dependency mode: '+ancestor);
+            ancestor += '/';
+          }
+        }
+        if (kind==='action') {
+          const manifest=['action.yml','action.yaml','Dockerfile','dockerfile'].find(name=>external.has(path+'/'+name));
+          if (!manifest) {
+            invalid_target(path,'missing workflow dependency: '+path);
+            continue;
+          }
+          path += '/'+manifest;
+        }
+        const text = !prefix || external.has(path) ? read(path,side) : null;
+        if (text === null) {
+          invalid_target(path,'missing workflow dependency: '+path);
+          continue;
+        }
+        include_root(caller,side,path,text);
+        if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,text,owner,revision});
       }
     }
   }

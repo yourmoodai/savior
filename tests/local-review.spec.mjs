@@ -143,29 +143,33 @@ test('large optional workflow indexes leave space for required files',async()=>{
     return {verdict:'approve',coverage:[{path,reason:'verified job mapping'}],prior:[],findings:[]};
   });
 });
-test('repeated unavailable historical pins use one lookup',()=>{
-  const caller='.github/workflows/ci.yml', pin='yourmoodai/.github/actions/check@'+'1'.repeat(40);
-  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?'jobs: {}':
-    JSON.stringify({jobs:{ci:{steps:Array(50).fill({uses:pin})}}})};
-  let attempts=0;
-  const evidence=workflow_evidence(source,()=>{attempts++;throw Error('missing commit');});
-  assert.equal(attempts,1);
-  assert.deepEqual(evidence.workflow_parse_errors,[{caller,side:'old',reason:'missing commit'}]);
+test('unavailable or unverifiable historical implementations stop assessment',()=>{
+  const paths=['.github/workflows/one.yml','.github/workflows/two.yml'];
+  const sha='a'.repeat(40), oid='b'.repeat(40), action='actions/check/action.yml';
+  const old='jobs: {ci: {steps: [{uses: yourmoodai/.github/actions/check@'+sha+'}]}}';
+  const source={paths,available:paths,read:(_,side)=>side==='old'?old:null};
+  assert.throws(()=>workflow_evidence(source,()=>{throw Error('transport interrupted');}),/transport interrupted/);
+  const row={path:action,mode:'100644',type:'blob',sha:oid,size:1};
+  for (const rows of [[row],[{...row,mode:'120000'},{...row,path:'actions/check/action.yaml'}]]) {
+    assert.throws(()=>workflow_evidence(source,key=>{
+      if (key==='commits/'+sha) return {sha,tree:{sha}};
+      if (key.startsWith('trees/')) return {sha,truncated:false,tree:rows};
+      return {encoding:'base64',content:'YQ=='};
+    }),rows.length===1?/invalid pinned workflow blob/:/unsupported workflow dependency mode/);
+  }
 });
-test('repeated historical manifests retain a failed blob read',()=>{
-  const caller='.github/workflows/build.yml', sha='b'.repeat(40), oid='a'.repeat(40);
-  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?'jobs: {}':
-    JSON.stringify({jobs:{ci:{steps:Array(20).fill({uses:'yourmoodai/.github/actions/check@'+sha})}}})};
-  let reads=0;
-  const evidence=workflow_evidence(source,key=>{
-    if(key==='commits/'+sha) return {sha,tree:{sha}};
-    if(key.startsWith('trees/')) return {sha,truncated:false,tree:[{
-      path:'actions/check/action.yml',mode:'100644',type:'blob',sha:oid,size:1}]};
-    reads++;
-    throw Error('unavailable');
+test('two callers share a verified tree and each records its missing historical action',()=>{
+  const paths=['.github/workflows/one.yml','.github/workflows/two.yml'];
+  const sha='a'.repeat(40), uses='yourmoodai/.github/actions/missing@'+sha;
+  const source={paths,available:paths,read:(_,side)=>side==='new'?null:JSON.stringify({jobs:{ci:{steps:[{uses}]}}})};
+  const calls=[];
+  const result=workflow_evidence(source,key=>{
+    calls.push(key);
+    return key==='commits/'+sha?{sha,tree:{sha}}:{sha,truncated:false,tree:[]};
   });
-  assert.equal(reads,1);
-  assert.equal(evidence.workflow_parse_errors.length,1);
+  assert.deepEqual(calls,['commits/'+sha,'trees/'+sha+'?recursive=1']);
+  assert.deepEqual(result.workflow_parse_errors.map(row=>[row.caller,row.side]),paths.map(path=>[path,'old']));
+  assert.ok(result.workflow_parse_errors.every(row=>row.reason.includes('missing workflow dependency')));
 });
 test('repeated relative declarations from aliased jobs produce one review edge',()=>{
   const caller='.github/workflows/pr.yml', workflow='jobs:\n  a: &job\n    steps: &steps\n      - &step {uses: ./helper}\n      - *step\n  b: *job\n  c: {steps: *steps}';
@@ -194,22 +198,6 @@ test('retained nested declarations stay readable on both sides at the old lookup
     assert.equal(result.read(path,side),text);
   }
   assert.equal(result.workflow_parse_errors.length,0);
-});
-test('an unresolved historical parent leaves its child membership unknown',()=>{
-  const caller='.github/workflows/pr.yml', org='yourmoodai/artifact-store-action', sha='c'.repeat(40);
-  const text='runs: {steps: []}', id=createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
-  const source={paths:[caller],available:[caller],read:(_,side)=>'jobs: {ci: {steps: [{uses: '+
-    org+'/restore@'+(side==='old'?'a'.repeat(40):sha)+'}]}}'};
-  const evidence=workflow_evidence(source,key=>{
-    if (key==='commits/'+sha) return {sha,tree:{sha}};
-    if (key.startsWith('trees/')) return {sha,truncated:false,tree:[{path:'restore/action.yml',
-      type:'blob',mode:'100644',sha:id,size:text.length}]};
-    if (key.startsWith('blobs/')) return {encoding:'base64',content:Buffer.from(text).toString('base64')};
-    throw Error('parent unavailable');
-  });
-  const path='github:'+org+'@'+sha+'/restore/action.yml';
-  assert.equal(evidence.read(path,'new'),text);
-  assert.throws(()=>evidence.read(path,'old'),/reachability unknown/);
 });
 test('required transitive manifests stop within the remote call budget',()=>{
   const caller='.github/workflows/pr.yml', repo='yourmoodai/.github', sha='d'.repeat(40);
@@ -253,7 +241,12 @@ test('historical request timeouts and revision limits stop assessment',()=>{
     JSON.stringify({jobs:{ci:{steps:pins.map(pin=>({uses:org+'/actions/test@'+pin}))}}})};
   assert.throws(()=>workflow_evidence(source,()=>{throw Object.assign(Error('timeout'),{code:'ETIMEDOUT'});}),/collection timed out/);
   assert.throws(()=>workflow_evidence(source,()=>{throw Object.assign(Error('limit'),{code:'ENOBUFS'});}),/response exceeds collection limit/);
-  assert.throws(()=>workflow_evidence(source,()=>{throw Error('historical repository unavailable');}),/too many pinned/);
+  assert.throws(()=>workflow_evidence(source,key=>{
+    if (key.startsWith('commits/')) { const sha=key.slice(8); return {sha,tree:{sha}}; }
+    if (key.startsWith('trees/')) return {sha:key.slice(6,46),truncated:false,tree:[{
+      path:'actions/test/action.yml',mode:'100644',type:'blob',sha:'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391',size:0}]};
+    return {encoding:'base64',content:''};
+  }),/too many pinned/);
 });
 test('truncated GitHub trees and local Git reads stop historical collection',()=>{
   const caller='.github/workflows/ci.yml', child='.github/workflows/child.yml', sha='a'.repeat(40);
