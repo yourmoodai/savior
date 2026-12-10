@@ -226,13 +226,13 @@ module.exports = async function reconcile({github, context, core}) {
     const owns_readiness=same_run || (status?.target_url===pr_url && status.state==='pending');
     let wait_for_checks=false;
     if (policy.authorized && latest && owns_readiness && !changes_requested && approval_id &&
-        (!signal || signal===approval_id) && pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
+        pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
       let verified=false;
       try {
         const jobs=await validation_jobs({github,context,run:latest});
         const gate=jobs.find(job=>job.name==='required_checks');
         verified=gate?.conclusion==='success' && await publish_local_readiness({github,context,pr,
-          target:{head:pr.head.sha,base:pr.base.sha},url,expected_url:status.target_url});
+          target:{head:pr.head.sha,base:pr.base.sha},url,expected_url:status.target_url,run:latest});
         if (!verified && accepted_id) await revoke_success('local approval requires verification');
         wait_for_checks=latest.status!=='completed' || (!local_id && gate && !explicit_retry);
       } catch (error) {

@@ -31,7 +31,7 @@ function native_suite(files, count) {
 }
 
 // Call only after the native checks for this exact validation attempt passed.
-async function publish_local_readiness({github,context,pr,target,url,expected_url=url}) {
+async function publish_local_readiness({github,context,pr,target,url,expected_url=url,run}) {
   if (pr.head.repo?.id!==receipt.repo_id || pr.base.repo?.id!==receipt.repo_id) return false;
   const args={...context.repo,pull_number:pr.number};
   const history=()=>github.paginate(github.rest.pulls.listReviews,{...args,per_page:100});
@@ -47,6 +47,12 @@ async function publish_local_readiness({github,context,pr,target,url,expected_ur
   const reviews=await history();
   receipt.assert_no_conflict(checks,reviews,fresh);
   assert_approval(reviews,target,stamp);
+  if (run) {
+    const {data:current}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:run.id});
+    if (current.id!==run.id || current.run_attempt!==run.run_attempt ||
+        current.head_sha!==target.base || current.display_title!==run.display_title)
+      throw Error('native checks belong to a superseded validation attempt');
+  }
   const {data}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:target.head,per_page:100});
   const status=data.statuses.find(row=>row.context===context_name);
   if (status?.target_url!==expected_url) throw Error('local review validation superseded');

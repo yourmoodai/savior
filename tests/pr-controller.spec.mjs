@@ -13,6 +13,7 @@ function fixture() {
     repos:{getCollaboratorPermissionLevel:async()=>({data:{role_name:'maintain'}}),
       getCombinedStatusForRef:async()=>({data:{statuses:statuses.slice().reverse()}}),
       createCommitStatus:async row=>statuses.push(row)}, actions:{listWorkflowRuns:'runs',
+      getWorkflowRun:async({run_id})=>({data:runs.find(run=>run.id===run_id)}),
       cancelWorkflowRun:async row=>cancelled.push(row.run_id), createWorkflowDispatch:async row=>dispatches.push(row)}},
     paginate:async method=>method==='pulls' ? [pr] : method==='runs' ? runs : reviews};
   return {pr, reviews, runs, statuses, dispatches, cancelled, github, context, core:{notice(){}}};
@@ -592,6 +593,10 @@ test('a local verdict arriving before, during or after tests uses the same valid
       f.context.payload.inputs={pr_number:'1',local_check_id:'78'};
       await reconcile(f);
       assert.match(f.statuses.at(-1).description,/passed with local review 78$/);
+      const writes=f.statuses.length;
+      f.context.payload.inputs={pr_number:'1',local_check_id:'77'};
+      await reconcile(f);
+      assert.equal(f.statuses.length,writes);
       f.context.payload.inputs={};
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'success');
@@ -608,6 +613,17 @@ test('a local verdict arriving before, during or after tests uses the same valid
       run.run_attempt=1;
       f.github.paginate=list;
       f.statuses.push({context:'pr readiness',state:'pending',target_url:url});
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'success');
+      const direct=f.github.rest.actions.getWorkflowRun;
+      f.github.rest.actions.getWorkflowRun=async()=>({data:{...run,run_attempt:2,conclusion:'failure'}});
+      f.core.warning=()=>{};
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'pending');
+      const writes_after_revoke=f.statuses.length;
+      await reconcile(f);
+      assert.equal(f.statuses.length,writes_after_revoke);
+      f.github.rest.actions.getWorkflowRun=direct;
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'success');
     }
