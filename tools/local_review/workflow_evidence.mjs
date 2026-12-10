@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {posix} from 'node:path';
-import {load} from 'js-yaml';
+import {FAILSAFE_SCHEMA, load} from 'js-yaml';
 
 const org_pin = /^(yourmoodai\/(?:code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
 const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/i;
@@ -64,12 +64,14 @@ export function workflow_evidence(source, get=github_object) {
       const tree = get('trees/' + commit.tree.sha + '?recursive=1', repository);
       if (tree.truncated || tree.sha !== commit.tree.sha) throw Error('incomplete workflow dependency tree');
       const sides = new Set();
+      const entries = new Map();
       for (const row of tree.tree) {
         if (!['100644','100755'].includes(row.mode) || row.type !== 'blob' || !/^[0-9a-f]{40}$/.test(row.sha)) continue;
         const path = prefix + row.path;
-        if (caller_paths.has(path)) throw Error('ambiguous workflow dependency path');
-        external.set(path, {repository, oid:row.sha, size:row.size, sides});
+        if (caller_paths.has(path) || entries.has(path)) throw Error('ambiguous workflow dependency path');
+        entries.set(path, {repository, oid:row.sha, size:row.size, sides});
       }
+      for (const [path,entry] of entries) external.set(path,entry);
       revisions.set(prefix, sides);
     }
     revisions.get(prefix).add(side);
@@ -146,7 +148,7 @@ export function workflow_evidence(source, get=github_object) {
       try {
         const text = node.text ?? read(node.path,side);
         if (text===null && node.possible) continue;
-        refs = declarations(load(text));
+        refs = declarations(load(text,{schema:FAILSAFE_SCHEMA}));
       } catch (error) {
         if (side==='new' && !node.possible) throw error;
         issue(node.path, side==='old' && error.name==='YAMLException' ? 'previous workflow is invalid YAML' : error.message);
@@ -210,5 +212,5 @@ export function workflow_evidence(source, get=github_object) {
   }
   if (!roots.length && !parse_errors.length && !workspace.length) return source;
   return {...source, workflow_roots:roots, workflow_parse_errors:parse_errors, workspace_actions:workspace,
-    workspace_candidates:candidates, available:[...source.available,...external.keys()], read};
+    workspace_candidates:candidates, caller_available:source.available, available:[...source.available,...external.keys()], read};
 }

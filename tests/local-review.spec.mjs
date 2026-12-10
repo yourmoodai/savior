@@ -188,6 +188,38 @@ test('candidate revisions and unreadable historical pins cannot displace current
   assert.ok(evidence.workspace_actions.some(row=>row.path===candidate && row.possible));
   assert.ok(evidence.workspace_actions.some(row=>row.path===caller && !row.possible));
 });
+test('numeric checkout pins remain exact and rejected trees expose no partial index',()=>{
+  const caller='.github/workflows/pr.yml', sha='1'.repeat(40), org='yourmoodai/.github';
+  const collision='github:'+org+'@'+sha+'/z/action.yml', tree='c'.repeat(40);
+  const yaml=['jobs:', '  check:', '    steps:', '      - uses: actions/checkout@v7',
+    '        with:', '          repository: '+org, '          ref: '+sha, '      - uses: ./tool'].join('\n');
+  const source={paths:[caller],available:[caller,collision],read:(path,side)=>
+    path===caller && side==='new'?yaml:null};
+  const calls=[];
+  const evidence=workflow_evidence(source,key=>{
+    calls.push(key);
+    if (key==='commits/'+sha) return {sha,tree:{sha:tree}};
+    return {sha:tree,truncated:false,tree:['a','z/action.yml'].map(path=>({
+      path,type:'blob',mode:'100644',sha,size:0}))};
+  });
+  assert.ok(calls.includes('commits/'+sha));
+  assert.ok(!evidence.available.includes('github:'+org+'@'+sha+'/a'));
+  assert.ok(evidence.workflow_parse_errors.some(row=>row.reason.includes('unavailable')));
+});
+test('large optional workflow indexes leave space for required files',async()=>{
+  const path='ci.yml', text='jobs: {}', available=Array.from({length:6000},(_,i)=>
+    'github:owner/repo@'+'a'.repeat(40)+'/actions/'+i+'/action.yml');
+  const source={paths:[path],caller_available:[path],available:[path,...available],patch:text,
+    read:(name,side)=>name===path && side==='new'?text:null,workspace_actions:[{caller:path,side:'new',uses:'./tool'}],
+    workspace_candidates:available.map(name=>({caller:path,path:name,side:'new'}))};
+  await assess(source,[],prompt=>{
+    const packet=JSON.parse(prompt.split('\n').at(-1));
+    assert.equal(packet.workflow_index_truncated,true);
+    assert.deepEqual(packet.available,[path]);
+    assert.match(packet.files[0].text,/jobs/);
+    return {verdict:'approve',coverage:[{path,reason:'verified job mapping'}],prior:[],findings:[]};
+  });
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};
