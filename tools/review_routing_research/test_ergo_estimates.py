@@ -1,0 +1,52 @@
+import io
+import json
+import unittest
+from zipfile import ZipFile
+
+from ergo_estimates import compare, digest, FOCUS, plan_digest
+
+
+def archive(*, cached=False, mismatch=False, tamper=False):
+    binding = {'repository':'org/repo', 'pr':7, 'head':'head', 'base':'base', 'plans':{},
+               'routing':{'routing':{'roles':dict.fromkeys(FOCUS, 'amazon_ergo')},
+                          'models':{'amazon_ergo':{'model_id':'us.amazon.ergo-1.0', 'adapter':'converse',
+                                                  'pricing':{'input_nanodollars':1100,'output_nanodollars':3300}}}}}
+    sizing = {'complete_evidence':True, 'first_pass_nanodollars':90000000}
+    quote = {'binding':binding, 'review_sizing':dict.fromkeys(('baseline','adaptive'), sizing)}
+    out = io.BytesIO()
+    with ZipFile(out, 'w') as z:
+        for name in ('baseline', 'adaptive'):
+            prompt = [{'role':'user', 'content':'Review the sum.\nReturn JSON with "rationale" in order.'}]
+            primary = ['b' if name == 'adaptive' and mismatch else 'a']
+            plan = {'primary_evidence':primary, 'chunks':[{'messages':prompt}]}
+            manifest = {'chunks':[{'cached_assessment':cached}], 'review_plan':plan}
+            binding['plans'][name] = plan_digest(manifest)
+            if tamper:
+                prompt[0]['content'] += 'tampered'
+            z.writestr(name+'-manifest.json', json.dumps({'commit_id':'head','manifest':manifest}))
+        quote['id'] = digest(quote)
+        z.writestr('quote.json', json.dumps(quote))
+    return ZipFile(out)
+
+
+class ErgoEstimates(unittest.TestCase):
+    def test_same_evidence_and_three_initial_calls_per_chunk(self):
+        requests = []
+        def count(messages):
+            requests.append(messages[-1]['content'])
+            return 10
+        with archive() as report:
+            result = compare(report, count)
+        self.assertEqual(result['primary_evidence_ids'], 1)
+        self.assertEqual(len(requests), 6)
+        self.assertEqual(requests[:3], requests[3:])
+        for role, request in zip(FOCUS.values(), requests):
+            self.assertIn(role+'\nReturn JSON', request)
+        arm = result['arms']['adaptive']
+        self.assertEqual(arm['input_only_nanodollars'], 33000)
+        self.assertEqual(arm['first_pass_at_output_cap_nanodollars'], 33000+3*1024*3300)
+
+    def test_rejects_confounded_or_mismatched_arms(self):
+        for option, reason in [('cached','cached assessments'), ('mismatch','identical primary'), ('tamper','frozen quote')]:
+            with self.subTest(option=option), archive(**{option:True}) as report, self.assertRaisesRegex(ValueError, reason):
+                compare(report, lambda _:1)
