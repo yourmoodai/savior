@@ -37,7 +37,7 @@ runs:
       run: python scripts/release/measure.py run install_dependencies npm ci --prefer-offline --no-audit --no-fund
       shell: bash
     - if: runner.os == 'Linux'
-      uses: ./.github/actions/ensure-apt-sources
+      uses: yourmoodai/.github/actions/ensure-apt-sources@a450624ba690c3f51252626661c8438a396bc4e8
     - if: runner.os == 'Linux'
       name: enable mold fast linker
       shell: bash

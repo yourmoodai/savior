@@ -160,7 +160,7 @@ such as `[PROJ-123]`. Subjects must fit within 50 characters and have no trailin
 period; wrap bodies at 72 characters. Do not add generated attribution,
 co-author footers, or tool signatures.
 
-The Rust [commit checker](https://github.com/yourmoodai/savior/blob/main/tools/commit_check/README.md) runs in CI and is
+The [organization commit checker](https://github.com/yourmoodai/.github/tree/a450624ba690c3f51252626661c8438a396bc4e8/actions/check-commits) runs in CI and is
 available through `.githooks/commit-msg`. Before configuring hooks, inspect the
 existing path:
 

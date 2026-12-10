@@ -81,9 +81,7 @@ jobs:
           python-version: '3.12.16'
       - name: validate pull request context
         id: context
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release/pr_context.py
+        uses: yourmoodai/.github/actions/pr-context@a450624ba690c3f51252626661c8438a396bc4e8
       - name: determine build impact
         id: impact
         env:

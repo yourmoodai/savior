@@ -1,8 +1,0 @@
-[package]
-name = "commit_check"
-version = "0.0.0"
-edition.workspace = true
-license = "MIT"
-publish = false
-
-[dependencies]

@@ -109,7 +109,7 @@ test('review dispatch controls reach the pinned reviewer and Linux linker setup 
   for (const input of ['pr_number','pr_budget_usd','review_model','review_plan','qualify_routing'])
     assert.equal(review.with[input], '${{ inputs.'+input+' }}');
   const steps=read('actions/release-build/action.yml').runs.steps;
-  const sources=steps.findIndex(step=>step.uses==='./.github/actions/ensure-apt-sources');
+  const sources=steps.findIndex(step=>/^yourmoodai\/\.github\/actions\/ensure-apt-sources@[a-f0-9]{40}$/.test(step.uses || ''));
   const linker=steps.findIndex(step=>step.name==='enable mold fast linker');
   assert.ok(sources>=0 && sources<linker);
   assert.equal(steps[sources].if,"runner.os == 'Linux'");

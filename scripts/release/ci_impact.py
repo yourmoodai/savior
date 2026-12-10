@@ -52,6 +52,7 @@ def browser_setup_change(base, head):
     """Compare the native recipe with only the optional Playwright runner setup removed."""
     runner = b"    - if: inputs.runner_label == 'ubuntu-24.04'\n"
     setup = runner + b'      uses: ./.github/actions/ensure-apt-sources\n'
+    shared_setup = runner + b'      uses: yourmoodai/.github/actions/ensure-apt-sources@a450624ba690c3f51252626661c8438a396bc4e8\n'
     browser = runner + b'      run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium\n'
     try:
         parent = subprocess.check_output(['git', 'merge-base', base, head], text=True).strip()
@@ -63,7 +64,7 @@ def browser_setup_change(base, head):
             text = subprocess.check_output(['git', 'cat-file', 'blob', entry[2]])
             if text.count(browser) != 1:
                 return False
-            recipes.append(text.replace(setup + browser, browser, 1))
+            recipes.append(text.replace(setup + browser, browser, 1).replace(shared_setup + browser, browser, 1))
         return recipes[0] == recipes[1]
     except (OSError, subprocess.CalledProcessError):
         return False

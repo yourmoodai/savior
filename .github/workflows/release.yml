@@ -12,20 +12,10 @@ permissions:
   actions: read
 jobs:
   gate:
-    timeout-minutes: 15
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12.16'
-      - run: python3 scripts/release/version_gate.py --tag
-        env:
-          GH_TOKEN: ${{ github.token }}
+    uses: yourmoodai/.github/.github/workflows/release.yml@a450624ba690c3f51252626661c8438a396bc4e8
+    with:
+      revision: ${{ github.sha }}
+      suite: gate
   build:
     needs: gate
     strategy:
