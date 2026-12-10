@@ -39,7 +39,6 @@ The development reviewer has separate model and network permissions under ADR 6.
 | [19. Review attempt limits](0019-bound-review-attempts.md) | Proposed | Whole-change review, inference deadlines, and explicit PR spending approvals. |
 | [20. Interview answers](0020-intercept-interview-answers.md) | Proposed | User-authored dialog results, safe withholding, and interview delivery evidence. |
 | [21. Evolving surfaces](0021-observe-evolving-harness-surfaces.md) | Proposed | Cross-harness surface discovery, local learned recognition, catalog lineage, and promotion boundaries. |
-
 | [22. Qualification reuse](0022-reuse-routing-qualification.md) | Proposed | Routing evidence identity, reuse, invalidation, and revision-bound assessment. |
 
 Numbers are stable identifiers; gaps are not permission to renumber records.
