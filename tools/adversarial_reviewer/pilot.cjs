@@ -49,7 +49,7 @@ async function checkpoint(github, repo, owned, runs) {
     // step can bind its own immutable upload ID to a successful restoration.
     const jobs = await jobs_for_run(github,repo,run);
     for (const job of jobs) {
-      if (job.name!=='review / adversarial verdict' || job.run_id!==run.id ||
+      if (!['review / adversarial verdict','review / code review'].includes(job.name) || job.run_id!==run.id ||
           !job.steps?.some(s=>s.name==='sealed pilot checkpoint '+artifact.id && s.conclusion==='success')) continue;
       const audit = job.steps.find(s=>s.name==='restore pilot budget' && s.conclusion==='success');
       if (audit && Number.isFinite(Date.parse(audit.started_at)))

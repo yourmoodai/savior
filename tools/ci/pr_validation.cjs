@@ -13,7 +13,7 @@ function assert_approval(reviews, binding, local_marker) {
   const r=latest.find(r=>local_marker ? is_review_bot(r.user) : r.user?.login==='github-actions[bot]');
   const marker=local_marker || `<!-- savior-assessment:${binding.head}:${binding.base}:${binding.run}:${binding.attempt} -->`;
   if (r?.user.type !== 'Bot' || r.state !== 'APPROVED' || r.commit_id !== binding.head ||
-      !r.body?.startsWith(marker)) throw Error('current adversarial approval required');
+      !r.body?.startsWith(marker)) throw Error('current code review approval required');
 }
 
 function native_suite(files, count) {
@@ -153,6 +153,12 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
       }
       // A dismissal or an incomplete review cannot change the result of the native checks.
       if (phase==='checks') return;
+      if (!local && results?.review?.outputs?.approved !== 'true') {
+        let verdict;
+        try { verdict = await receipt.current_verdict({github,context,pr}); }
+        catch (error) { core.warning('local review unavailable: '+error.message); }
+        if (verdict?.state === 'CHANGES_REQUESTED') throw Error('local code review requested changes');
+      }
       if (!local && results?.review?.result==='success' && results.review.outputs?.awaiting_local_review==='true') {
         assert_target((await github.rest.pulls.get(args)).data,target);
         await status('pending','local review required');
@@ -160,10 +166,10 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
       }
       if (local ? results?.review?.result!=='skipped' :
           results?.review?.result!=='success' || results.review.outputs?.approved!=='true')
-        throw Error('adversarial approval required');
+        throw Error('code review approval required');
       assert_target((await github.rest.pulls.get(args)).data,target);
       await approval();
-      await status('success',metadata_only ? 'approved manifest metadata; builds skipped' : 'lint, unit tests and adversarial review passed');
+      await status('success',metadata_only ? 'approved manifest metadata; builds skipped' : 'lint, unit tests and code review passed');
       return;
     }
     const merge=(await github.rest.git.getCommit({...context.repo,commit_sha:pr.merge_commit_sha})).data;
@@ -179,6 +185,12 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
     core.setOutput('manifest_candidate',String(mode!=='deploy-only' && files.length>0 && files.length<3000 &&
       files.every(f=>f.status==='modified' && /\.(json|toml)$/.test(f.filename))));
     assert_target((await github.rest.pulls.get(args)).data,target);
+    if (!local) {
+      try {
+        const verdict=await receipt.current_verdict({github,context,pr});
+        if (verdict) core.setOutput('local_verdict',verdict.state);
+      } catch (error) { core.warning('local review unavailable: '+error.message); }
+    }
     core.setOutput('test_sha',merge.sha);
   } catch(error) {
     if (phase==='finish') await status('failure',String(error.message).slice(0,140));

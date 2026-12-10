@@ -82,17 +82,21 @@ jobs:
     with:
       test_sha: ${{ needs.start.outputs.cheap_sha }}
   review:
-    if: needs.start.outputs.authorized == 'true' && !needs.start.outputs.local_check
+    if: needs.start.outputs.authorized == 'true' && !needs.start.outputs.local_check && !needs.admission.outputs.local_verdict
     needs: [start, admission]
+    concurrency:
+      group: hosted-code-review-${{ github.run_id }}-${{ github.run_attempt }}
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read
       pull-requests: write
       id-token: write
-    uses: yourmoodai/code-review-action/.github/workflows/review.yml@7e1e6608698bdd66b8f20aeb118595b25b961038
+    uses: yourmoodai/code-review-action/.github/workflows/review.yml@601f06eae3beca52964402bbd1feae48d0630db3
     with:
       command_prefix: /savior review
       marker_prefix: savior
+      local_review_bot_id: '360859138'
       pilot_prefix: haiku45-pilot-20261015
       review_config_dir: tools/adversarial_reviewer
       allowed_account_ids: '463509296941'
@@ -101,7 +105,7 @@ jobs:
       review_plan: ${{ inputs.review_plan }}
       qualify_routing: ${{ inputs.qualify_routing }}
       pr_budget_usd: ${{ inputs.pr_budget_usd }}
-      reviewer_ref: 7e1e6608698bdd66b8f20aeb118595b25b961038
+      reviewer_ref: 601f06eae3beca52964402bbd1feae48d0630db3
   admission:
     needs: [start, preflight, commits]
     if: needs.start.outputs.authorized == 'true' && needs.preflight.result == 'success' && needs.commits.result == 'success'
@@ -114,6 +118,7 @@ jobs:
       pull-requests: read
       statuses: write
     outputs:
+      local_verdict: ${{ steps.control.outputs.local_verdict }}
       native_suite: ${{ steps.control.outputs.native_suite }}
       metadata_only: ${{ steps.metadata.outputs.metadata_only }}
       pr: ${{ steps.control.outputs.pr }}
