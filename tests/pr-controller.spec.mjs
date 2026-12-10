@@ -123,9 +123,12 @@ test('a lost handoff dispatches a fresh validation after native checks pass',asy
     head_sha:pr.head.sha,status:'completed',conclusion:'failure',output:{text:'verified report'},
     external_id:receipt.maintainer_receipt_id(pr,{id:5,login:'former-maintainer'},'e'.repeat(64))}});
   const read_jobs=github.paginate;
+  const original_status=f.statuses.at(-1);
   github.paginate=async(key,args)=>key==='runs' && args.head_sha ? [{...run,run_attempt:2}] : read_jobs(key,args);
   await reconcile(f);
   assert.deepEqual(f.dispatches,[]);
+  assert.equal(f.statuses.at(-1).target_url,url.replace('/attempts/1','/attempts/2'));
+  f.statuses.push(original_status);
   const pull=github.rest.pulls.get,previous=f.statuses.at(-1);
   let before_dispatch=false;
   github.paginate=async(key,args)=>{
@@ -249,6 +252,9 @@ test('a selective hosted rerun publishes its exact verdict using inherited check
   assert.equal(f.statuses.at(-1).target_url,url+'2');
   assert.equal(f.statuses.at(-1).state,'success');
   assert.deepEqual(f.dispatches,[]);
+  f.context.payload.inputs={pr_number:'1'};
+  await reconcile(f);
+  assert.deepEqual(f.dispatches.map(d=>d.inputs),[{pr_number:'1',head_sha:head,base_sha:base}]);
 });
 
 test('a newer listed attempt invalidates hosted success even when the direct endpoint lags',async()=>{
@@ -634,7 +640,7 @@ test('a local verdict arriving before, during or after tests uses the same valid
       const job={run_id:run.id,head_sha:run.head_sha,run_attempt:1};
       run.conclusion='failure';
       const history=[{...job,...gate},{...job,name:'readiness',conclusion:'failure',run_attempt:2},
-        {...job,...gate,run_attempt:3,conclusion:'failure'},{...job,...gate,run_id:15,run_attempt:2,conclusion:'failure'}];
+        {...job,...gate,run_id:15,run_attempt:3,conclusion:'failure'}];
       f.github.rest.actions.listJobsForWorkflowRun='all jobs';
       f.github.paginate=async(method,args)=>{
         if (method!=='all jobs') return list(method,args);
@@ -671,6 +677,11 @@ test('a local verdict arriving before, during or after tests uses the same valid
       }
       history.push({...job,...gate,run_attempt:2,conclusion:'failure'});
       await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'pending');
+      history.push({...job,...gate,run_attempt:3,conclusion:'failure'});
+      f.core.warning=()=>{};
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).target_url,url.replace('/attempts/1','/attempts/3'));
       assert.equal(f.statuses.at(-1).state,'pending');
       run.run_attempt=1;
       f.github.paginate=list;

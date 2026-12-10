@@ -73,6 +73,10 @@ async function interrupted_by_controller({github,context,pr,run,cancelled}) {
   return false;
 }
 
+function stale_attempt(newer_attempt) {
+  return Object.assign(Error('native checks belong to a superseded validation attempt'),{code:'stale_validation_attempt',newer_attempt});
+}
+
 // Selectively rerun jobs inherit earlier dependencies within the same workflow run.
 async function validation_jobs({github,context,run}) {
   const args={...context.repo,run_id:run.id,per_page:100};
@@ -80,8 +84,9 @@ async function validation_jobs({github,context,run}) {
     return github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...args,attempt_number:run.run_attempt});
   const history=await github.paginate(github.rest.actions.listJobsForWorkflowRun,{...args,filter:'all'});
   const jobs=history.filter(job=>job.run_id===run.id && job.head_sha===run.head_sha &&
-    Number.isSafeInteger(job.run_attempt) && job.run_attempt>0 && job.run_attempt<=run.run_attempt)
+    Number.isSafeInteger(job.run_attempt) && job.run_attempt>0)
     .sort((a,b)=>b.run_attempt-a.run_attempt);
+  if (jobs[0]?.run_attempt>run.run_attempt) throw stale_attempt(jobs[0].run_attempt);
   if (jobs[0]?.run_attempt!==run.run_attempt) return [];
   const latest=new Map();
   let review_attempt, checks_attempt=0;
@@ -105,7 +110,7 @@ async function current_attempt({github,context,run}) {
   if (!same_revision || current.run_attempt!==run.run_attempt) {
     const newer_attempt=same_revision && Number.isSafeInteger(current.run_attempt) && current.run_attempt>run.run_attempt
       ? current.run_attempt : undefined;
-    throw Object.assign(Error('native checks belong to a superseded validation attempt'),{code:'stale_validation_attempt',newer_attempt});
+    throw stale_attempt(newer_attempt);
   }
   return current;
 }

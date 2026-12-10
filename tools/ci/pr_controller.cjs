@@ -94,7 +94,8 @@ module.exports = async function reconcile({github, context, core}) {
       const marker=local_id ? `<!-- savior-local-review:${local_id}:` : `<!-- savior-assessment:${pr.head.sha}:${pr.base.sha}:${id}:${attempt} -->`;
       return status?.state === 'success' && (bot?.state !== 'APPROVED' || bot.commit_id !== pr.head.sha || !bot.body?.startsWith(marker));
     }
-    let latest = related.filter(current).sort((a,b)=>b.id-a.id)[0];
+    const newest_first=(a,b)=>b.id-a.id || b.run_attempt-a.run_attempt;
+    let latest = related.filter(current).sort(newest_first)[0];
     const pr_url=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
     const run_prefix=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/`;
     const owner=status?.target_url?.startsWith(run_prefix) && /^([1-9]\d*)\/attempts\/([1-9]\d*)$/.exec(status.target_url.slice(run_prefix.length));
@@ -106,13 +107,21 @@ module.exports = async function reconcile({github, context, core}) {
       return current(run) && (run.status!=='completed' || run.id>id ||
         (run.id===id && (run.run_attempt>attempt || (include_owner && run.run_attempt===attempt))));
     }
+    async function replacement_blocked(runs,include_owner,completed) {
+      const blocking=runs.filter(run=>blocks_replacement(run,include_owner,completed)).sort(newest_first)[0];
+      if (!blocking) return false;
+      if (!owner || blocking.id>Number(owner[1]) ||
+          (blocking.id===Number(owner[1]) && blocking.run_attempt>Number(owner[2])))
+        await revoke_success('native checks require current validation',run_prefix+blocking.id+'/attempts/'+blocking.run_attempt);
+      return true;
+    }
     async function request_replacement(completed,missing_owner=false) {
       if (signal || dispatched) return;
       if (reserved && status.state==='pending' && Date.now()-Date.parse(status.created_at)<120_000) return;
       if (status.description===stopped && !explicit_retry) return;
       const found=await github.paginate(github.rest.actions.listWorkflowRuns,
         {...context.repo,workflow_id:'pr-validation.yml',event:'workflow_dispatch',branch:'main',head_sha:pr.base.sha,per_page:100});
-      if (found.some(run=>blocks_replacement(run,missing_owner,completed))) return;
+      if (await replacement_blocked(found,missing_owner,completed)) return;
       const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
       const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
       if (!fresh || fresh.target_url!==status.target_url || fresh.id!==status.id ||
@@ -136,7 +145,7 @@ module.exports = async function reconcile({github, context, core}) {
         } else if (!explicit_retry) return;
       }
       if (![404,410].includes(error.status) || dispatched ||
-          related.some(run=>blocks_replacement(run,true))) return;
+          await replacement_blocked(related,true)) return;
       if (!explicit_retry && changes_requested &&
           (await receipt.current_verdict({github,context,pr}))?.state==='CHANGES_REQUESTED') return;
       const pending_local=dispatch_reservation();
@@ -157,7 +166,7 @@ module.exports = async function reconcile({github, context, core}) {
           if (check!==signal) return;
           const found=await github.paginate(github.rest.actions.listWorkflowRuns,
             {...context.repo,workflow_id:'pr-validation.yml',event:'workflow_dispatch',branch:'main',head_sha:pr.base.sha,per_page:100});
-          if (!found.some(run=>blocks_replacement(run,true))) await dispatch_validation(check,status.target_url,undefined,false,status);
+          if (!await replacement_blocked(found,true)) await dispatch_validation(check,status.target_url,undefined,false,status);
         } catch (error) { core.warning('local continuation unavailable: '+error.message); }
         return;
       }
@@ -269,7 +278,7 @@ module.exports = async function reconcile({github, context, core}) {
         if ((!explicit_retry && !human_retry) || latest.status!=='completed') return;
       }
       if (verified) {
-        if (local_id && explicit_retry && latest.status==='completed') await dispatch_validation(undefined,url);
+        if (explicit_retry && latest.status==='completed') await dispatch_validation(undefined,url);
         return;
       }
     }
