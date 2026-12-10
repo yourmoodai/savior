@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {FAILSAFE_SCHEMA, load} from 'js-yaml';
 
-const org_pin = /^(yourmoodai\/(?:artifact-store-action|code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
+const org_pin = /^(yourmoodai\/(?:artifact-store-action|code-review-action|\.github))\/([^\x00-\x1f]+)@([0-9a-f]{40})$/i;
 const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]*\.ya?ml$/;
 
 const action_manifest = /(?:^|\/)action\.ya?ml$/;
@@ -187,7 +187,9 @@ export function workflow_evidence(source, get=github_object) {
   for (const side of ['new','old']) for (const caller of files) {
     const initial = read(caller, side);
     if (initial === null) continue;
-    const pending = [{path:caller, text:initial, kind:workflow_path.test(caller) ? 'workflow' : 'action'}];
+    const pending = [];
+    if (workflow_path.test(caller)) pending.push({path:caller,text:initial,kind:'workflow'});
+    if (action_manifest.test(caller)) pending.push({path:caller,text:initial,kind:'action'});
     const visited = new Set(), diagnostics = new Set();
 
     function issue(path, reason) {
