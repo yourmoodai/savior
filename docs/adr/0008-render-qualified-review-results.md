@@ -10,6 +10,10 @@ qualification or formal policy acceptance. Proposes superseding only ADR 6's
 Elephant prose reconciliation and prose-synthesis approval dependency. ADR 7
 independently owns development prereleases.
 
+[ADR 22](0022-reuse-routing-qualification.md) proposes distinguishing routing
+qualification from publication validation. Its reuse proposal does not waive
+this record's qualification requirement for changed assessment behavior.
+
 ## Context
 
 Three independent reviewers and a fresh finding verifier produce structured

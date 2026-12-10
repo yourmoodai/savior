@@ -13,6 +13,14 @@ This decision owns source evidence and planning admission. Model qualification
 remains governed by ADR 6 and per-call spending by ADR 9. No live qualification
 or model promotion is implied.
 
+[ADR 22](0022-reuse-routing-qualification.md) proposes an explicit reuse boundary
+for routing qualification. Changed source-analysis behavior still requires new
+evidence; a reusable model record cannot qualify a changed analyzer.
+
+[ADR 19](0019-bound-review-attempts.md) applies frozen-plan admission to each
+adaptive local dispatch, including planning-only requests and context expansion.
+It proposes no exemption from this record's evidence or capacity gates.
+
 ## Context
 
 A review request needs both changed lines and the source that explains them.
