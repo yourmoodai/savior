@@ -292,7 +292,7 @@ test('both review callers bind the organization workflow and implementation to t
   const job = legacy.jobs.review;
   assert.equal(job.uses, current.uses);
   assert.equal(job.permissions['id-token'], 'write');
-  assert.equal(job.with.reviewer_ref, job.uses.split('@')[1]);
+  for (const caller of [job,current]) assert.equal(caller.with.reviewer_ref, caller.uses.split('@')[1]);
   for (const key of ['command_prefix','marker_prefix','pilot_prefix','review_config_dir','allowed_account_ids','local_review_bot_id'])
     assert.equal(job.with[key], current.with[key]);
   for (const [key, output] of Object.entries(legacy.on.workflow_call.outputs))

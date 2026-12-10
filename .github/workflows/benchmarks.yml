@@ -41,7 +41,7 @@ jobs:
       - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npm run bench:build
       - run: npm run bench:test
-      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
         with:
           input-name: detector
           path: .cache/models/mudes-en-base

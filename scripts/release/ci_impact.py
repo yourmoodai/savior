@@ -19,7 +19,7 @@ REVIEW_TESTS = {'tests/local-review.spec.mjs', 'tests/review-approval.spec.mjs',
 DOC_FILES = {'README.md', 'CONTRIBUTING.md', 'SECURITY.md', '.github/pull_request_template.md'}
 BUILD_ACTION = '.github/actions/release-build/action.yml'
 BUILD_WORKFLOWS = {'.github/workflows/' + name + '.yml' for name in
-                   ('native-stage', 'release', 'qualification', 'prepare-release', 'development-release')}
+                   ('detector', 'native-stage', 'release', 'qualification', 'prepare-release', 'development-release')}
 CI_FILES = {'.github/dependabot.yml', '.github/CODEOWNERS', 'AGENTS.md',
             '.github/actions/ensure-apt-sources/action.yml', 'scripts/release/ci_impact.py',
             'scripts/release/test_ci_impact.py', 'scripts/release/workflow-policy.cjs',

@@ -131,7 +131,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
-    uses: yourmoodai/.github/.github/workflows/release.yml@d9540e53aa5e00922d4ad937ed0aa888dce15490
+    uses: yourmoodai/.github/.github/workflows/release.yml@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
     with:
       revision: ${{ github.sha }}
       runner: ${{ matrix.os }}
@@ -176,7 +176,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
         with:
           input-name: detector
           path: .cache/models/mudes-en-base

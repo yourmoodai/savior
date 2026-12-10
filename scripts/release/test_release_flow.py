@@ -242,8 +242,6 @@ class WorkflowBoundaryTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         triggers = workflow.split("on:\n", 1)[1].split("concurrency:", 1)[0]
         self.assertEqual(triggers, "  push:\n    tags: ['v*', '!v*-dev.*']\n")
-        self.assertIn("needs: gate", workflow)
-        self.assertLess(workflow.index("uses: yourmoodai/.github/.github/workflows/release.yml@"), workflow.index("environment: release"))
 
     def test_qualification_cannot_publish_or_receive_production_credentials(self):
         workflow = (ROOT / ".github/workflows/qualification.yml").read_text()

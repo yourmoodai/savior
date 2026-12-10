@@ -18,7 +18,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: yourmoodai/.github/.github/workflows/verified-input.yml@9564c1e28fa8d27d41a03c7799fc7fb692eddb08
+    uses: yourmoodai/.github/.github/workflows/verified-input.yml@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
     with:
       input-name: detector
       key-file: models/catalog.json

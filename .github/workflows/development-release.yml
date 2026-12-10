@@ -86,7 +86,7 @@ jobs:
       - run: python3 scripts/release/package.py assemble .cache/parts .cache/release/plugin --development
         env:
           SAVIOR_RELEASE_SIGNING_KEY: ''
-      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
         with:
           input-name: detector
           path: .cache/models/mudes-en-base
@@ -137,7 +137,7 @@ jobs:
       - run: python3 scripts/release/development.py verify
       - run: python3 scripts/release/smoke.py .cache/release
       - run: npm ci --prefix tools/host --no-audit --no-fund
-      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
         with:
           input-name: detector
           path: .cache/models/mudes-en-base

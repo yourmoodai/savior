@@ -166,7 +166,7 @@ jobs:
         run: cargo clippy --locked -p savior --features coreml --all-targets -- -D warnings
       - run: cargo test --locked -p savior --features coreml
       - run: uv run --python 3.12 --with-requirements scripts/requirements-coreml.txt python -m unittest discover -s scripts -p test_coreml_export.py
-      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
         with:
           input-name: detector
           path: .cache/models/mudes-en-base

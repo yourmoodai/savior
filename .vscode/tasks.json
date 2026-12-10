@@ -293,7 +293,7 @@
       "label": "check latest commit",
       "type": "process",
       "command": "python3",
-      "args": ["bin/ci.py", "commits", "--range", "HEAD^", "HEAD"],
+      "args": ["bin/ci.py", "commits", "--latest"],
       "problemMatcher": []
     }
   ],

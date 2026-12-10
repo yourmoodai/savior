@@ -31,7 +31,7 @@ class ImpactTests(unittest.TestCase):
                    '.github/dependabot.yml', '.github/actions/ensure-apt-sources/action.yml']
         self.assertEqual(ci_impact.pr_scope(neutral, '', ''), 'build-neutral')
         for path in ('Cargo.lock', 'bridge/cli.mjs', 'crates/core/src/lib.rs', 'scripts/release/package.py',
-                     '.github/workflows/native-stage.yml', 'docs/assets/savior.svg', 'unknown-input'):
+                     '.github/workflows/native-stage.yml', '.github/workflows/detector.yml', 'docs/assets/savior.svg', 'unknown-input'):
             with self.subTest(path=path):
                 self.assertEqual(ci_impact.pr_scope(neutral+[path], '', ''), 'full')
 

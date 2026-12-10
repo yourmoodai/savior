@@ -92,7 +92,7 @@ jobs:
         run: >-
           python -m pip install --require-hashes --only-binary=:all:
           -r tools/host/requirements-windows.txt
-      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
         with:
           input-name: detector
           path: .cache/models/mudes-en-base

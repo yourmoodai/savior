@@ -186,7 +186,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: *native_platforms
-    uses: yourmoodai/.github/.github/workflows/release.yml@d9540e53aa5e00922d4ad937ed0aa888dce15490
+    uses: yourmoodai/.github/.github/workflows/release.yml@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
     with:
       revision: ${{ inputs.test_sha || github.sha }}
       runner: ${{ matrix.os }}

@@ -31,4 +31,8 @@ jobs:
       review_config_dir: tools/adversarial_reviewer
       allowed_account_ids: '463509296941'
       pr_number: ${{ github.event.pull_request.number || github.event.inputs.pr_number || '' }}
+      review_model: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.review_model || 'configured' }}
+      review_plan: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.review_plan || 'cheapest' }}
+      qualify_routing: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.qualify_routing == 'true' || github.event.inputs.qualify_routing == true || (github.event.inputs.review_model != '' && github.event.inputs.review_model != 'configured')) }}
+      pr_budget_usd: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.pr_budget_usd || '' }}
       reviewer_ref: 3e55aa39ee88dd60f3b3ae2f93b61eb5c788eda8

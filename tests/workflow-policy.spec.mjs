@@ -180,3 +180,19 @@ test('workflow and job queues preserve pending reviews under the spending lock',
     delete section.concurrency;
   }
 });
+
+
+test('every protected release job depends on the shared version gate', () => {
+  const {jobs} = load(readFileSync(new URL('../.github/workflows/release.yml',import.meta.url),'utf8'));
+  assert.match(jobs.gate.uses, /^yourmoodai\/\.github\/\.github\/workflows\/release\.yml@[a-f0-9]{40}$/);
+  assert.equal(jobs.gate.with.suite, 'gate');
+  const gated = new Set(['gate']);
+  for (let pass = 0; pass < Object.keys(jobs).length; pass++) {
+    for (const [name, job] of Object.entries(jobs)) {
+      if ([].concat(job.needs || []).some(dep => gated.has(dep))) gated.add(name);
+    }
+  }
+  const protectedJobs = Object.entries(jobs).filter(([,job]) => job.environment === 'release');
+  assert.ok(protectedJobs.length);
+  for (const [name] of protectedJobs) assert.ok(gated.has(name), name);
+});
