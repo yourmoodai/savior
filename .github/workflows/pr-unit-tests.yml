@@ -1,16 +1,6 @@
 name: PR lint and unit tests
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/pr-unit-tests.yml
-      - '**/Cargo.toml'
-      - Cargo.lock
-      - rust-toolchain.toml
-      - .cargo/**
-  schedule:
-    - cron: '37 6 * * 1'
   workflow_call:
     inputs:
       revision: {required: true, type: string}
@@ -63,20 +53,19 @@ jobs:
       - run: npm ci --prefix tools/host --no-audit --no-fund
       - run: tools/host/node_modules/.bin/claude plugin test .
   rust:
-    if: inputs.revision != '' && inputs.suite != 'none' && inputs.suite != 'deploy'
+    if: inputs.suite != 'none' && inputs.suite != 'deploy'
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.suite == 'network' && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
+        os: ${{ fromJSON(inputs.revision == '' && '["ubuntu-24.04"]' || inputs.suite == 'network' && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ inputs.revision }}
-      - &rust_toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+          ref: ${{ inputs.revision || github.sha }}
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: 1.100.0
           components: rustfmt,clippy
@@ -91,32 +80,10 @@ jobs:
           cargo clippy --locked -p savior-network --all-targets -- -D warnings
           cargo test --locked -p savior-network --lib --bins
       - if: inputs.suite != 'network' && runner.os == 'Linux'
-        run: &ubuntu_workspace_checks |
+        run: |
           cargo clippy --locked --workspace --all-targets --features savior-review/judge,savior-review/inspector -- -D warnings
           cargo test --locked --workspace --lib --bins --features savior-review/judge,savior-review/inspector
       - if: runner.os == 'macOS'
         run: cargo test --locked -p savior --features coreml --lib
       - if: inputs.suite != 'network' && runner.os == 'Windows'
         run: cargo test --locked -p savior-review --features judge --lib --bins
-  warm_ubuntu:
-    name: warm Ubuntu workspace dependencies
-    if: >-
-      github.repository == 'yourmoodai/savior' && inputs.revision == '' &&
-      (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-      github.workflow_ref == format('{0}/.github/workflows/pr-unit-tests.yml@{1}', github.repository, github.ref)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    cache-mode: write
-    concurrency:
-      group: warm-ubuntu-workspace-${{ github.ref }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - *rust_toolchain
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: pr-workspace-ubuntu-24.04-${{ runner.arch }}
-      - run: *ubuntu_workspace_checks

@@ -1,0 +1,41 @@
+name: Ubuntu workspace cache
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ubuntu-rust-cache.yml
+      - .github/workflows/pr-unit-tests.yml
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - rust-toolchain.toml
+      - .cargo/**
+  schedule:
+    - cron: '37 6 * * 1'
+permissions:
+  contents: read
+cache-mode: write
+jobs:
+  warm_ubuntu:
+    name: warm Ubuntu workspace dependencies
+    if: github.repository == 'yourmoodai/savior' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency:
+      group: warm-ubuntu-workspace-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.100.0
+          components: rustfmt,clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: pr-workspace-ubuntu-24.04-${{ runner.arch }}
+      - run: |
+          cargo clippy --locked --workspace --all-targets --features savior-review/judge,savior-review/inspector -- -D warnings
+          cargo test --locked --workspace --lib --bins --features savior-review/judge,savior-review/inspector

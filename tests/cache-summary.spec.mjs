@@ -8,14 +8,19 @@ import {tmpdir} from 'node:os';
 
 test('the Ubuntu cache writer builds the same workspace checks as the read-only PR job',()=>{
   const workflow=load(readFileSync('.github/workflows/pr-unit-tests.yml','utf8'));
-  const {rust,warm_ubuntu}=workflow.jobs;
+  const {rust}=workflow.jobs;
+  const writer=load(readFileSync('.github/workflows/ubuntu-rust-cache.yml','utf8'));
+  const {warm_ubuntu}=writer.jobs;
   const cache=job=>job.steps.find(step=>step.uses?.startsWith('Swatinem/rust-cache@'));
   assert.equal(workflow['cache-mode'],'read');
   assert.equal(cache(rust).with['save-if'],false);
-  assert.equal(warm_ubuntu['cache-mode'],'write');
-  assert.match(warm_ubuntu.if,/github\.workflow_ref == format/);
+  assert.equal(writer['cache-mode'],'write');
+  assert.equal(Object.hasOwn(writer.on,'workflow_call'),false);
+  assert.equal(warm_ubuntu.if,"github.repository == 'yourmoodai/savior' && github.ref == 'refs/heads/main'");
+  assert.equal(Object.values(workflow.jobs).every(job=>job['cache-mode']===undefined || job['cache-mode']==='read'),true);
   assert.equal(warm_ubuntu.steps[0].with.ref,'${{ github.sha }}');
   assert.equal(cache(rust).uses,cache(warm_ubuntu).uses);
+  assert.deepEqual(rust.steps.find(step=>step.uses?.startsWith('dtolnay/')),warm_ubuntu.steps.find(step=>step.uses?.startsWith('dtolnay/')));
   assert.match(cache(rust).with['shared-key'],/pr-workspace-ubuntu-24\.04/);
   assert.equal(cache(warm_ubuntu).with['shared-key'],'pr-workspace-ubuntu-24.04-${{ runner.arch }}');
   const checks=rust.steps.find(step=>step.run?.includes('savior-review/inspector')).run;
