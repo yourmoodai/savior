@@ -20,7 +20,7 @@ jobs:
           fetch-depth: '0'
       - name: require a reviewed main revision
         run: git merge-base --is-ancestor HEAD origin/main
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.14.10'
       - run: cargo build --locked --release --package savior-cli --bin savior

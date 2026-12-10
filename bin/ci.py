@@ -11,6 +11,10 @@ COMMIT_TOOL = "git+https://github.com/yourmoodai/.github.git@a450624ba690c3f5125
 
 
 def main(args: list[str]) -> int:
+    if len(args) == 4 and args[0] == "cache" and args[1] in ("fill", "verify") and args[2] == "detector":
+        from detector import materialize
+        materialize(Path(args[3]), download=args[1] == "fill")
+        return 0
     if args[:1] == ["commits"]:
         return subprocess.call(["uvx", "--from", COMMIT_TOOL, "yourmood-commit", *args[1:]])
     if args == ["release", "gate"]:
@@ -26,7 +30,7 @@ def main(args: list[str]) -> int:
             environment.update(SAVIOR_RELEASE_CONFIG=config, SAVIOR_RELEASE_PUBLIC_KEY=public_key)
             command.append("--native")
         return subprocess.call(command, env=environment)
-    raise SystemExit("usage: python3 bin/ci.py commits [args] | release {gate,installed,installed-native}")
+    raise SystemExit("usage: python3 bin/ci.py commits [args] | release {gate,installed,installed-native} | cache {fill,verify} detector DIR")
 
 
 if __name__ == "__main__":

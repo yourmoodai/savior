@@ -2,6 +2,8 @@ name: claude compatibility
 on:
   workflow_call:
     inputs:
+      detector_id: {type: string}
+      detector_digest: {type: string}
       test_sha:
         required: false
         type: string
@@ -28,7 +30,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - id: plan
@@ -43,8 +45,22 @@ jobs:
           path: .cache/compatibility/inventory.json
           if-no-files-found: error
           retention-days: 90
-  assess:
+  detector:
     needs: inventory
+    if: inputs.detector_id == ''
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/detector.yml
+    with:
+      slot: compatibility
+      revision: ${{ inputs.test_sha || github.sha }}
+  assess:
+    if: >-
+      !cancelled() && needs.inventory.result == 'success' &&
+      (needs.detector.result == 'success' || inputs.detector_id != '')
+    needs: [inventory, detector]
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -58,7 +74,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -76,7 +92,12 @@ jobs:
         run: >-
           python -m pip install --require-hashes --only-binary=:all:
           -r tools/host/requirements-windows.txt
-      - uses: ./.github/actions/model-cache
+      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+        with:
+          input-name: detector
+          path: .cache/models/mudes-en-base
+          artifact-id: ${{ inputs.detector_id || needs.detector.outputs.artifact-id }}
+          digest: ${{ inputs.detector_digest || needs.detector.outputs.artifact-digest }}
       - name: restore assessments from the qualified candidate
         id: prior_assessments
         if: needs.inventory.outputs.assessment_run != ''
@@ -114,7 +135,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

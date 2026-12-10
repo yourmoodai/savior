@@ -2,6 +2,8 @@ name: qualify native stage
 on:
   workflow_call:
     inputs:
+      detector_id: {type: string, required: true}
+      detector_digest: {type: string, required: true}
       revision:
         required: true
         type: string
@@ -49,6 +51,8 @@ jobs:
           revision: ${{ inputs.revision }}
       - uses: ./.github/actions/release-build
         with:
+          detector_id: ${{ inputs.detector_id }}
+          detector_digest: ${{ inputs.detector_digest }}
           target: ${{ inputs.target }}
           runner_label: ${{ inputs.runner_label }}
           run_training: ${{ inputs.run_training }}

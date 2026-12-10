@@ -75,7 +75,7 @@ jobs:
         with:
           revision: ${{ inputs.test_sha || github.sha }}
           fetch-depth: '0'
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - name: validate pull request context
@@ -113,7 +113,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - run: npm ci --ignore-scripts --no-audit --no-fund
@@ -128,10 +128,21 @@ jobs:
       - run: python3 tools/review_routing_research/qualify_packing.py
       - run: python3 -m unittest discover -s scripts/release
       - run: python3 scripts/release/lint_workflows.py
+  detector:
+    needs: context
+    if: inputs.windows_transport_only != true && needs.context.outputs.native_required == 'true'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/detector.yml
+    with:
+      slot: verify
+      revision: ${{ inputs.test_sha || github.sha }}
   coreml:
     if: inputs.windows_transport_only != true && needs.context.outputs.native_required == 'true'
     timeout-minutes: 30
-    needs: context
+    needs: [context, detector]
     runs-on: macos-15
     steps:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
@@ -141,7 +152,7 @@ jobs:
         with:
           toolchain: 1.100.0
           components: clippy
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - name: restore rust dependencies
@@ -155,7 +166,12 @@ jobs:
         run: cargo clippy --locked -p savior --features coreml --all-targets -- -D warnings
       - run: cargo test --locked -p savior --features coreml
       - run: uv run --python 3.12 --with-requirements scripts/requirements-coreml.txt python -m unittest discover -s scripts -p test_coreml_export.py
-      - uses: ./.github/actions/model-cache
+      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+        with:
+          input-name: detector
+          path: .cache/models/mudes-en-base
+          artifact-id: ${{ needs.detector.outputs.artifact-id }}
+          digest: ${{ needs.detector.outputs.artifact-digest }}
       - run: |
           uv run --python 3.12 --with-requirements scripts/requirements-coreml.txt scripts/reference.py
           uv run --python 3.12 --with-requirements scripts/requirements-coreml.txt scripts/export-coreml.py --fixed-batch 1 --output .cache/security/coreml-export

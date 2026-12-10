@@ -68,7 +68,9 @@ test('qualification requires the parallel Windows checks before packaging', () =
   const read = path => load(readFileSync(new URL('../.github/' + path, import.meta.url), 'utf8'));
   const {jobs} = read('workflows/qualification.yml');
   const lint = jobs['windows-lint'];
-  assert.equal(lint.needs, jobs.build.needs);
+  assert.equal(lint.needs, 'gate');
+  assert.equal(jobs.detector.needs, 'gate');
+  assert.deepEqual(jobs.build.needs, ['gate', 'detector']);
   assert.equal(lint.if, jobs.build.if);
   assert.equal(lint['runs-on'], 'windows-2022');
   assert.deepEqual(jobs.package.needs, ['build', 'windows-lint']);

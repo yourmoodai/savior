@@ -3,7 +3,6 @@ updates:
   - package-ecosystem: github-actions
     directories:
       - /
-      - /.github/actions/model-cache
       - /.github/actions/release-build
     schedule:
       interval: weekly

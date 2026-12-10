@@ -22,7 +22,7 @@ async function files_in(directory) {
 // Input changes invalidate prior evidence even when the candidate ZIP is unchanged.
 export async function qualification_inputs() {
   const files = ['package.json','package-lock.json','.gitattributes','scripts/fetch-types.mjs',
-    '.github/workflows/compatibility.yml','.github/actions/model-cache/action.yml',
+    '.github/workflows/compatibility.yml','.github/workflows/detector.yml','bin/ci.py','bin/detector.py',
     'tsconfig/plugin.json', ...catalog.adapters.map(adapter=>adapter.typecheck),
     'scripts/test-installed-mod.py','tests/plugin.test.ts','tests/fixtures/host-failure.mjs',
     ...await files_in('hooks'), ...await files_in('src'),

@@ -1,0 +1,26 @@
+name: Prepare the delivery detector
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      revision: {type: string, required: true}
+      slot: {type: string, required: true}
+    outputs:
+      artifact-id:
+        value: ${{ jobs.detector.outputs.artifact-id }}
+      artifact-digest:
+        value: ${{ jobs.detector.outputs.artifact-digest }}
+permissions:
+  contents: read
+jobs:
+  detector:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: yourmoodai/.github/.github/workflows/verified-input.yml@04d936ce58af92a7bb3dde375f581058c48caefd
+    with:
+      input-name: detector
+      key-file: models/catalog.json
+      revision: ${{ inputs.revision || github.sha }}
+      slot: ${{ inputs.slot || 'detector-rehearsal' }}

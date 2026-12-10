@@ -19,14 +19,24 @@ jobs:
         with:
           revision: ${{ github.sha }}
           fetch-depth: '0'
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - run: python3 scripts/release/development.py gate
         env:
           GH_TOKEN: ${{ github.token }}
-  build:
+  detector:
     needs: gate
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/detector.yml
+    with:
+      slot: development-release
+      revision: ${{ github.sha }}
+  build:
+    needs: [gate, detector]
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -48,10 +58,12 @@ jobs:
           fetch-depth: '0'
       - uses: ./.github/actions/release-build
         with:
+          detector_id: ${{ needs.detector.outputs.artifact-id }}
+          detector_digest: ${{ needs.detector.outputs.artifact-digest }}
           target: ${{ matrix.target }}
           runner_label: ${{ matrix.os }}
   package:
-    needs: build
+    needs: [build, detector]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -64,17 +76,22 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: '*-*'
+          pattern: '{darwin-arm64,linux-x64,linux-arm64,win32-x64}'
           path: .cache/parts
       - run: python3 scripts/release/package.py assemble .cache/parts .cache/release/plugin --development
         env:
           SAVIOR_RELEASE_SIGNING_KEY: ''
-      - uses: ./.github/actions/model-cache
+      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+        with:
+          input-name: detector
+          path: .cache/models/mudes-en-base
+          artifact-id: ${{ needs.detector.outputs.artifact-id }}
+          digest: ${{ needs.detector.outputs.artifact-digest }}
       - id: identity
         run: python3 scripts/release/development.py models
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -91,7 +108,7 @@ jobs:
             .cache/release/runtime-*
             .cache/release/model-*
   packaged:
-    needs: package
+    needs: [package, detector]
     timeout-minutes: 100
     strategy:
       fail-fast: false
@@ -110,7 +127,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -120,7 +137,12 @@ jobs:
       - run: python3 scripts/release/development.py verify
       - run: python3 scripts/release/smoke.py .cache/release
       - run: npm ci --prefix tools/host --no-audit --no-fund
-      - uses: ./.github/actions/model-cache
+      - uses: yourmoodai/.github/actions/verified-input@04d936ce58af92a7bb3dde375f581058c48caefd
+        with:
+          input-name: detector
+          path: .cache/models/mudes-en-base
+          artifact-id: ${{ needs.detector.outputs.artifact-id }}
+          digest: ${{ needs.detector.outputs.artifact-digest }}
       - run: python3 scripts/release/host_gate.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
@@ -146,7 +168,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -172,7 +194,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

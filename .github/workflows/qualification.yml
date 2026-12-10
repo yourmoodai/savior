@@ -71,7 +71,7 @@ jobs:
         with:
           revision: ${{ inputs.test_sha || github.sha }}
           fetch-depth: '0'
-      - uses: yourmoodai/.github/actions/setup-python@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - name: validate pull request context
@@ -115,9 +115,20 @@ jobs:
         run: cargo test --locked --release -p savior-network --test receiver
       - name: native release lint
         run: cargo clippy --locked --release --workspace --features savior-review/judge,savior-review/inspector --all-targets -- -D warnings
+  detector:
+    needs: gate
+    if: needs.gate.outputs.native_required == 'true'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/detector.yml
+    with:
+      slot: qualification
+      revision: ${{ inputs.test_sha || github.sha }}
   build:
     if: needs.gate.outputs.native_required == 'true'
-    needs: gate
+    needs: [gate, detector]
     strategy:
       fail-fast: false
       matrix: &native_platforms
@@ -125,6 +136,8 @@ jobs:
         exclude: ${{ fromJSON(needs.gate.outputs.linux_arm64 == 'true' && '[]' || '[{"os":"ubuntu-24.04-arm"}]') }}
     uses: ./.github/workflows/native-stage.yml
     with:
+      detector_id: ${{ needs.detector.outputs.artifact-id }}
+      detector_digest: ${{ needs.detector.outputs.artifact-digest }}
       revision: ${{ inputs.test_sha || github.sha }}
       base: ${{ inputs.base_sha }}
       head: ${{ inputs.head_sha }}
@@ -150,6 +163,7 @@ jobs:
           node-version: 26.13.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: '{darwin-arm64,linux-x64,linux-arm64,win32-x64}'
           path: .cache/parts
       - run: python3 scripts/release/package.py assemble .cache/parts .cache/release/plugin
         env:
@@ -172,7 +186,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: *native_platforms
-    uses: yourmoodai/.github/.github/workflows/release.yml@10ee23fbca8e0b8b7b7d64dd904924e20e5bb31d
+    uses: yourmoodai/.github/.github/workflows/release.yml@d9540e53aa5e00922d4ad937ed0aa888dce15490
     with:
       revision: ${{ inputs.test_sha || github.sha }}
       runner: ${{ matrix.os }}
@@ -182,9 +196,15 @@ jobs:
       artifact-digest: ${{ needs.package.outputs.artifact-digest }}
       download-path: .cache/release
   compatibility:
-    needs: package
+    needs: [package, detector]
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     uses: ./.github/workflows/compatibility.yml
     with:
+      detector_id: ${{ needs.detector.outputs.artifact-id }}
+      detector_digest: ${{ needs.detector.outputs.artifact-digest }}
       test_sha: ${{ inputs.test_sha || github.sha }}
   qualification:
     if: ${{ !cancelled() }}

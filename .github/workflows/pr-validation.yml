@@ -119,7 +119,7 @@ jobs:
       statuses: write
     outputs:
       local_verdict: ${{ steps.control.outputs.local_verdict }}
-      native_suite: ${{ steps.control.outputs.native_suite }}
+      native_suite: ${{ steps.control.outputs.deploy_only == 'true' && 'deploy' || steps.impact.outputs.suite }}
       metadata_only: ${{ steps.metadata.outputs.metadata_only }}
       pr: ${{ steps.control.outputs.pr }}
       head: ${{ steps.control.outputs.head }}
@@ -145,6 +145,13 @@ jobs:
             await require('./tools/ci/pr_validation.cjs').execute({github,context,core,phase:'admit',
               binding: 'admit' === 'start' ? undefined : {...binding,run:context.runId,attempt:process.env.GITHUB_RUN_ATTEMPT},
               results: JSON.parse(process.env.RESULTS)});
+      - id: impact
+        if: steps.control.outputs.deploy_only != 'true'
+        uses: yourmoodai/.github/actions/pr-impact@04d936ce58af92a7bb3dde375f581058c48caefd
+        with:
+          base: ${{ needs.start.outputs.base }}
+          revision: ${{ steps.control.outputs.test_sha }}
+          policy: tools/ci/native-suites.json
       - name: Record verified local review handoff
         if: steps.control.outputs.local_verdict != ''
         run: echo 'hosted review handed off to the verified local verdict'

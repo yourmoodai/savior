@@ -21,7 +21,7 @@ env['SAVIOR_MODEL_DIR']=str(Path(env.get('SAVIOR_MODEL_DIR', '.cache/models/mude
 report_dir = Path(env.get('SAVIOR_HOST_REPORT_DIR', Path('.cache/release/interception') / str(uuid.uuid4())))
 env['SAVIOR_HOST_REPORT_DIR'] = str(report_dir.resolve())
 if not Path(env['SAVIOR_MODEL_DIR']).exists():
-    subprocess.run(['node','scripts/fetch-model.mjs'],check=True,timeout=600)
+    subprocess.run([sys.executable,'bin/detector.py',env['SAVIOR_MODEL_DIR']],check=True,timeout=600)
 with tempfile.TemporaryDirectory(prefix='savior installed ') as directory:
     root=Path(directory).resolve()
     candidates = list(Path('.cache/release').glob('savior-*.zip'))
