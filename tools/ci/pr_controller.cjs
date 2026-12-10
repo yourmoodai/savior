@@ -197,7 +197,7 @@ module.exports = async function reconcile({github, context, core}) {
     const approval_id=receipt.approval_id(reviews,pr);
     const accepted_id=local_id || status_local_id;
     const bot_missing=approval_missing(latest?.id,latest?.run_attempt,accepted_id);
-    if (policy.authorized && !dispatched && !requested && !signal && latest?.status === 'completed' &&
+    if (policy.authorized && !requested && !signal && latest?.status === 'completed' &&
         (status?.target_url === url || (status?.target_url===pr_url && status.state==='pending')) && !local_id) {
       try {
         if (await lost_handoff({github,context,pr,run:latest})) {
@@ -237,8 +237,8 @@ module.exports = async function reconcile({github, context, core}) {
         await github.rest.repos.createCommitStatus({...context.repo, sha:pr.head.sha, context:'pr readiness',
           state:'pending', description, target_url});
     }
-    if (!policy.authorized || dispatched) return;
-    const dedicated_approval=!explicit_retry && local_id && local_id === approval_id && latest.status === 'completed' && latest.conclusion === 'success';
+    if (!policy.authorized) return;
+    const dedicated_approval=local_id && local_id === approval_id && latest.status === 'completed' && latest.conclusion === 'success';
     if (latest && (!local_id || dedicated_approval) && !changes_requested && approval_id && (!signal || signal===approval_id) &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
       try {
@@ -247,18 +247,20 @@ module.exports = async function reconcile({github, context, core}) {
         const gate=jobs.find(job=>job.name==='required_checks');
         if (gate?.conclusion==='success' && (status?.target_url===url ||
             (status?.target_url===pr_url && status.state==='pending'))) {
-          if (await publish_local_readiness({github,context,pr,target:{head:pr.head.sha,base:pr.base.sha},url,
-            expected_url:status.target_url})) return;
-        }
-        if (accepted_id) await revoke_success('local approval requires verification');
+          const published=await publish_local_readiness({github,context,pr,target:{head:pr.head.sha,base:pr.base.sha},url,
+            expected_url:status.target_url});
+          if (published && !(dedicated_approval && explicit_retry)) return;
+          if (!published && accepted_id) await revoke_success('local approval requires verification');
+        } else if (accepted_id) await revoke_success('local approval requires verification');
         // An explicit retry of failed native checks remains available through the controller.
         if (latest.status!=='completed' || (gate && (!requested || signal))) return;
       } catch (error) {
         core.warning('local approval unavailable: '+error.message);
         if (accepted_id) await revoke_success('local approval requires verification');
-        return;
+        if (!explicit_retry || latest.status!=='completed') return;
       }
     }
+    if (dispatched) return;
     let check;
     const retry = failed && signal===local_id;
     const budget_stop = status?.state==='pending' && status.target_url===url &&
@@ -270,7 +272,7 @@ module.exports = async function reconcile({github, context, core}) {
         check = await continuation({github,context,pr,reviews,runs:related,title,retry});
       } catch (error) {
         core.warning('local continuation unavailable: '+error.message);
-        if (signal || latest) return;
+        if (!explicit_retry && (signal || latest)) return;
       }
     }
     if (signal && signal!==check) return;

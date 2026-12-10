@@ -590,9 +590,35 @@ test('a local verdict arriving before, during or after tests uses the same valid
       f.github.paginate=paginate;
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'success');
+      const other=structuredClone(f.pr);
+      other.number=2;
+      other.head.sha='c'.repeat(40);
+      const rest=f.github.rest, pull=rest.pulls.get, combined=rest.repos.getCombinedStatusForRef;
+      rest.pulls.get=async args=>args.pull_number===2 ? {data:other} : pull(args);
+      rest.repos.getCombinedStatusForRef=async args=>args.ref===other.head.sha ? {data:{statuses:[]}} : combined(args);
+      f.github.paginate=async(method,args)=>{
+        if (method==='pulls') return [other,f.pr];
+        if (method==='reviews' && args.pull_number===2) return [];
+        return paginate(method,args);
+      };
+      const valid=check.conclusion;
+      check.conclusion='cancelled';
+      await reconcile(f);
+      assert.deepEqual(f.dispatches.map(row=>row.inputs.pr_number),['2']);
+      assert.equal(f.statuses.at(-1).state,'pending');
+      f.dispatches.length=0;
+      f.github.paginate=paginate;
+      check.conclusion=valid;
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'success');
       f.context.payload.inputs={pr_number:'1'};
       await reconcile(f);
       assert.equal(f.dispatches.length,1);
+      f.runs[0].display_title=f.runs[0].display_title.replace(' local 77','');
+      check.conclusion='cancelled';
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'pending');
+      assert.deepEqual(f.dispatches.map(row=>row.inputs.local_check_id),[undefined,undefined]);
       f.context.payload.inputs={};
     }
     f.reviews[0].state='DISMISSED';
