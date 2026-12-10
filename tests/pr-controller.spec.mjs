@@ -121,6 +121,7 @@ test('a lost handoff dispatches a fresh validation after native checks pass',asy
   github.paginate=read_jobs;
   github.rest.pulls.get=pull;
   f.statuses.push(previous);
+  reviews[0]={...dismissed,commit_id:'c'.repeat(40)};
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
   assert.deepEqual(f.dispatches[0].inputs,{pr_number:'1',head_sha:pr.head.sha,base_sha:pr.base.sha});
@@ -185,6 +186,8 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
 
 test('a deleted owner on an unchanged head cannot block validation of the new base',async()=>{
   const f=fixture();
+  f.reviews.push({id:3,user:{id:2,type:'Bot',login:'github-actions[bot]'},state:'CHANGES_REQUESTED',commit_id:f.pr.head.sha,
+    body:`<!-- savior-assessment:${f.pr.head.sha}:${'c'.repeat(40)}:15:1 -->`});
   f.runs.push({id:10,run_attempt:1,status:'completed',head_sha:f.pr.base.sha,
     display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`});
   const url='https://github.com/org/repo/actions/runs/15/attempts/1';

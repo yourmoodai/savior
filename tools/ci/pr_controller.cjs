@@ -122,7 +122,12 @@ module.exports = async function reconcile({github, context, core}) {
         await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
       if (![404,410].includes(error.status) || dispatched ||
           related.some(run=>blocks_replacement(run,true))) return;
-      if (changes_requested && !explicit_retry) return;
+      if (changes_requested && !explicit_retry && reviews.some(review=>{
+        if (review.state!=='CHANGES_REQUESTED') return false;
+        const hosted=review.user?.type==='Bot' && review.user.login==='github-actions[bot]' &&
+          /^<!-- savior-assessment:([a-f0-9]{40}):([a-f0-9]{40}):[1-9]\d*:[1-9]\d* -->/.exec(review.body || '');
+        return !hosted || hosted[1]!==review.commit_id || (hosted[1]===pr.head.sha && hosted[2]===pr.base.sha);
+      })) return;
       if (pending_local && pending_local[2]===pr.base.sha) {
         if (!(Date.now()-Date.parse(status.created_at)>120_000)) return;
         if (!signal && !explicit_retry) {
@@ -177,9 +182,8 @@ module.exports = async function reconcile({github, context, core}) {
     const approval_id=receipt.approval_id(reviews,pr);
     const accepted_id=local_id || status_local_id;
     const bot_missing=approval_missing(latest?.id,latest?.run_attempt,accepted_id);
-    const local_review = reviews.find(row=>receipt.is_review_bot(row.user) && row.commit_id === pr.head.sha);
     if (policy.authorized && !dispatched && !requested && !signal && latest?.status === 'completed' &&
-        status?.target_url === url && !local_id && local_review) {
+        status?.target_url === url && !local_id) {
       try {
         if (await lost_handoff({github,context,pr,run:latest})) {
           await revoke_success('local review no longer authorizes readiness');
