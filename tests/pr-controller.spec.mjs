@@ -248,6 +248,47 @@ test('a new status on the same owner URL survives missing-owner confirmation',as
   assert.deepEqual(f.dispatches,[]);
 });
 
+test('a verified current rejection stops automatic replacement before or during dispatch',async t=>{
+  const f=fixture(), url='https://github.com/org/repo/actions/runs/15/attempts/1';
+  f.reviews.push({id:3,user:{id:360859138,type:'Bot'},state:'CHANGES_REQUESTED',commit_id:f.pr.head.sha});
+  f.statuses.push({id:2,context:'pr readiness',state:'pending',target_url:url,
+    description:'confirming missing validation owner for '+f.pr.base.sha,created_at:new Date(0).toISOString()});
+  f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status:404});};
+  f.core.warning=()=>{};
+  let verdict={state:'CHANGES_REQUESTED'};
+  const current=t.mock.method(receipt,'current_verdict',async()=>verdict);
+  await reconcile(f);
+  assert.deepEqual(f.dispatches,[]);
+  current.mock.mockImplementationOnce(async()=>undefined);
+  await reconcile(f);
+  assert.deepEqual(f.dispatches,[]);
+  verdict=undefined;
+  await reconcile(f);
+  assert.equal(f.dispatches.length,1);
+});
+
+test('a failed missing-owner lookup defers only the affected PR',async()=>{
+  const f=fixture(), other=structuredClone(f.pr);
+  other.number=2;
+  other.head.sha='c'.repeat(40);
+  f.statuses.push({id:2,context:'pr readiness',state:'pending',target_url:'https://github.com/org/repo/actions/runs/15/attempts/1',
+    description:'confirming missing validation owner for '+f.pr.base.sha,created_at:new Date(0).toISOString()});
+  const read=f.github.paginate, statuses=f.github.rest.repos.getCombinedStatusForRef;
+  f.github.paginate=async(method,args)=>{
+    if (method==='pulls') return [f.pr,other];
+    if (method==='runs' && args.head_sha) throw Error('temporary run list failure');
+    return read(method,args);
+  };
+  f.github.rest.pulls.get=async({pull_number})=>({data:pull_number===1 ? f.pr : other});
+  f.github.rest.repos.getCombinedStatusForRef=async args=>args.ref===other.head.sha ? {data:{statuses:[]}} : statuses(args);
+  f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status:404});};
+  const warnings=[];
+  f.core.warning=message=>warnings.push(message);
+  await reconcile(f);
+  assert.ok(warnings.some(message=>message.includes('temporary run list failure')));
+  assert.deepEqual(f.dispatches.map(row=>row.inputs.pr_number),['2']);
+});
+
 test('contributor waits without dispatch; a stale run is cancelled', async()=>{
   const f=fixture();
   f.github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'write'}});

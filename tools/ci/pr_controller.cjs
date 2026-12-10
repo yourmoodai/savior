@@ -128,6 +128,8 @@ module.exports = async function reconcile({github, context, core}) {
       }
       if (![404,410].includes(error.status) || dispatched ||
           related.some(run=>blocks_replacement(run,true))) return;
+      if (!explicit_retry && changes_requested &&
+          (await receipt.current_verdict({github,context,pr}))?.state==='CHANGES_REQUESTED') return;
       if (pending_local && pending_local[2]===pr.base.sha) {
         if (!(Date.now()-Date.parse(status.created_at)>120_000)) return;
         if (!signal && !explicit_retry) {
@@ -172,7 +174,11 @@ module.exports = async function reconcile({github, context, core}) {
           latest=observed;
         }
       } catch (error) {
-        await unavailable_owner(error);
+        try {
+          await unavailable_owner(error);
+        } catch (recovery_error) {
+          core.warning('missing-owner recovery unavailable for PR '+pr.number+': '+recovery_error.message);
+        }
         continue;
       }
     }
@@ -268,7 +274,10 @@ module.exports = async function reconcile({github, context, core}) {
       if (fresh.head.sha !== pr.head.sha || fresh.base.sha !== pr.base.sha ||
           !(await authorization({github, context}, fresh)).authorized) return;
       if (expected && check && (await receipt.current_verdict({github,context,pr:fresh,id:check}))?.state !== 'APPROVED') return;
-      if (handoff && await receipt.current_verdict({github,context,pr:fresh})) return;
+      if (handoff || (replacement_notice && !explicit_retry)) {
+        const verdict=await receipt.current_verdict({github,context,pr:fresh});
+        if (verdict && (handoff || verdict.state==='CHANGES_REQUESTED')) return;
+      }
       if (expected && !await still_current(expected)) return;
       let reservation;
       if (check || replacement_notice) {
