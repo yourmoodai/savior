@@ -197,6 +197,7 @@ module.exports = async function reconcile({github, context, core}) {
     const approval_id=receipt.approval_id(reviews,pr);
     const accepted_id=status_local_id || local_id;
     const bot_missing=approval_missing(latest?.id,latest?.run_attempt,accepted_id);
+    const verify_success=Boolean(accepted_id || bot_missing);
     if (policy.authorized && !requested && !signal && latest?.status === 'completed' &&
         (status?.target_url === url || (status?.target_url===pr_url && status.state==='pending')) && !local_id) {
       try {
@@ -233,11 +234,11 @@ module.exports = async function reconcile({github, context, core}) {
         const gate=jobs.find(job=>job.name==='required_checks');
         verified=gate?.conclusion==='success' && await publish_local_readiness({github,context,pr,
           target:{head:pr.head.sha,base:pr.base.sha},url,expected_url:status.target_url,run:latest});
-        if (!verified && accepted_id) await revoke_success('local approval requires verification');
+        if (!verified && verify_success) await revoke_success('current approval requires verification');
         wait_for_checks=latest.status!=='completed' || (!local_id && gate && !explicit_retry);
       } catch (error) {
         core.warning('local approval unavailable: '+error.message);
-        if (accepted_id) await revoke_success('local approval requires verification');
+        if (verify_success) await revoke_success('current approval requires verification');
         if (!explicit_retry || latest.status!=='completed') return;
       }
       if (verified) {

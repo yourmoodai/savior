@@ -89,9 +89,10 @@ async function validation_jobs({github,context,run}) {
     if (job.name==='review' || job.name.startsWith('review / ')) {
       review_attempt ??= job.run_attempt;
       if (job.run_attempt!==review_attempt) continue;
-    }
-    if (/^(?:start|admission|commits|unit_tests)(?:$| \/ )/.test(job.name))
+    } else if (job.name!=='readiness' && job.name!=='required_checks') {
+      // Only review and readiness can rerun independently of the native gate.
       checks_attempt=Math.max(checks_attempt,job.run_attempt);
+    }
     if (!latest.has(job.name)) latest.set(job.name,job);
   }
   if (latest.get('required_checks')?.run_attempt<checks_attempt) latest.delete('required_checks');

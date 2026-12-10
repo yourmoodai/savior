@@ -604,9 +604,14 @@ test('a local verdict arriving before, during or after tests uses the same valid
       check.id=77;
       f.reviews[0].body=receipt.marker(check);
       run.conclusion='success';
-      history.push({...job,name:'unit_tests / tooling',run_attempt:2,conclusion:'failure'});
-      await reconcile(f);
-      assert.equal(f.statuses.at(-1).state,'pending');
+      for (const name of ['preflight / preflight','unit_tests / tooling','future prerequisite']) {
+        history.push({...job,name,run_attempt:2,conclusion:'failure'});
+        await reconcile(f);
+        assert.equal(f.statuses.at(-1).state,'pending');
+        history.pop();
+        await reconcile(f);
+        assert.equal(f.statuses.at(-1).state,'success');
+      }
       history.push({...job,...gate,run_attempt:2,conclusion:'failure'});
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'pending');
@@ -672,6 +677,13 @@ test('a local verdict arriving before, during or after tests uses the same valid
       assert.equal(f.dispatches.length,1);
       f.runs[0].display_title=f.runs[0].display_title.replace(' local 77','');
       check.conclusion='cancelled';
+      f.reviews.push({id:7,user:{type:'Bot',login:'github-actions[bot]'},state:'DISMISSED',commit_id:f.pr.head.sha});
+      f.statuses.push({context:'pr readiness',state:'success',description:'required checks passed',target_url:url});
+      f.context.payload.inputs={};
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'pending');
+      assert.deepEqual(f.dispatches.map(row=>row.inputs.local_check_id),[undefined]);
+      f.context.payload.inputs={pr_number:'1'};
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'pending');
       assert.deepEqual(f.dispatches.map(row=>row.inputs.local_check_id),[undefined,undefined]);
