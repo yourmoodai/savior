@@ -6,26 +6,30 @@ import {FAILSAFE_SCHEMA, load} from 'js-yaml';
 const org_pin = /^(yourmoodai\/(?:artifact-store-action|code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
 const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/;
 
-const action_manifest = /(?:^|\/)action\.ya?ml$/i;
+const action_manifest = /(?:^|\/)action\.ya?ml$/;
 
 class InvalidDeclaration extends Error {}
 
-function declarations(document, on_error) {
+function declarations(document, kind, on_error) {
   function decode(operation) {
     try { return operation(); }
     catch (error) { on_error(error); }
   }
-  const jobs = field(document, 'jobs') ?? {};
-  if (typeof jobs !== 'object' || Array.isArray(jobs)) throw new InvalidDeclaration('invalid workflow jobs');
   const references = {workflow:new Set(), action:new Set()};
   const sequences = new Set();
   function add(kind, uses) {
     if (typeof uses === 'string') references[kind].add(uses);
   }
-  const groups=new Set(Object.values(jobs));
-  const seen_steps=new Set();
-  for (const job of groups) decode(()=>add('workflow',field(job,'uses')));
-  groups.add(decode(()=>field(document,'runs')));
+  const groups = new Set(), seen_steps = new Set();
+  if (kind === 'workflow') {
+    const jobs = field(document,'jobs') ?? {};
+    if (typeof jobs !== 'object' || Array.isArray(jobs)) throw new InvalidDeclaration('invalid workflow jobs');
+    for (const job of Object.values(jobs)) groups.add(job);
+    for (const job of groups) decode(()=>add('workflow',field(job,'uses')));
+  } else {
+    const runs = field(document,'runs');
+    if (String(field(runs,'using') ?? '').toLowerCase() === 'composite') groups.add(runs);
+  }
   for (const group of groups) decode(()=>{
     const steps=field(group,'steps') ?? [];
     if (!Array.isArray(steps)) throw new InvalidDeclaration('invalid workflow steps');
@@ -182,7 +186,7 @@ export function workflow_evidence(source, get=github_object) {
   for (const side of ['new','old']) for (const caller of files) {
     const initial = read(caller, side);
     if (initial === null) continue;
-    const pending = [{path:caller, text:initial}];
+    const pending = [{path:caller, text:initial, kind:workflow_path.test(caller) ? 'workflow' : 'action'}];
     const visited = new Set(), diagnostics = new Set();
 
     function issue(path, reason) {
@@ -209,12 +213,13 @@ export function workflow_evidence(source, get=github_object) {
 
     while (pending.length) {
       const node = pending.pop();
-      if (visited.has(node.path)) continue;
-      visited.add(node.path);
+      const identity = node.kind + ':' + node.path;
+      if (visited.has(identity)) continue;
+      visited.add(identity);
       let refs;
       try {
         const text = node.text ?? read(node.path,side);
-        refs = declarations(load(text,{schema:FAILSAFE_SCHEMA}),error => previous_error(node.path,error));
+        refs = declarations(load(text,{schema:FAILSAFE_SCHEMA}),node.kind,error => previous_error(node.path,error));
       } catch (error) {
         previous_error(node.path,error);
         continue;
@@ -278,7 +283,7 @@ export function workflow_evidence(source, get=github_object) {
           continue;
         }
         include_root(caller,side,path,text);
-        if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,text,owner,revision});
+        if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,text,owner,revision,kind});
       }
     }
   }

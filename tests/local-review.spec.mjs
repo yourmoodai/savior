@@ -54,8 +54,18 @@ test('local review binds reusable workflow evidence to its caller and pinned blo
   assert.deepEqual(repaired.workflow_parse_errors,[{caller,side:'old',reason:'previous workflow is invalid YAML'}]);
 });
 test('workflow discovery uses the exact GitHub directory name',()=>{
-  const paths=['.github/WORKFLOWS/fixture.yml','.GitHub/workflows/example.yml','docs/workflows/pr.yml'];
+  const paths=['.github/WORKFLOWS/fixture.yml','.GitHub/workflows/example.yml','docs/workflows/pr.yml','fixtures/ACTION.YML'];
   const source={paths,available:paths,read:assert.fail};
+  assert.equal(workflow_evidence(source,assert.fail),source);
+});
+test('only workflow jobs and composite action steps declare dependencies',()=>{
+  const uses='yourmoodai/.github/actions/tool@'+'a'.repeat(40);
+  const documents={
+    '.github/workflows/check.yml':{runs:{using:'composite',steps:[{uses}]}},
+    'wrapper/action.yaml':{jobs:{check:{steps:[{uses}]}},runs:{using:'node24',steps:[{uses}]}},
+  };
+  const paths=Object.keys(documents);
+  const source={paths,available:paths,read:(name,side)=>side==='old'?null:JSON.stringify(documents[name])};
   assert.equal(workflow_evidence(source,assert.fail),source);
 });
 test('organization workflows expose nested composite implementations at their own pins',()=>{
@@ -89,7 +99,7 @@ test('an invalid previous action is evidence when the new pin repairs it',()=>{
   const old='a'.repeat(40), head='b'.repeat(40), action='actions/check/action.yml';
   const source={paths:[caller],available:[caller],read:(path,side)=>
     path===caller ? 'jobs:\n  ci:\n    steps:\n      - uses: '+owner+'/actions/check@'+(side==='old'?old:head) : null};
-  for(const previous of ['runs: [','runs: {steps: {invalid: mapping}}']) {
+  for(const previous of ['runs: [','runs: {using: composite, steps: {invalid: mapping}}']) {
     const objects=new Map();
     for(const [revision,content] of [[old,previous],[head,'runs: {using: composite, steps: []}']]) {
       const bytes=Buffer.from(content), oid=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
@@ -125,7 +135,7 @@ test('relative actions report their literal workspace path without guessing chec
 test('ambiguous checkout arguments do not hide the pinned action implementation',()=>{
   const caller='.github/workflows/ci.yml', org='yourmoodai/.github', sha='1'.repeat(40);
   const uses=org+'/actions/checkout@'+sha, manifest='actions/checkout/action.yml';
-  const body='runs: {steps: []}', oid=createHash('sha1').update('blob '+body.length+'\0'+body).digest('hex');
+  const body='runs: {using: composite, steps: []}', oid=createHash('sha1').update('blob '+body.length+'\0'+body).digest('hex');
   const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?null:
     JSON.stringify({jobs:{ci:{steps:[{uses,with:{ref:'main',Ref:'other'}}]}}})};
   const result=workflow_evidence(source,key=>{
@@ -168,7 +178,7 @@ test('verified missing targets preserve independent side membership',()=>{
   const previous='a'.repeat(40), current='b'.repeat(40), org='yourmoodai/.github';
   const uses=side=>org+'/actions/'+(side==='old'?'missing@'+previous:'check//@'+current);
   const source={paths,available:paths,read:(_,side)=>JSON.stringify({jobs:{ci:{steps:[{uses:uses(side)}]}}})};
-  const calls=[], text='runs: {steps: []}', oid=createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
+  const calls=[], text='runs: {using: composite, steps: []}', oid=createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
   const manifest={path:'actions/check/action.yml',type:'blob',mode:'100644',sha:oid,size:text.length};
   const result=workflow_evidence(source,key=>{
     calls.push(key);
@@ -196,7 +206,7 @@ test('retained nested declarations stay readable on both sides at the old lookup
   const steps=side=>[...(side==='old'?Array.from({length:12},(_,i)=>i.toString(16).padStart(40,'0')):[]),parent]
     .map(pin=>({uses:org+'/actions/test@'+pin}));
   const source={paths:[caller],available:[caller],read:(_,side)=>JSON.stringify({jobs:{ci:{steps:steps(side)}}})};
-  const leaf='runs: {steps: []}', nested='runs: {steps: [{uses: '+org+'/actions/test@'+child+'}]}';
+  const leaf='runs: {using: composite, steps: []}', nested='runs: {using: composite, steps: [{uses: '+org+'/actions/test@'+child+'}]}';
   const id=text=>createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
   const result=workflow_evidence(source,key=>{
     if (key.startsWith('commits/')) {const sha=key.slice(8);return {sha,tree:{sha}};}
@@ -216,14 +226,15 @@ test('retained nested declarations stay readable on both sides at the old lookup
 });
 test('required transitive manifests stop within the remote call budget',()=>{
   const caller='.github/workflows/pr.yml', repo='yourmoodai/.github', sha='d'.repeat(40);
-  const ref=i=>'runs: {steps: [{uses: '+repo+'/actions/a'+i+'@'+sha+'}]}';
+  const uses=i=>repo+'/actions/a'+i+'@'+sha;
+  const ref=i=>'runs: {using: composite, steps: [{uses: '+uses(i)+'}]}';
   const rows=[], blobs=new Map();
   for(let i=0;i<80;i++) {
     const text=ref(i+1), oid=createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
     rows.push({path:'actions/a'+i+'/action.yml',type:'blob',mode:'100644',sha:oid,size:text.length});
     blobs.set(oid,{encoding:'base64',content:Buffer.from(text).toString('base64')});
   }
-  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?ref(0):null};
+  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?JSON.stringify({jobs:{ci:{steps:[{uses:uses(0)}]}}}):null};
   let calls=0;
   assert.throws(()=>workflow_evidence(source,key=>{
     calls++;
@@ -235,7 +246,7 @@ test('required transitive manifests stop within the remote call budget',()=>{
 });
 test('declared aliases at distinct paths charge the mandatory packet on either side',()=>{
   const caller='.github/workflows/pr.yml', sha='f'.repeat(40), repo='yourmoodai/.github';
-  const body='runs: {steps: []}\n#'+'a'.repeat(150000);
+  const body='runs: {using: composite, steps: []}\n#'+'a'.repeat(150000);
   const oid=createHash('sha1').update('blob '+body.length+'\0'+body).digest('hex');
   const paths=Array.from({length:8},(_,i)=>'actions/a'+i);
   const declaration=JSON.stringify({jobs:{ci:{steps:paths.map(p=>({uses:repo+'/'+p+'@'+sha}))}}});
