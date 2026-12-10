@@ -49,9 +49,11 @@ async function publish_local_readiness({github,context,pr,target,url,expected_ur
   assert_approval(reviews,target,stamp);
   if (run) {
     const {data:current}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:run.id});
-    if (current.id!==run.id || current.run_attempt!==run.run_attempt ||
-        current.head_sha!==target.base || current.display_title!==run.display_title)
-      throw Object.assign(Error('native checks belong to a superseded validation attempt'),{code:'stale_validation_attempt'});
+    const same_revision=current.id===run.id && current.head_sha===target.base && current.display_title===run.display_title;
+    if (!same_revision || current.run_attempt!==run.run_attempt) {
+      const newer_attempt=same_revision && Number.isSafeInteger(current.run_attempt) && current.run_attempt>run.run_attempt && current.run_attempt;
+      throw Object.assign(Error('native checks belong to a superseded validation attempt'),{code:'stale_validation_attempt',newer_attempt});
+    }
   }
   const {data}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:target.head,per_page:100});
   const status=data.statuses.find(row=>row.context===context_name);

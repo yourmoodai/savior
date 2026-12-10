@@ -72,7 +72,7 @@ module.exports = async function reconcile({github, context, core}) {
     const {data} = await github.rest.repos.getCombinedStatusForRef({...context.repo, ref:pr.head.sha, per_page:100});
     let status = data.statuses.find(row=>row.context === 'pr readiness');
     const dispatch_failed = 'local validation dispatch failed for '+pr.base.sha+'; retry from the local reviewer';
-    const pending_local = status?.state==='pending' &&
+    const dispatch_reservation = () => status?.state==='pending' &&
       /^dispatching validation for local review ([1-9]\d*)(?: on ([a-f0-9]{40}))?$/.exec(status.description);
     async function still_current(expected) {
       const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
@@ -80,16 +80,13 @@ module.exports = async function reconcile({github, context, core}) {
       return current && current.id===expected.id && current.state===expected.state &&
         current.target_url===expected.target_url && current.description===expected.description;
     }
-    async function revoke_success(description) {
-      if (status?.state !== 'success') return;
-      const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
-      const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
-      if (fresh?.state === 'success' && fresh.target_url === status.target_url && fresh.id === status.id &&
-          fresh.description === status.description) {
-        const written=await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',
-          description,target_url:status.target_url});
-        status=written?.data || {...status,state:'pending',description};
-      }
+    async function revoke_success(description,target_url=status?.target_url) {
+      if (!status || (status.state!=='success' && target_url===status.target_url)) return true;
+      if (!await still_current(status)) return false;
+      const pending={...context.repo,sha:pr.head.sha,context:'pr readiness',state:'pending',description,target_url};
+      const written=await github.rest.repos.createCommitStatus(pending);
+      status=written?.data || pending;
+      return true;
     }
     const status_local_id=/^required checks passed with local review ([1-9]\d*)$/.exec(status?.description)?.[1];
     function approval_missing(id,attempt,local_id=status_local_id) {
@@ -142,6 +139,7 @@ module.exports = async function reconcile({github, context, core}) {
           related.some(run=>blocks_replacement(run,true))) return;
       if (!explicit_retry && changes_requested &&
           (await receipt.current_verdict({github,context,pr}))?.state==='CHANGES_REQUESTED') return;
+      const pending_local=dispatch_reservation();
       if (pending_local && pending_local[2]===pr.base.sha) {
         if (!(Date.now()-Date.parse(status.created_at)>120_000)) return;
         if (!signal && !explicit_retry) {
@@ -177,8 +175,9 @@ module.exports = async function reconcile({github, context, core}) {
     }
     const obsolete_owner=owner && related.some(run=>run.id === Number(owner[1]) && !current(run));
     if (owner && latest && (latest.id>Number(owner[1]) ||
-        (latest.id===Number(owner[1]) && latest.run_attempt>Number(owner[2]))))
-      await revoke_success('native checks require current validation');
+        (latest.id===Number(owner[1]) && latest.run_attempt>Number(owner[2])))) {
+      if (!await revoke_success('native checks require current validation',run_prefix+latest.id+'/attempts/'+latest.run_attempt)) return;
+    }
     if (policy.authorized && owner && !obsolete_owner && (Number(owner[1]) > (latest?.id || 0) ||
         (Number(owner[1]) === latest?.id && (Number(owner[2]) > latest.run_attempt || status.state==='success')))) {
       try {
@@ -186,7 +185,8 @@ module.exports = async function reconcile({github, context, core}) {
         if (observed.path === '.github/workflows/pr-validation.yml' && observed.event === 'workflow_dispatch' &&
             observed.head_branch === 'main' && current(observed)) {
           if (observed.run_attempt < Number(owner[2])) throw Error('newer attempt is not visible yet');
-          if (observed.run_attempt>Number(owner[2])) await revoke_success('native checks require current validation');
+          if (observed.run_attempt>Number(owner[2]) &&
+              !await revoke_success('native checks require current validation',run_prefix+observed.id+'/attempts/'+observed.run_attempt)) return;
           if (observed.id!==latest?.id || observed.run_attempt>=latest.run_attempt) latest=observed;
         }
       } catch (error) {
@@ -221,6 +221,7 @@ module.exports = async function reconcile({github, context, core}) {
       }
     }
     const failed = local_id && latest.status==='completed' && latest.conclusion!=='success';
+    const pending_local=dispatch_reservation();
     const reservation = policy.authorized && !changes_requested && status?.target_url===reservation_url &&
       pending_local && (!pending_local[2] || pending_local[2]===pr.base.sha) && pending_local[1];
     const expired = reservation && Date.now()-Date.parse(status.created_at)>120_000;
@@ -231,7 +232,8 @@ module.exports = async function reconcile({github, context, core}) {
     }
     const awaiting_dispatch = policy.authorized && reserved && status.target_url === url;
     const same_run=latest && owner && Number(owner[1])===latest.id && Number(owner[2])<=latest.run_attempt;
-    const owns_readiness=same_run || (status?.target_url===pr_url && status.state==='pending');
+    const human_retry=latest && policy.reviewed_at>Date.parse(latest.created_at) && !signal;
+    const owns_readiness=same_run || (latest && status?.target_url===url) || (status?.target_url===pr_url && status.state==='pending');
     let wait_for_checks=false;
     if (policy.authorized && latest && owns_readiness && !changes_requested && approval_id &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
@@ -242,15 +244,16 @@ module.exports = async function reconcile({github, context, core}) {
         verified=gate?.conclusion==='success' && await publish_local_readiness({github,context,pr,
           target:{head:pr.head.sha,base:pr.base.sha},url,expected_url:status.target_url,run:latest});
         if (!verified && verify_success) await revoke_success('current approval requires verification');
-        wait_for_checks=latest.status!=='completed' || (!local_id && gate && !explicit_retry);
+        wait_for_checks=latest.status!=='completed' || (!local_id && gate && !explicit_retry && !human_retry);
       } catch (error) {
         core.warning('local approval unavailable: '+error.message);
         if (error.code==='stale_validation_attempt') {
-          await revoke_success('native checks require current validation');
+          const target=error.newer_attempt ? run_prefix+latest.id+'/attempts/'+error.newer_attempt : status.target_url;
+          await revoke_success('native checks require current validation',target);
           return;
         }
         if (verify_success) await revoke_success('current approval requires verification');
-        if (!explicit_retry || latest.status!=='completed') return;
+        if ((!explicit_retry && !human_retry) || latest.status!=='completed') return;
       }
       if (verified) {
         if (local_id && explicit_retry && latest.status==='completed') await dispatch_validation(undefined,url);
@@ -284,13 +287,13 @@ module.exports = async function reconcile({github, context, core}) {
         check = await continuation({github,context,pr,reviews,runs:related,title,retry});
       } catch (error) {
         core.warning('local continuation unavailable: '+error.message);
-        if (!explicit_retry && (signal || latest)) return;
+        if (!explicit_retry && !human_retry && (signal || latest)) return;
       }
     }
     if (signal && signal!==check) return;
     if (awaiting_dispatch && explicit_retry && !check) { await request_replacement(); return; }
     // A new human approval can authorize one retry; polling cannot spend in a loop.
-    const fresh_approval = latest && policy.reviewed_at > Date.parse(latest.created_at) && status?.state !== 'success';
+    const fresh_approval = human_retry && status?.state !== 'success';
     if (latest && ((!check && !requested && !fresh_approval) || latest.status !== 'completed')) return;
     await dispatch_validation(check,reservation_url);
 

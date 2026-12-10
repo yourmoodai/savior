@@ -575,8 +575,9 @@ test('a local verdict arriving before, during or after tests uses the same valid
       assert.equal(f.statuses.at(-1).description,'confirming missing validation owner for '+f.pr.base.sha);
       continue;
     }
-    const url='https://github.com/org/repo/actions/runs/12/attempts/1';
+    let url='https://github.com/org/repo/actions/runs/12/attempts/1';
     f.runs.push({id:12,run_attempt:1,head_sha:f.pr.base.sha,status:state,
+      path:'.github/workflows/pr-validation.yml',event:'workflow_dispatch',head_branch:'main',
       display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`});
     f.statuses.push({context:'pr readiness',state:'pending',target_url:url});
     for (const conclusion of [null,'failure','skipped','cancelled','success']) {
@@ -644,11 +645,14 @@ test('a local verdict arriving before, during or after tests uses the same valid
       f.github.rest.actions.getWorkflowRun=async()=>({data:{...run,run_attempt:2,conclusion:'failure'}});
       f.core.warning=()=>{};
       await reconcile(f);
-      assert.equal(f.statuses.at(-1).state,'pending');
-      const writes_after_revoke=f.statuses.length;
-      await reconcile(f);
-      assert.equal(f.statuses.length,writes_after_revoke);
+      assert.equal(f.statuses.at(-1).state,'failure');
+      assert.equal(f.statuses.at(-1).target_url,rerun_url);
       f.github.rest.actions.getWorkflowRun=direct;
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'failure');
+      assert.equal(f.statuses.at(-1).target_url,rerun_url);
+      f.runs[0]={...run,id:13};
+      url=url.replace('/12/','/13/');
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'success');
     }
@@ -697,7 +701,7 @@ test('a local verdict arriving before, during or after tests uses the same valid
       assert.equal(f.dispatches.length,1);
       f.runs[0].display_title=f.runs[0].display_title.replace(' local 77','');
       f.reviews.push({id:7,user:{type:'Bot',login:'github-actions[bot]'},state:'APPROVED',commit_id:f.pr.head.sha,
-        body:`<!-- savior-assessment:${f.pr.head.sha}:${f.pr.base.sha}:12:1 -->`});
+        body:`<!-- savior-assessment:${f.pr.head.sha}:${f.pr.base.sha}:${f.runs[0].id}:1 -->`});
       f.statuses.push({context:'pr readiness',state:'success',description:'required checks passed',target_url:url});
       const get_run=f.github.rest.actions.getWorkflowRun;
       f.github.rest.actions.getWorkflowRun=async()=>({data:{...f.runs[0],run_attempt:2,
@@ -723,6 +727,11 @@ test('a local verdict arriving before, during or after tests uses the same valid
       assert.equal(f.statuses.at(-1).state,'pending');
       assert.deepEqual(f.dispatches.map(row=>row.inputs.local_check_id),[undefined,undefined]);
       f.context.payload.inputs={};
+      Object.assign(f.runs[0],{created_at:'2026-12-02T00:00:00Z',conclusion:'failure'});
+      f.reviews.push({id:10,user:{id:101,type:'User',login:'another-maintainer'},state:'APPROVED',
+        submitted_at:'2026-12-03T00:00:00Z',commit_id:f.pr.head.sha});
+      await reconcile(f);
+      assert.deepEqual(f.dispatches.map(row=>row.inputs.local_check_id),[undefined,undefined,undefined]);
     }
     f.reviews[0].state='DISMISSED';
     await reconcile(f);
