@@ -38,55 +38,22 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
-env:
-  VALIDATION_PR: ${{ inputs.pr_number }}
-  VALIDATION_HEAD: ${{ inputs.head_sha }}
-  VALIDATION_BASE: ${{ inputs.base_sha }}
-  VALIDATION_TEST: ${{ inputs.test_sha }}
 jobs:
-  check:
-    if: inputs.test_sha != '' || github.ref == 'refs/heads/main'
-    timeout-minutes: 15
+  incomplete-test:
+    if: inputs.test_sha != '' && inputs.pr_number == ''
     runs-on: ubuntu-24.04
+    permissions: {}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.test_sha || github.sha }}
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12.16'
-      - name: validate pull request context
-        id: context
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release/pr_context.py
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: 1.100.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: commit-check-ubuntu-24.04-${{ runner.arch }}
-          save-if: ${{ inputs.test_sha == '' }}
-          cache-on-failure: true
-      - run: cargo test --locked -p commit_check
-      - name: check new commits
-        env:
-          BASE_SHA: ${{ steps.context.outputs.base }}
-          HEAD_SHA: ${{ steps.context.outputs.head }}
-          POLICY_BASE: cde250554fee48e5d231054c666426b7aa24d291
-        run: |
-          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = 0000000000000000000000000000000000000000 ]; then
-            BASE_SHA="$POLICY_BASE"
-          fi
-          # Published bootstrap history predates this check.
-          if git merge-base --is-ancestor "$BASE_SHA" "$POLICY_BASE" && git merge-base --is-ancestor "$POLICY_BASE" "$HEAD_SHA"; then
-            BASE_SHA="$POLICY_BASE"
-          fi
-          cargo run --locked --quiet -p commit_check -- --range "$BASE_SHA" "$HEAD_SHA"
-      - name: check pull request title
-        if: steps.context.outputs.pr_number != ''
-        env:
-          PR_TITLE: ${{ steps.context.outputs.title }}
-        run: printf '%s\n' "$PR_TITLE" | cargo run --locked --quiet -p commit_check
+      - run: |
+          echo "::error::test_sha requires pr_number, head_sha and base_sha"
+          exit 1
+  check:
+    if: (inputs.test_sha != '' && inputs.pr_number != '') || (inputs.test_sha == '' && github.ref == 'refs/heads/main')
+    uses: yourmoodai/.github/.github/workflows/pr.yml@a450624ba690c3f51252626661c8438a396bc4e8
+    with:
+      suite: commits
+      revision: ${{ inputs.test_sha || github.sha }}
+      pr-number: ${{ inputs.test_sha && inputs.pr_number || '' }}
+      head: ${{ inputs.head_sha }}
+      base: ${{ inputs.base_sha }}
+      policy-base: cde250554fee48e5d231054c666426b7aa24d291
