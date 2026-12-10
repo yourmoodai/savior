@@ -39,13 +39,21 @@ permissions:
   contents: read
   pull-requests: read
 jobs:
+  incomplete-test:
+    if: inputs.test_sha != '' && inputs.pr_number == ''
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::test_sha requires pr_number, head_sha and base_sha"
+          exit 1
   check:
-    if: inputs.test_sha != '' || github.ref == 'refs/heads/main'
+    if: (inputs.test_sha != '' && inputs.pr_number != '') || (inputs.test_sha == '' && github.ref == 'refs/heads/main')
     uses: yourmoodai/.github/.github/workflows/pr.yml@a450624ba690c3f51252626661c8438a396bc4e8
     with:
       suite: commits
       revision: ${{ inputs.test_sha || github.sha }}
-      pr-number: ${{ inputs.pr_number }}
+      pr-number: ${{ inputs.test_sha && inputs.pr_number || '' }}
       head: ${{ inputs.head_sha }}
       base: ${{ inputs.base_sha }}
       policy-base: cde250554fee48e5d231054c666426b7aa24d291
