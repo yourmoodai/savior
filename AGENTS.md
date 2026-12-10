@@ -23,8 +23,8 @@ See [README.md](README.md) for setup and [the architecture decision](docs/adr/00
 ## Completion and CI repair
 
 - For maintainer work, prioritize time to actionable feedback in CI and locally.
-  Start the requested local review alongside CI and act on findings as soon as
-  they are posted. Reproduce and fix them while independent tests run, then
+  Act on review findings as soon as they are posted.
+  Reproduce and fix them while independent tests run, then
   request review on the repaired revision. Treat CI timeouts and the ten-minute
   local review TTL as upper bounds. Required checks still gate the merge.
 - Define observable acceptance gates before editing, including the execution
@@ -58,11 +58,16 @@ instructions and literature alone do not guarantee correctness.
 
 ## Operator-requested local PR review
 
-When asked to review a same-repository PR from a maintainer session, prefer
-`profile-router npm run review:local -- <pr> <agent>` from a clean checkout
-of the PR's exact `main` base. Use the requested provider and authorized
-profile. The command checks the signed-in GitHub user's Maintain or Admin
-permission and can publish the App verdict before, during, or after CI.
+Use hosted code review by default, including for maintainer-authored PRs.
+If it pauses, surface the reason and the available hosted retry. A hosted
+review is verified when its verdict is published for the current base and
+head and readiness accepts it.
+
+When the operator explicitly requests local review for a specific
+same-repository PR, run `profile-router npm run review:local -- <pr> <agent>`
+from a clean checkout of the PR's exact `main` base. Use the requested
+provider and authorized profile. The command checks the GitHub user's
+Maintain or Admin permission and can publish the App verdict at any point in CI.
 Forks use hosted review. Automated validation continues to run on its usual
 triggers and requires the applicable checks to pass.
 
