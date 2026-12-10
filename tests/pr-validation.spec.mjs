@@ -104,11 +104,12 @@ test('native checks accept an independently published local verdict while hosted
   const check={id:19,app:{id:receipt.app_id},name:receipt.check_name,head_sha:target.head,status:'completed',conclusion:'success',
     external_id:receipt.maintainer_receipt_id(pull,user,'c'.repeat(64)),output:{text:'verified report'}};
   const review={id:3,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:target.head,body:receipt.marker(check)};
+  const reviews=[review];
   const statuses=[{context:'pr readiness',state:'pending',target_url:'https://github.com/owner/repo/actions/runs/42/attempts/1'}];
   const github={rest:{pulls:{get:async()=>({data:pull}),listReviews:'reviews'},actions:{listJobsForWorkflowRunAttempt:'jobs'},checks:{get:async()=>({data:check}),listForRef:'checks'},
     repos:{getCollaboratorPermissionLevel:async()=>({data:{role_name:'admin',user}}),
       getCombinedStatusForRef:async()=>({data:{statuses:[statuses.at(-1)]}}),createCommitStatus:async s=>statuses.push(s)}},
-    paginate:async api=>api==='reviews'?[review]:api==='jobs'?[]:[check]};
+    paginate:async api=>api==='reviews'?reviews:api==='jobs'?[]:[check]};
   const results={commits:{result:'success'},admission:{result:'success'},unit_tests:{result:'success'}};
   const args={github,context:{...context,ref:'refs/heads/main',payload:{repository:repo}},core:{warning:assert.fail},binding:target,results};
   await execute({...args,phase:'checks'});
@@ -134,11 +135,37 @@ test('native checks accept an independently published local verdict while hosted
   github.paginate=async(api,params)=>api==='runs'?runs:api==='comments'?comments:pages(api,params);
   await interrupt.verify(control);
   assert.equal(outputs.group,'hosted-code-review-42-2');
+  const permission=github.rest.repos.getCollaboratorPermissionLevel;
+  github.rest.repos.getCollaboratorPermissionLevel=async()=>({data:{role_name:'read',user}});
+  assert.equal(await receipt.current_verdict({...control,pr:pull}),undefined);
+  const missing=async()=>{throw Object.assign(Error('not found'),{status:404});};
+  github.rest.repos.getCollaboratorPermissionLevel=missing;
+  assert.equal(await receipt.current_verdict({...control,pr:pull}),undefined);
+  github.rest.repos.getCollaboratorPermissionLevel=permission;
+  const direct_id=check.external_id;
+  check.external_id=receipt.receipt_id(pull,7,'c'.repeat(64));
+  github.rest.actions.getArtifact=async()=>({data:{expired:true}});
+  assert.equal(await receipt.current_verdict({...control,pr:pull}),undefined);
+  github.rest.actions.getArtifact=missing;
+  assert.equal(await receipt.current_verdict({...control,pr:pull}),undefined);
+  github.rest.actions.getArtifact=async()=>{throw Object.assign(Error('gateway unavailable'),{status:503});};
+  await assert.rejects(receipt.current_verdict({...control,pr:pull}),/gateway unavailable/);
+  check.external_id=direct_id;
+  const hosted={id:4,user:{id:11,type:'Bot',login:'github-actions[bot]'},state:'CHANGES_REQUESTED',commit_id:target.head};
+  reviews.push(hosted);
+  delete outputs.group;
+  await interrupt.verify(control);
+  assert.equal(outputs.group,undefined);
+  assert.equal(await receipt.current_verdict({...control,pr:pull}),undefined);
+  reviews.push({...hosted,id:5,state:'APPROVED'});
+  assert.equal((await receipt.current_verdict({...control,pr:pull})).state,'APPROVED');
   review.html_url='https://example.test/review/3';
   await interrupt.update_notice(control);
   await interrupt.update_notice(control);
   assert.deepEqual(edits,[90]);
   assert.match(prompt.body,/approved this commit/);
+  assert.ok(prompt.body.startsWith(`<!-- savior-local-review-notice:${target.base}:${target.head} -->`));
+  assert.ok(!comments.some(c=>c.user.type === 'Bot' && c.body.startsWith(`<!-- savior-cost-notification:${target.head} -->`)));
   review.state='CHANGES_REQUESTED';
   check.conclusion='failure';
   await interrupt.verify(control);
@@ -263,6 +290,10 @@ test('affected native tests fail broad for unknown files, renames and truncated 
   const {native_suite}=require('../tools/ci/pr_validation.cjs');
   for (const [paths,suite] of [
     [['docs/design.md','site/a.html'],'none'],
+    [['.github/workflows/dependabot-notice.yml','tests/workflow-policy.spec.mjs'],'none'],
+    [['.github/workflows/pr-validation.yml','tools/ci/pr_controller.cjs','tests/pr-controller.spec.mjs'],'none'],
+    [['.github/workflows/pr-unit-tests.yml'],'workspace'],
+    [['.github/workflows/pr-validation.yml','crates/core/src/lib.rs'],'workspace'],
     [['crates/network/src/lib.rs','docs/design.md'],'network'],
     [['crates/network/src/lib.rs','Cargo.lock'],'workspace'],
     [['unknown'],'workspace'],[['crates/core/src/lib.rs'],'workspace'],
