@@ -1,0 +1,4 @@
+{
+  "extends": "./plugin.json",
+  "files": ["../.cache/host-types/composer_2_1_337/claude-code.d.ts"]
+}
