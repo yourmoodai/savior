@@ -1,4 +1,7 @@
 import {execFileSync} from 'node:child_process';
+import {closeSync,mkdtempSync,openSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import approval from '../adversarial_reviewer/approval.cjs';
 import receipt from './receipt.cjs';
@@ -16,6 +19,20 @@ export function list(path,key) {
   return pages.flatMap(page=>key ? page[key] : page);
 }
 const download=id=>gh(['api',prefix+'/actions/artifacts/'+id+'/zip']);
+export function report_findings(archive,head,quote_id) {
+  if (archive.length>64_000_000) throw Error('oversized review artifact'); // 64 MB
+  const dir=mkdtempSync(join(tmpdir(),'savior-review-report-'));
+  try {
+    const path=join(dir,'report.zip');
+    writeFileSync(path,archive,{mode:0o600});
+    const fd=openSync(path,'r');
+    try {
+      const script=fileURLToPath(new URL('report.py',import.meta.url));
+      return JSON.parse(execFileSync('python3',[script,head,quote_id],
+        {stdio:[fd,'pipe','pipe'],maxBuffer:64_000_000,timeout:120_000}));
+    } finally { closeSync(fd); }
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+}
 export function cancelled_before_inference(run,jobs) {
   if (run.status!=='completed' || run.conclusion!=='cancelled' || run.run_attempt!==1) return false;
   const verdict=jobs.filter(j=>['review / adversarial verdict','review / code review'].includes(j.name));
@@ -71,9 +88,7 @@ export function review_evidence(pr, maintainer, pages=list) {
           cancelled_before_inference(run,pages('/actions/runs/'+run.id+'/attempts/1/jobs?per_page=100','jobs'))) continue;
       const reports=history.filter(a=>!a.expired);
       if (reports.length!==1 || reports[0].size_in_bytes>64_000_000) throw Error('missing or ambiguous previous assessment');
-      const script=fileURLToPath(new URL('report.py',import.meta.url));
-      const findings=JSON.parse(execFileSync('python3',[script,head,quote_id],
-        {input:download(reports[0].id),maxBuffer:64_000_000,timeout:120_000}));
+      const findings=report_findings(download(reports[0].id),head,quote_id);
       for (const item of findings) {
         const path=item.file.replace(/:\d+$/,'');
         const claim={path,title:item.title,details:item.details,evidence:item.evidence,side:item.source_side};

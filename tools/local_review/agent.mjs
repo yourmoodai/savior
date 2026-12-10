@@ -13,7 +13,7 @@ const rows = properties => ({type:'array',items:{type:'object',properties,requir
 const schema = {type:'object', properties:{
   receipt:{type:'string'}, receipts:{type:'array',items:{type:'string'}},
   groups:{type:'array',items:{type:'array',items:{type:'string'}}},
-  request:{...rows(strings(['path','side'])),maxItems:context_request_limit},
+  request:{...rows(strings(['path','side','reason'])),maxItems:context_request_limit},
   verdict:{type:'string',enum:['approve','changes_requested','incomplete']},
   coverage:rows(strings(['path','reason'])),
   prior:rows({id:{type:'integer'},...strings(['status','reason'])}),
@@ -67,16 +67,29 @@ export function agy_session(input, instructions) {
   return {stdin,receipts};
 }
 
-export function agy_assessment(output, receipts) {
-  const results = output.trim().split('\n').map(parse_output).filter(e=>e.event==='result').map(e=>e.result);
+export function agy_assessment(output, receipts, conversation) {
+  const events = output.trim().split('\n').map(parse_output);
+  const results = events.filter(e=>e.event==='result').map(e=>e.result);
   if (results.length!==receipts.length+1 || results.some(r=>r?.status!=='SUCCESS'))
     throw Error('agy did not complete the review');
   const report = results.at(-1).structured_output;
   if (!report || typeof report!=='object' || Array.isArray(report)) throw Error('agy returned no structured assessment');
-  if (receipts.length && (results.some((r,i)=>r.num_turns!==i+1) ||
+  const offset=conversation?.turns ?? 0;
+  if ((conversation || receipts.length) && results.some((r,i)=>r.num_turns!==offset+i+1))
+    throw Error('agy review turn mismatch');
+  if (receipts.length && (
       receipts.some((id,i)=>results[i].structured_output?.receipt!==id) ||
       !Array.isArray(report.receipts) || report.receipts.length!==receipts.length ||
       receipts.some((id,i)=>report.receipts[i]!==id))) throw Error('agy review evidence receipt mismatch');
+  if (conversation) {
+    const init=events.filter(e=>e.event==='init');
+    const id=init[0]?.conversation_id;
+    if (init.length!==1 || typeof id!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) ||
+        (conversation.id && conversation.id!==id) || results.some(r=>r.conversation_id!==id))
+      throw Error('agy review conversation mismatch');
+    conversation.id=id;
+    conversation.turns=results.at(-1).num_turns;
+  }
   return report;
 }
 
@@ -106,11 +119,16 @@ export function agent(name='agy',model=process.env.SAVIOR_REVIEW_MODEL) {
     if (name!=='agy' || Buffer.byteLength(input)<=evidence_part_bytes) return 1;
     return 1+Math.ceil(Buffer.byteLength(input.slice(instructions.length+1))/evidence_part_bytes);
   }
-  function infer(input, instructions, timeout) {
+  function infer(input, instructions, timeout, conversation) {
     const cwd = mkdtempSync(join(tmpdir(),'savior-review-'));
     try {
       const session = name==='agy' ? agy_session(input,instructions) : null;
-      const result = spawnSync(name,args,{cwd,env,input:session?.stdin ?? input,encoding:'utf8',timeout,killSignal:'SIGKILL',maxBuffer:2_000_000});
+      const command=[...args];
+      if (session && conversation?.id) {
+        command[command.indexOf('--json-schema')+1]=JSON.stringify({...schema,required:['receipt']});
+        command.push('--conversation',conversation.id);
+      }
+      const result = spawnSync(name,command,{cwd,env,input:session?.stdin ?? input,encoding:'utf8',timeout,killSignal:'SIGKILL',maxBuffer:2_000_000});
       if (result.error || result.status!==0) {
         if (result.error?.code==='ETIMEDOUT') throw Error('review incomplete: ten-minute inference deadline reached');
         if (/failed to authenticate|authentication required/i.test(result.stdout+' '+result.stderr))
@@ -118,10 +136,10 @@ export function agent(name='agy',model=process.env.SAVIOR_REVIEW_MODEL) {
         throw Error(name+' review failed ('+(result.error?.code || result.status)+')');
       }
       const output = result.stdout;
-      if (session) return agy_assessment(output,session.receipts);
+      if (session) return agy_assessment(output,session.receipts,conversation);
       const raw = output.trim().replace(/^\x60\x60\x60(?:json)?\s*\n([\s\S]*?)\n\x60\x60\x60$/,'$1');
       return parse_output(raw);
     } finally { rmSync(cwd,{recursive:true,force:true}); }
   }
-  return {name,identity,infer,turns};
+  return {name,identity,infer,turns,resume:name==='agy'};
 }
