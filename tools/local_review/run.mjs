@@ -1,6 +1,7 @@
 import {pathToFileURL} from 'node:url';
 import {agent} from './agent.mjs';
 import {assess} from './assess.mjs';
+import {review_history} from './history.mjs';
 import {snapshot,git} from './source.mjs';
 import {get,gh,list,review_evidence} from './evidence.mjs';
 import {app_client} from './github.mjs';
@@ -25,6 +26,11 @@ function review_summary(result, pr) {
     const item=`\n\n- [${plain(finding.path)}:${finding.line}](<${url}>) — ${plain(finding.reason)}`;
     if (Buffer.byteLength(summary+item)>60_000) return summary+'\n\nThe full report contains the remaining findings.';
     summary+=item;
+  }
+  if (result.prior.length) {
+    const lines=result.prior.map(row=>`- ${row.id}. ${row.status} — ${plain(row.reason)}`);
+    const decisions='\n\n<details><summary>Prior findings checked</summary>\n\n'+lines.join('\n')+'\n\n</details>';
+    if (Buffer.byteLength(summary+decisions)<=60_000) summary+=decisions;
   }
   return summary;
 }
@@ -101,8 +107,13 @@ async function main() {
         throw Error('maintainer permission changed');
     } else evidence.revalidate();
   }
-  const check=await complete({pr,agent:reviewer,evidence,existing:checks(),checks,write:app_client.bind(null,true),refresh,
-    inspect:()=>assess(snapshot(pr),evidence.claims(),reviewer.infer,console.info,{turns:reviewer.turns}),reviews:()=>list(path+'/reviews?per_page=100')});
+  const reviews=()=>list(path+'/reviews?per_page=100');
+  const check=await complete({pr,agent:reviewer,evidence,existing:checks(),checks,write:app_client.bind(null,true),refresh,reviews,
+    inspect:()=>{
+      const history=reviews();
+      return assess(snapshot(pr),evidence.claims(history),reviewer.infer,console.info,
+        {turns:reviewer.turns,history:review_history(pr,history)});
+    }});
   console.log(check.output.summary,check.html_url);
   if (check.conclusion!=='success') process.exitCode=1;
   await refresh();
