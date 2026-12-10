@@ -62,7 +62,7 @@ export function review_evidence(pr, maintainer, pages=list) {
     if (run_base(artifact,run,target)) records.push({artifact,run,head,quote_id,base:cost_run(artifact,run,target)});
   }
   const record=records.find(r=>r.artifact.name.startsWith(name) && r.base===pr.base.sha);
-  function claims() {
+  function claims(reviews=pages('/pulls/'+pr.number+'/reviews?per_page=100')) {
     const rows=new Map();
     for (const {run,head,quote_id} of records) {
       const history=pages('/actions/runs/'+run.id+'/artifacts?per_page=100','artifacts')
@@ -80,7 +80,6 @@ export function review_evidence(pr, maintainer, pages=list) {
         rows.set(JSON.stringify(claim),claim);
       }
     }
-    const reviews=pages('/pulls/'+pr.number+'/reviews?per_page=100');
     for (const claim of outstanding_findings(pr,reviews,id=>get('/check-runs/'+id)))
       rows.set(JSON.stringify(claim),claim);
     return [...rows.values()].map((row,i)=>({...row,id:i+1}));
