@@ -111,7 +111,14 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
         grouping_allowed:evidence.grouping_allowed && round===0});
       const field=',"review_history":';
       const history=fit_history(options.history || [],packet_limit-Buffer.byteLength(prompt)-field.length);
-      return history ? prompt.slice(0,-1)+field+JSON.stringify(history)+'}' : prompt;
+      if (!history) return prompt;
+      const required_turns=turns(prompt,instructions);
+      while (history.newest_first.length) {
+        const expanded=prompt.slice(0,-1)+field+JSON.stringify(history)+'}';
+        if (turns(expanded,instructions)<=required_turns) return expanded;
+        history.newest_first.pop();
+      }
+      return prompt;
     }
     if (whole && Buffer.byteLength(input(0))>packet_limit && evidence.grouping_allowed) {
       evidence.planning_only=true;

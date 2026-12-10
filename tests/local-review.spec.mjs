@@ -300,6 +300,21 @@ test('oversize source copies require a plan, and an oversize diff stops before i
   await assert.rejects(assess({...tree,patch:'x'.repeat(600_000)},[],()=>assert.fail('unexpected inference')),/packet limit/);
 });
 
+test('optional history preserves the provider turn budget for every planned group',async()=>{
+  const paths=Array.from({length:11},(_,i)=>'file'+i);
+  const tree={...source,paths,available:paths,read:()=> 'x'.repeat(89*1024),patch_for:()=>''};
+  const history=Array.from({length:12},(_,i)=>({review:i,summary:'h'.repeat(2048)}));
+  const turns=(input,system)=>Buffer.byteLength(input)<=96*1024 ? 1 : 1+Math.ceil(Buffer.byteLength(input.slice(system.length+1))/(96*1024));
+  const report=await assess(tree,[],input=>{
+    const packet=JSON.parse(input.split('\n').at(-1));
+    if (packet.planning_only) return {groups:paths.map(path=>[path])};
+    assert.ok(packet.review_history.newest_first.length>0 && packet.review_history.newest_first.length<history.length);
+    assert.ok(Buffer.byteLength(input)<=96*1024);
+    return {verdict:'approve',coverage:[{path:packet.scope[0],reason:'checked source'}],prior:[],findings:[]};
+  },()=>{},{history,turns});
+  assert.equal(report.usage.turns,12);
+});
+
 function check_fixture() {
   return {id:44,app:{id:app_id},name:check_name,status:'completed',conclusion:'success',head_sha:pr.head.sha,
     external_id:receipt_id(pr,artifact.id,sha),html_url:'https://github.com/yourmoodai/savior/runs/44',
