@@ -77,6 +77,7 @@ module.exports = async function reconcile({github, context, core}) {
       return status?.state === 'success' && (bot?.state !== 'APPROVED' || bot.commit_id !== pr.head.sha || !bot.body?.startsWith(marker));
     }
     let latest = related.filter(current).sort((a,b)=>b.id-a.id)[0];
+    const pr_url=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
     const run_prefix=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/`;
     const owner=status?.target_url?.startsWith(run_prefix) && /^([1-9]\d*)\/attempts\/([1-9]\d*)$/.exec(status.target_url.slice(run_prefix.length));
     const replacement='replacement validation for '+pr.base.sha;
@@ -107,8 +108,19 @@ module.exports = async function reconcile({github, context, core}) {
       // A hosted assessment binds its run and base. Local approvals require a separate native gate for that base.
       if (changes_requested || status_local_id || approval_missing(owner[1],owner[2]))
         await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
-      if (![404,410].includes(error.status) || dispatched || signal ||
+      if (![404,410].includes(error.status) || dispatched ||
           related.some(run=>current(run) && run.status !== 'completed')) return;
+      if (signal) {
+        if (latest || changes_requested || receipt.approval_id(reviews,pr)!==signal) return;
+        try {
+          const check=await continuation({github,context,pr,reviews,runs:related,title,retry:false});
+          if (check!==signal) return;
+          const found=await github.paginate(github.rest.actions.listWorkflowRuns,
+            {...context.repo,workflow_id:'pr-validation.yml',event:'workflow_dispatch',branch:'main',head_sha:pr.base.sha,per_page:100});
+          if (!found.some(current)) await dispatch_validation(check,pr_url,undefined,false,status);
+        } catch (error) { core.warning('local continuation unavailable: '+error.message); }
+        return;
+      }
       if (reserved || explicit_retry) return request_replacement();
       if (latest || requested) return;
       // The list and owner endpoints can briefly disagree. Confirm the missing owner on separate polls.
@@ -137,7 +149,6 @@ module.exports = async function reconcile({github, context, core}) {
       }
     }
     const url = latest && `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${latest.id}/attempts/${latest.run_attempt}`;
-    const pr_url=`${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/pull/${pr.number}`;
     const reservation_url=url || pr_url;
     const local_id = latest && / local ([1-9]\d*)$/.exec(latest.display_title)?.[1];
     const approval_id=receipt.approval_id(reviews,pr);
@@ -229,6 +240,7 @@ module.exports = async function reconcile({github, context, core}) {
       const fresh = (await github.rest.pulls.get({...context.repo, pull_number:pr.number})).data;
       if (fresh.head.sha !== pr.head.sha || fresh.base.sha !== pr.base.sha ||
           !(await authorization({github, context}, fresh)).authorized) return;
+      if (expected && check && (await receipt.current_verdict({github,context,pr:fresh,id:check}))?.state !== 'APPROVED') return;
       if (handoff && await receipt.current_verdict({github,context,pr:fresh})) return;
       if (expected) {
         const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});

@@ -442,6 +442,9 @@ test('a local verdict arriving before, during or after tests uses the same valid
     const read=f.github.paginate;
     f.github.paginate=async method=>method==='jobs' ? [gate] : method==='checks' ? [check] : read(method);
     if (state==='before') {
+      f.statuses.push({id:1,context:'pr readiness',state:'pending',target_url:'https://github.com/org/repo/actions/runs/15/attempts/1'});
+      f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status:404});};
+      f.core.warning=()=>{};
       await reconcile(f);
       await reconcile(f);
       assert.deepEqual(f.dispatches.map(d=>d.inputs.local_check_id),['77']);

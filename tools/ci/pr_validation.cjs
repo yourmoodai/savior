@@ -16,10 +16,16 @@ function assert_approval(reviews, binding, local_marker) {
       !r.body?.startsWith(marker)) throw Error('current code review approval required');
 }
 
+const tooling_paths = new Set([
+  '.github/workflows/dependabot-notice.yml', '.github/workflows/dependabot-pr-signal.yml',
+  '.github/workflows/pr-controller.yml', '.github/workflows/pr-review-signal.yml', '.github/workflows/pr-validation.yml',
+  'tests/dependabot-notice.spec.mjs', 'tests/pr-controller.spec.mjs', 'tests/pr-validation.spec.mjs', 'tests/workflow-policy.spec.mjs',
+]);
+
 function native_suite(files, count) {
   if (!files.length || files.length!==count || files.length>=3000) return 'workspace';
   const paths=files.flatMap(file=>[file.filename,...(file.previous_filename ? [file.previous_filename] : [])]);
-  const native=paths.filter(path=>!(/^(?:docs\/.*\.md$|(?:README|CONTRIBUTING|SECURITY)\.md$|site\/|tools\/(?:adversarial_reviewer|review_routing_research|local_review|ci)\/)/.test(path)));
+  const native=paths.filter(path=>!tooling_paths.has(path) && !(/^(?:docs\/.*\.md$|(?:README|CONTRIBUTING|SECURITY)\.md$|site\/|tools\/(?:adversarial_reviewer|review_routing_research|local_review|ci)\/)/.test(path)));
   if (!native.length) return 'none';
   return native.every(path=>path.startsWith('crates/network/') || path.startsWith('fixtures/network/')) ? 'network' : 'workspace';
 }
