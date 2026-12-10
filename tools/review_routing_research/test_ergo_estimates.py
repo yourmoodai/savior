@@ -6,11 +6,13 @@ from zipfile import ZipFile
 from ergo_estimates import compare, digest, FOCUS, plan_digest
 
 
-def archive(*, cached=False, mismatch=False, tamper=False):
+def archive(*, cached=False, mismatch=False, tamper=False, output_tokens=None):
     binding = {'repository':'org/repo', 'pr':7, 'head':'head', 'base':'base', 'plans':{},
                'routing':{'routing':{'roles':dict.fromkeys(FOCUS, 'amazon_ergo')},
                           'models':{'amazon_ergo':{'model_id':'us.amazon.ergo-1.0', 'adapter':'converse',
                                                   'pricing':{'input_nanodollars':1100,'output_nanodollars':3300}}}}}
+    if output_tokens is not None:
+        binding['routing']['models']['amazon_ergo'].update(review_output_tokens=output_tokens)
     sizing = {'complete_evidence':True, 'first_pass_nanodollars':90000000}
     quote = {'binding':binding, 'review_sizing':dict.fromkeys(('baseline','adaptive'), sizing)}
     out = io.BytesIO()
@@ -30,6 +32,11 @@ def archive(*, cached=False, mismatch=False, tamper=False):
 
 
 class ErgoEstimates(unittest.TestCase):
+    def test_frozen_ergo_allowance_sets_output_projection(self):
+        with archive(output_tokens=8192) as report:
+            arm = compare(report, lambda _: 10)['arms']['baseline']
+        self.assertEqual(arm['first_pass_at_output_cap_nanodollars'], 33000 + 3*8192*3300)
+
     def test_same_evidence_and_three_initial_calls_per_chunk(self):
         requests = []
         def count(messages):

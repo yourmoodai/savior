@@ -12,6 +12,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'adversarial_reviewer'))
 from egm import FOCUS
+from model_catalog import output_limit
 from quote import digest, plan_digest
 
 TOKENIZER_REVISION = '6c3135eb42c8ef2ae46eb693e1a503f57432ff26'
@@ -82,7 +83,7 @@ def compare(archive, count):
                 tokens += count([*messages[:-1], focused])
                 calls += 1
         input_cost = tokens * prices['input_nanodollars']
-        output_cap = calls * 1024 * prices['output_nanodollars']
+        output_cap = calls * output_limit(model) * prices['output_nanodollars']
         arms[strategy] = {'chunks':len(plan['chunks']), 'fresh_first_pass_calls':calls,
             'quoted_first_pass_nanodollars':sizing['first_pass_nanodollars'], 'local_input_tokens':tokens,
             'input_only_nanodollars':input_cost, 'first_pass_at_output_cap_nanodollars':input_cost+output_cap}

@@ -60,6 +60,10 @@ def validate(catalog, routing):
             raise ValueError('exact US inference resources required')
         if any(type(model[k]) is not int or model[k] < 4096 for k in ('context_tokens', 'output_tokens')):
             raise ValueError('invalid model limits')
+        if 'review_output_tokens' in model:
+            initial = model['review_output_tokens']
+            if type(initial) is not int or not 1 <= initial <= model['output_tokens'] or initial >= model['context_tokens']:
+                raise ValueError('invalid review output allowance')
         price = model['pricing']
         if any(type(price[k]) is not int or price[k] <= 0 for k in ('input_nanodollars', 'output_nanodollars')) or not price.get('source') or not price.get('checked'):
             raise ValueError('unsupported_pricing')
@@ -91,9 +95,19 @@ def selected(role=None):
     return catalog['models'][routing['roles'][role or active_role.get()]]
 
 
+def output_limit(model, purpose='assessment', *, expanded=False):
+    if 'review_output_tokens' in model:
+        initial = model['review_output_tokens']
+        return min(2 * initial, model['output_tokens'], model['context_tokens'] - 1) if expanded else initial
+    if expanded:
+        return 4096
+    return {'overview': 256, 'verification': 1536}.get(purpose, 1024)
+
+
 def input_capacity(role=None):
     """Leave room for the largest output retry on the selected route."""
-    return selected(role)['context_tokens'] - 4096
+    model = selected(role)
+    return model['context_tokens'] - output_limit(model, expanded=True)
 
 
 def reserved_input_tokens(model, input_units):
