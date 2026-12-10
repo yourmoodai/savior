@@ -145,7 +145,7 @@ module.exports = async function reconcile({github, context, core}) {
         } else if (!explicit_retry) return;
       }
       if (![404,410].includes(error.status) || dispatched ||
-          await replacement_blocked(related,true)) return;
+          await replacement_blocked(related,!explicit_retry)) return;
       if (!explicit_retry && changes_requested &&
           (await receipt.current_verdict({github,context,pr}))?.state==='CHANGES_REQUESTED') return;
       const pending_local=dispatch_reservation();
@@ -170,7 +170,7 @@ module.exports = async function reconcile({github, context, core}) {
         } catch (error) { core.warning('local continuation unavailable: '+error.message); }
         return;
       }
-      if (reserved || explicit_retry) return request_replacement(undefined,true);
+      if (reserved || explicit_retry) return request_replacement(undefined,!explicit_retry);
       if (requested) return;
       // The list and owner endpoints can briefly disagree. Confirm the missing owner on separate polls.
       const missing='confirming missing validation owner for '+pr.base.sha;
@@ -221,6 +221,7 @@ module.exports = async function reconcile({github, context, core}) {
       reviews.some(r=>r.user?.type==='Bot' && r.user.login==='github-actions[bot]' && r.state==='APPROVED' &&
         r.commit_id===pr.head.sha && r.body?.startsWith(hosted_marker));
     const verify_success=Boolean(accepted_id || bot_missing || hosted_approval);
+    const human_retry=latest && policy.reviewed_at>Date.parse(latest.created_at) && !signal;
     async function remember_attempt(error) {
       if (error.code!=='stale_validation_attempt') return false;
       const target=error.newer_attempt ? run_prefix+latest.id+'/attempts/'+error.newer_attempt : status.target_url;
@@ -240,7 +241,7 @@ module.exports = async function reconcile({github, context, core}) {
         if (await remember_attempt(error)) return;
         if (changes_requested || bot_missing || accepted_id)
           await revoke_success(changes_requested ? 'outstanding request for changes' : 'local approval requires verification');
-        return;
+        if (!human_retry || status?.state==='success') return;
       }
     }
     const failed = local_id && latest.status==='completed' && latest.conclusion!=='success';
@@ -255,7 +256,6 @@ module.exports = async function reconcile({github, context, core}) {
     }
     const awaiting_dispatch = policy.authorized && reserved && status.target_url === url;
     const same_run=latest && owner && Number(owner[1])===latest.id && Number(owner[2])<=latest.run_attempt;
-    const human_retry=latest && policy.reviewed_at>Date.parse(latest.created_at) && !signal;
     const owns_readiness=same_run || (latest && status?.target_url===url) || (status?.target_url===pr_url && status.state==='pending');
     let wait_for_checks=false;
     const local_approval=approval_id && pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id;

@@ -227,6 +227,22 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
   assert.equal(f.statuses.at(-1).target_url,ahead);
 });
 
+test('a missing directly queried hosted run permits explicit retry when both listings show completion',async()=>{
+  for (const status of [404,410]) {
+    const f=fixture(), {pr}=f, head=pr.head.sha, base=pr.base.sha;
+    f.runs.push({id:12,run_attempt:1,head_sha:base,status:'completed',conclusion:'success',display_title:`pr validation #1 ${head} ${base}`});
+    f.reviews.push({id:7,user:{type:'Bot',login:'github-actions[bot]'},state:'APPROVED',commit_id:head,
+      body:`<!-- savior-assessment:${head}:${base}:12:1 -->`});
+    f.statuses.push({context:'pr readiness',state:'success',description:'required checks passed',
+      target_url:'https://github.com/org/repo/actions/runs/12/attempts/1'});
+    f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status});};
+    f.core.warning=()=>{};
+    f.context.payload.inputs={pr_number:'1'};
+    await reconcile(f);
+    assert.deepEqual(f.dispatches.map(d=>d.inputs),[{pr_number:'1',head_sha:head,base_sha:base}]);
+  }
+});
+
 test('a selective hosted rerun publishes its exact verdict using inherited checks',async()=>{
   const f=fixture(), {pr}=f, base=pr.base.sha, head=pr.head.sha;
   pr.base.repo.id=receipt.repo_id;
@@ -777,8 +793,14 @@ test('a local verdict arriving before, during or after tests uses the same valid
       Object.assign(f.runs[0],{created_at:'2026-12-02T00:00:00Z',conclusion:'failure'});
       f.reviews.push({id:10,user:{id:101,type:'User',login:'another-maintainer'},state:'APPROVED',
         submitted_at:'2026-12-03T00:00:00Z',commit_id:f.pr.head.sha});
+      const before_failure=f.github.paginate;
+      f.github.paginate=async(method,args)=>{
+        if (method==='jobs') throw Error('handoff evidence unavailable');
+        return before_failure(method,args);
+      };
       await reconcile(f);
       assert.deepEqual(f.dispatches.map(row=>row.inputs.local_check_id),[undefined,undefined,undefined]);
+      f.github.paginate=before_failure;
     }
     f.reviews[0].state='DISMISSED';
     await reconcile(f);
