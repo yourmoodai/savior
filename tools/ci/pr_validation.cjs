@@ -51,7 +51,7 @@ async function publish_local_readiness({github,context,pr,target,url,expected_ur
   const status=data.statuses.find(row=>row.context===context_name);
   if (status?.target_url!==expected_url) throw Error('local review validation superseded');
   const description='required checks passed with local review '+id;
-  if (status.state!=='success' || status.description!==description) {
+  if (status.state!=='success' || status.description!==description || status.target_url!==url) {
     await github.rest.repos.createCommitStatus({...context.repo,sha:target.head,context:context_name,
       state:'success',description,target_url:url});
   }

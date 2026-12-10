@@ -574,7 +574,8 @@ test('a local verdict arriving before, during or after tests uses the same valid
       run.run_attempt=2;
       const rerun_url=url.replace('/attempts/1','/attempts/2');
       const job={run_id:run.id,head_sha:run.head_sha,run_attempt:1};
-      const history=[{...job,...gate},{...job,name:'readiness',conclusion:'success',run_attempt:2},
+      run.conclusion='failure';
+      const history=[{...job,...gate},{...job,name:'readiness',conclusion:'failure',run_attempt:2},
         {...job,...gate,run_attempt:3,conclusion:'failure'},{...job,...gate,run_id:15,run_attempt:2,conclusion:'failure'}];
       f.github.rest.actions.listJobsForWorkflowRun='all jobs';
       f.github.paginate=async(method,args)=>{
@@ -583,10 +584,21 @@ test('a local verdict arriving before, during or after tests uses the same valid
         assert.equal(args.filter,'all');
         return history;
       };
-      f.statuses.push({context:'pr readiness',state:'pending',target_url:rerun_url});
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'success');
       assert.equal(f.statuses.at(-1).target_url,rerun_url);
+      check.id=78;
+      f.reviews[0].body=receipt.marker(check);
+      f.context.payload.inputs={pr_number:'1',local_check_id:'78'};
+      await reconcile(f);
+      assert.match(f.statuses.at(-1).description,/passed with local review 78$/);
+      f.context.payload.inputs={};
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'success');
+      assert.deepEqual(f.dispatches,[]);
+      check.id=77;
+      f.reviews[0].body=receipt.marker(check);
+      run.conclusion='success';
       history.push({...job,name:'unit_tests / tooling',run_attempt:2,conclusion:'failure'});
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'pending');

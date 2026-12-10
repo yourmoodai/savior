@@ -195,7 +195,7 @@ module.exports = async function reconcile({github, context, core}) {
     const reservation_url=url || pr_url;
     const local_id = latest && / local ([1-9]\d*)$/.exec(latest.display_title)?.[1];
     const approval_id=receipt.approval_id(reviews,pr);
-    const accepted_id=local_id || status_local_id;
+    const accepted_id=status_local_id || local_id;
     const bot_missing=approval_missing(latest?.id,latest?.run_attempt,accepted_id);
     if (policy.authorized && !requested && !signal && latest?.status === 'completed' &&
         (status?.target_url === url || (status?.target_url===pr_url && status.state==='pending')) && !local_id) {
@@ -222,6 +222,29 @@ module.exports = async function reconcile({github, context, core}) {
       return;
     }
     const awaiting_dispatch = policy.authorized && reserved && status.target_url === url;
+    const same_run=latest && owner && Number(owner[1])===latest.id && Number(owner[2])<=latest.run_attempt;
+    const owns_readiness=same_run || (status?.target_url===pr_url && status.state==='pending');
+    let wait_for_checks=false;
+    if (policy.authorized && latest && owns_readiness && !changes_requested && approval_id &&
+        (!signal || signal===approval_id) && pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
+      let verified=false;
+      try {
+        const jobs=await validation_jobs({github,context,run:latest});
+        const gate=jobs.find(job=>job.name==='required_checks');
+        verified=gate?.conclusion==='success' && await publish_local_readiness({github,context,pr,
+          target:{head:pr.head.sha,base:pr.base.sha},url,expected_url:status.target_url});
+        if (!verified && accepted_id) await revoke_success('local approval requires verification');
+        wait_for_checks=latest.status!=='completed' || (!local_id && gate && !explicit_retry);
+      } catch (error) {
+        core.warning('local approval unavailable: '+error.message);
+        if (accepted_id) await revoke_success('local approval requires verification');
+        if (!explicit_retry || latest.status!=='completed') return;
+      }
+      if (verified) {
+        if (local_id && explicit_retry && latest.status==='completed') await dispatch_validation(undefined,url);
+        return;
+      }
+    }
     if (failed && policy.authorized && !changes_requested && (status?.state!=='failure' || status.target_url!==url)) {
       const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
         {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
@@ -237,29 +260,7 @@ module.exports = async function reconcile({github, context, core}) {
         await github.rest.repos.createCommitStatus({...context.repo, sha:pr.head.sha, context:'pr readiness',
           state:'pending', description, target_url});
     }
-    if (!policy.authorized) return;
-    const dedicated_approval=local_id && local_id === approval_id && latest.status === 'completed' && latest.conclusion === 'success';
-    if (latest && (!local_id || dedicated_approval) && !changes_requested && approval_id && (!signal || signal===approval_id) &&
-        pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
-      try {
-        const jobs=await validation_jobs({github,context,run:latest});
-        const gate=jobs.find(job=>job.name==='required_checks');
-        if (gate?.conclusion==='success' && (status?.target_url===url ||
-            (status?.target_url===pr_url && status.state==='pending'))) {
-          const published=await publish_local_readiness({github,context,pr,target:{head:pr.head.sha,base:pr.base.sha},url,
-            expected_url:status.target_url});
-          if (published && !(dedicated_approval && explicit_retry)) return;
-          if (!published && accepted_id) await revoke_success('local approval requires verification');
-        } else if (accepted_id) await revoke_success('local approval requires verification');
-        // An explicit retry of failed native checks remains available through the controller.
-        if (latest.status!=='completed' || (gate && (!requested || signal))) return;
-      } catch (error) {
-        core.warning('local approval unavailable: '+error.message);
-        if (accepted_id) await revoke_success('local approval requires verification');
-        if (!explicit_retry || latest.status!=='completed') return;
-      }
-    }
-    if (dispatched) return;
+    if (!policy.authorized || wait_for_checks || dispatched) return;
     let check;
     const retry = failed && signal===local_id;
     const budget_stop = status?.state==='pending' && status.target_url===url &&
