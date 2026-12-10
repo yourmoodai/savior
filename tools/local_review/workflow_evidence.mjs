@@ -17,7 +17,15 @@ function declarations(document) {
   for (const group of [...Object.values(jobs), field(document,'runs')]) {
     const steps = field(group,'steps') ?? [];
     if (!Array.isArray(steps)) throw Error('invalid workflow steps');
-    for (const step of steps) references.push({kind:'action', uses:field(step,'uses'), options:field(step,'with')});
+    for (const step of steps) {
+      const uses=field(step,'uses'), options=field(step,'with');
+      const ref={kind:'action',uses};
+      if (typeof uses==='string' && checkout_action.test(uses)) {
+        ref.checkout_repo=field(options,'repository');
+        ref.checkout_ref=field(options,'ref');
+      }
+      references.push(ref);
+    }
   }
   return references.filter(ref=>typeof ref.uses==='string');
 }
@@ -86,6 +94,7 @@ export function workflow_evidence(source, get=github_object) {
     const pending = [{path:caller, text:initial, possible:false}];
     const visited = new Set(), catalogued = new Set();
     const trees = new Map([['',{}]]);
+    const checkouts = new Map(), attempted_checkouts = new Set();
     let has_workspace_action = false;
 
     function catalog(prefix, owner, revision) {
@@ -96,7 +105,7 @@ export function workflow_evidence(source, get=github_object) {
         if (prefix && !path.startsWith(prefix)) continue;
         const local = path.slice(prefix.length);
         if (!action_manifest.test(local) && !/(^|\/)dockerfile$/i.test(local)) continue;
-        if (!prefix && source.read(path,side) === null) continue;
+
         candidates.push({caller,side,path});
         if (action_manifest.test(local)) pending.push({path,owner,revision,possible:true});
       }
@@ -111,62 +120,83 @@ export function workflow_evidence(source, get=github_object) {
       parse_errors.push({caller,side,...(path!==caller?{path}:{}),reason});
     }
 
+    function optional_checkouts() {
+      if (!has_workspace_action) return;
+      for (const [key, [repo, sha]] of checkouts) {
+        if (attempted_checkouts.has(key)) continue;
+        attempted_checkouts.add(key);
+        try { index(repo,sha); } catch {
+          issue('github:'+repo+'@'+sha,'optional checkout tree unavailable');
+        }
+      }
+    }
     while (pending.length) {
       const node = pending.pop();
       const visit = JSON.stringify([node.path,node.possible]);
       if (visited.has(visit)) continue;
       visited.add(visit);
       let refs;
-      const text = node.text ?? read(node.path,side);
-      try { refs = declarations(load(text)); } catch (error) {
+      try {
+        const text = node.text ?? read(node.path,side);
+        if (text===null && node.possible) continue;
+        refs = declarations(load(text));
+      } catch (error) {
         if (side==='new' && !node.possible) throw error;
         issue(node.path, side==='old' && error.name==='YAMLException' ? 'previous workflow is invalid YAML' : error.message);
         continue;
       }
-      for (const {kind,uses,options} of refs) {
-        let {owner,revision} = node;
-        let file, prefix = '';
-        if (kind==='action' && uses.startsWith('./')) {
-          // Checkout order, conditions and shell steps can change workspace contents.
-          // Index declarations as possible sources without attesting runtime provenance.
-          workspace.push({caller,side,path:node.path,uses});
-          has_workspace_action = true;
-          for (const [ref,tree] of trees) catalog(ref,tree.owner,tree.revision);
-          continue;
+      for (const {kind,uses,checkout_repo,checkout_ref} of refs) {
+        try {
+          let {owner,revision} = node;
+          let file, prefix = '';
+          if (kind==='action' && uses.startsWith('./')) {
+            // Checkout order, conditions and shell steps can change workspace contents.
+            // Index declarations as possible sources without attesting runtime provenance.
+            workspace.push({caller,side,path:node.path,uses});
+            has_workspace_action = true;
+            optional_checkouts();
+            for (const [ref,tree] of trees) catalog(ref,tree.owner,tree.revision);
+            continue;
+          }
+          if (kind==='action' && checkout_action.test(uses)) {
+            if (/^yourmoodai\/(?:code-review-action|\.github)$/i.test(checkout_repo) && /^[0-9a-f]{40}$/i.test(checkout_ref)) {
+              checkouts.set(checkout_repo+'@'+checkout_ref,[checkout_repo.toLowerCase(),checkout_ref.toLowerCase()]);
+              optional_checkouts();
+            }
+          }
+          if (uses.startsWith('./') && kind==='workflow') {
+            file = posix.normalize(uses.slice(2));
+            if (!workflow_path.test(file)) continue;
+            if (owner) prefix = index(owner,revision);
+          } else {
+            const match = org_pin.exec(uses);
+            if (!match) continue;
+            [,owner,file,revision] = match;
+            owner = owner.toLowerCase(); revision = revision.toLowerCase();
+            if (kind==='workflow' && !workflow_path.test(file)) continue;
+            if (kind==='action' && (owner!=='yourmoodai/.github' || !file.startsWith('actions/'))) continue;
+            if (file.split('/').some(part=>!part || part==='.' || part==='..') || /[\\\x00-\x1f]/.test(file))
+              throw Error('invalid workflow dependency path');
+            prefix = index(owner,revision);
+          }
+          let path = prefix + file;
+          if (kind==='action') {
+            const manifest=['action.yml','action.yaml','Dockerfile','dockerfile'].find(name=>external.has(path+'/'+name));
+            if (!manifest) throw Error('missing workflow dependency: '+path);
+            path += '/'+manifest;
+          }
+          const exists = prefix ? external.has(path) : caller_paths.has(path) && source.read(path,side)!==null;
+          if (!exists) {
+            if (side==='new' && !node.possible) throw Error('missing workflow dependency: '+path);
+            issue(path,'dependency missing from '+side+' tree');
+            continue;
+          }
+          (node.possible ? candidates : roots).push({caller,side,path});
+          if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,owner,revision,possible:node.possible});
+        } catch (error) {
+          if (side==='new' && !node.possible) throw error;
+          issue(node.path,error.message);
         }
-        if (kind==='action' && checkout_action.test(uses)) {
-          const checkout_repo=field(options,'repository'), checkout_ref=field(options,'ref');
-          if (/^yourmoodai\/(?:code-review-action|\.github)$/i.test(checkout_repo) && /^[0-9a-f]{40}$/i.test(checkout_ref))
-            index(checkout_repo.toLowerCase(),checkout_ref.toLowerCase());
-        }
-        if (uses.startsWith('./') && kind==='workflow') {
-          file = posix.normalize(uses.slice(2));
-          if (!workflow_path.test(file)) continue;
-          if (owner) prefix = index(owner,revision);
-        } else {
-          const match = org_pin.exec(uses);
-          if (!match) continue;
-          [,owner,file,revision] = match;
-          owner = owner.toLowerCase(); revision = revision.toLowerCase();
-          if (kind==='workflow' && !workflow_path.test(file)) continue;
-          if (kind==='action' && (owner!=='yourmoodai/.github' || !file.startsWith('actions/'))) continue;
-          if (file.split('/').some(part=>!part || part==='.' || part==='..') || /[\\\x00-\x1f]/.test(file))
-            throw Error('invalid workflow dependency path');
-          prefix = index(owner,revision);
-        }
-        let path = prefix + file;
-        if (kind==='action') {
-          const manifest=['action.yml','action.yaml','Dockerfile','dockerfile'].find(name=>external.has(path+'/'+name));
-          if (manifest) path += '/'+manifest;
-        }
-        const exists = prefix ? external.has(path) : caller_paths.has(path) && source.read(path,side)!==null;
-        if (!exists) {
-          if (side==='new' && !node.possible) throw Error('missing workflow dependency: '+path);
-          issue(path,'dependency missing from '+side+' tree');
-          continue;
-        }
-        (node.possible ? candidates : roots).push({caller,side,path});
-        if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,owner,revision,possible:node.possible});
       }
     }
   }

@@ -143,6 +143,23 @@ test('workspace action references remain separate from verified source pins',()=
     assert.ok(evidence.workspace_actions.some(row=>row.path===caller && row.uses===uses));
   }
 });
+test('unavailable previous references and optional checkout trees do not block a repair',()=>{
+  const caller='.github/workflows/check.yml', sha='a'.repeat(40), repo='yourmoodai/.github';
+  for(const previous of [
+    {uses:repo+'/actions/check@'+sha},
+    {uses:repo+'/actions//check@'+sha},
+    {uses:'actions/checkout@v7',with:{ref:sha,Ref:sha,repository:repo}},
+  ]) {
+    const source={paths:[caller],available:[caller],read:(_,side)=>JSON.stringify({jobs:{
+      ci:{steps:side==='old'?[previous]:[{uses:'actions/checkout@v7',if:false,with:{ref:sha,repository:repo}}]}
+    }})};
+    const calls=[];
+    const evidence=workflow_evidence(source,key=>{calls.push(key);throw Error('not found');});
+    assert.ok(evidence.workflow_parse_errors.every(row=>row.side==='old'));
+    assert.ok(evidence.workflow_parse_errors.length);
+    assert.ok(calls.length<=1);
+  }
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};
