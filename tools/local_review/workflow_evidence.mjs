@@ -48,6 +48,7 @@ export function workflow_evidence(source, get=github_object) {
   const revisions = new Map();
   const failed = new Map();
   const external = new Map();
+  const blobs = new Map();
   const budgets = new Map();
   const contains = source.contains || ((path,side) => source.read(path,side) !== null);
   const caller_paths = new Set(source.available);
@@ -89,15 +90,24 @@ export function workflow_evidence(source, get=github_object) {
     const entry = external.get(path);
     if (!entry) return source.read(path, side);
     if (!entry.sides.has(side)) return null;
-    if (entry.text !== undefined) return entry.text;
     if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > 512*1024) throw Error('workflow evidence exceeds 512 KiB');
+    const key = entry.repository + '/' + entry.oid + '/' + entry.size;
+    if (!blobs.has(key)) {
+      try { blobs.set(key,{text:load_blob(entry)}); }
+      catch (error) { blobs.set(key,{error}); }
+    }
+    const result = blobs.get(key);
+    if (result.error) throw result.error;
+    return result.text;
+  }
+
+  function load_blob(entry) {
     const blob = get('blobs/' + entry.oid, entry.repository);
     const bytes = Buffer.from(blob.content, 'base64');
     const digest = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
     if (blob.encoding !== 'base64' || bytes.length !== entry.size || digest !== entry.oid || bytes.includes(0))
       throw Error('invalid pinned workflow blob');
-    entry.text = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-    return entry.text;
+    return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
   }
 
   const workspace = [];
@@ -111,6 +121,7 @@ export function workflow_evidence(source, get=github_object) {
     if (initial === null) continue;
     const pending = [{path:caller, text:initial, possible:false}];
     const visited = new Set(), catalogued = new Set();
+    const diagnostics = new Set();
     const trees = new Map([['',{}]]);
     const checkouts = new Map(), attempted_checkouts = new Set();
     let has_workspace_action = false;
@@ -137,21 +148,25 @@ export function workflow_evidence(source, get=github_object) {
     }
     function issue(path, reason, possible=false) {
       const entry = {caller,side,...(path!==caller?{path}:{}),reason};
+      if (possible) entry.possible = true;
+      const identity = JSON.stringify(entry);
+      if (diagnostics.has(identity)) return;
       if (possible) {
-        entry.possible = true;
-        const size = Buffer.byteLength(JSON.stringify(entry)) + 1;
+        const size = Buffer.byteLength(identity) + 1;
         if (diagnostic_bytes + size > 8192) { // 8 KiB across all optional diagnostics.
           truncated.add(caller);
           return;
         }
         diagnostic_bytes += size;
       }
+      diagnostics.add(identity);
       parse_errors.push(entry);
     }
 
     function optional_checkouts() {
       if (!has_workspace_action) return;
       for (const [key, [repo, sha]] of checkouts) {
+        checkouts.delete(key);
         if (attempted_checkouts.has(key)) continue;
         attempted_checkouts.add(key);
         try { index(repo,sha,true); } catch {
@@ -187,9 +202,11 @@ export function workflow_evidence(source, get=github_object) {
             // Checkout order, conditions and shell steps can change workspace contents.
             // Index declarations as possible sources without attesting runtime provenance.
             workspace.push({caller,side,path:node.path,uses,possible:node.possible});
-            has_workspace_action = true;
-            optional_checkouts();
-            for (const [ref,tree] of trees) catalog(ref,tree.owner,tree.revision);
+            if (!has_workspace_action) {
+              has_workspace_action = true;
+              optional_checkouts();
+              for (const [ref,tree] of trees) catalog(ref,tree.owner,tree.revision);
+            }
             continue;
           }
           if (kind==='action' && checkout_action.test(uses)) {

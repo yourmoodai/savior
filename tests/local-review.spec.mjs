@@ -258,7 +258,22 @@ test('repeated unavailable historical pins use one lookup',()=>{
   let attempts=0;
   const evidence=workflow_evidence(source,()=>{attempts++;throw Error('missing commit');});
   assert.equal(attempts,1);
-  assert.ok(evidence.workflow_parse_errors.some(issue=>issue.reason==='missing commit'));
+  assert.deepEqual(evidence.workflow_parse_errors,[{caller,side:'old',reason:'missing commit'}]);
+});
+test('repeated historical manifests retain a failed blob read',()=>{
+  const caller='.github/workflows/build.yml', sha='b'.repeat(40), oid='a'.repeat(40);
+  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?'jobs: {}':
+    JSON.stringify({jobs:{ci:{steps:Array(20).fill({uses:'yourmoodai/.github/actions/check@'+sha})}}})};
+  let reads=0;
+  const evidence=workflow_evidence(source,key=>{
+    if(key==='commits/'+sha) return {sha,tree:{sha}};
+    if(key.startsWith('trees/')) return {sha,truncated:false,tree:[{
+      path:'actions/check/action.yml',mode:'100644',type:'blob',sha:oid,size:1}]};
+    reads++;
+    throw Error('unavailable');
+  });
+  assert.equal(reads,1);
+  assert.equal(evidence.workflow_parse_errors.length,1);
 });
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
