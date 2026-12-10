@@ -10,7 +10,7 @@ import {workflow_evidence} from '../tools/local_review/workflow_evidence.mjs';
 import {assess} from '../tools/local_review/assess.mjs';
 import {agy_assessment, agy_session} from '../tools/local_review/agent.mjs';
 import {complete} from '../tools/local_review/run.mjs';
-import {cancelled_before_inference,outstanding_findings,review_evidence} from '../tools/local_review/evidence.mjs';
+import {cancelled_before_inference,outstanding_findings,report_findings,review_evidence} from '../tools/local_review/evidence.mjs';
 import {fit_history,review_history} from '../tools/local_review/history.mjs';
 import receipt from '../tools/local_review/receipt.cjs';
 import validation from '../tools/ci/pr_validation.cjs';
@@ -129,6 +129,63 @@ test('require complete source coverage, prior dispositions, and exact finding li
     assert.deepEqual(evidence.extra,[{path:'add.js',side:'old',text:'1\treturn a-b;'}]);
     return defect;
   });
+});
+
+test('AGY follow-ups carry only new evidence and require the original receipt',async()=>{
+  const available=['add.js','first.js','second.js'];
+  const tree={...source,available};
+  async function run(lose_receipt) {
+    let round=0, original;
+    return assess(tree,[claim],(prompt,_,timeout,conversation)=>{
+      const packet=JSON.parse(prompt.split('\n').at(-1));
+      if (round===0) {
+        assert.ok(packet.patch && packet.prior.length && packet.conversation_receipt);
+        original=packet.conversation_receipt;
+        conversation.id='provider conversation';
+      } else {
+        assert.deepEqual(packet.extra.map(f=>f.path),[available[round]]);
+        assert.ok(packet.continued && !packet.patch && !packet.files && !packet.prior);
+        assert.ok(!prompt.includes(original));
+      }
+      const receipt=lose_receipt ? 'wrong' : original;
+      if (++round>2) return {...clean,receipt};
+      return {request:[{path:available[round],side:'new'}],receipt};
+    },()=>{},{resume:true});
+  }
+  assert.equal((await run(false)).usage.sessions,3);
+  await assert.rejects(run(true),/context receipt mismatch/);
+});
+
+test('AGY continuations bind every result to the original conversation and turn',()=>{
+  const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', other=id.replaceAll('a','b');
+  function output(init,result,turn) {
+    return [JSON.stringify({event:'init',conversation_id:init}),JSON.stringify({event:'result',result:{
+      status:'SUCCESS',conversation_id:result,num_turns:turn,structured_output:clean,
+    }})].join('\n');
+  }
+  const state={turns:0};
+  agy_assessment(output(id,id,1),[],state);
+  for (const invalid of [output(other,other,2),output(id,other,2),output(id,id,1),output(id,id,3)])
+    assert.throws(()=>agy_assessment(invalid,[],state),/mismatch/);
+  assert.deepEqual(agy_assessment(output(id,id,2),[],state),clean);
+  assert.deepEqual(state,{id,turns:2});
+});
+
+test('the local command prefers project Codex and honors explicit reviewer choices',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'savior-review-profile-'));
+  try {
+    for (const name of ['codex','agy']) writeFileSync(join(dir,name),'#!/bin/sh\nexit 1\n',{mode:0o700});
+    for (const [profile,configured,argument,expected] of [
+      ['yourmoodai','','','codex'],['fixture','','','agy'],
+      ['yourmoodai','agy','','agy'],['yourmoodai','agy','codex','codex'],
+    ]) {
+      const env={PATH:dir,HOME:dir,DEVELOPER_PROFILE:profile,SAVIOR_REVIEW_AGENT:configured};
+      const args=['tools/local_review/run.mjs','1'];
+      if (argument) args.push(argument);
+      assert.throws(()=>execFileSync(process.execPath,args,{env,stdio:'pipe'}),
+        error=>error.stderr.toString().trim()==='cannot identify installed '+expected);
+    }
+  } finally { rmSync(dir,{recursive:true,force:true}); }
 });
 
 test('ground a finding only against exact evidence in the named revision',async()=>{
@@ -466,6 +523,17 @@ for report,preflight,expected in [(base,base,[]),({**base,'findings':[1]},base,[
     except ValueError: result=None
     assert result==expected`;
   execFileSync('python3',['-c',program]);
+});
+
+test('read a hosted review archive larger than a subprocess pipe',()=>{
+  const archive=execFileSync('python3',['-c',`import io,json,sys,zipfile
+out=io.BytesIO()
+with zipfile.ZipFile(out,'w') as archive:
+    archive.writestr('report.json',json.dumps({'commit_id':'head','quote':{'id':'quote'},'findings':[{'line':2}]}))
+    archive.writestr('padding',bytes(2*1024*1024))
+sys.stdout.buffer.write(out.getvalue())`],{maxBuffer:3*1024*1024});
+  assert.deepEqual(report_findings(archive,'head','quote'),[{line:2}]);
+  assert.throws(()=>report_findings(archive,'wrong','quote'),/report revision or quote mismatch/);
 });
 
 test('carry unresolved App findings to a later revision using the original report',()=>{
