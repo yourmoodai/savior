@@ -113,8 +113,8 @@ async function main_pr_for_review(github, context, run) {
 }
 
 async function enqueue({github, context}) {
-  const dispatch = number=>github.rest.actions.createWorkflowDispatch({...context.repo, workflow_id:'dependabot-notice.yml',
-    ref:'main', inputs:{pr_number:String(number)}});
+  const dispatch = number=>github.rest.actions.createWorkflowDispatch({...context.repo, workflow_id:'pr-controller.yml',
+    ref:'main', inputs:{notice_pr:String(number)}});
   if (context.eventName === 'workflow_run') {
     const run = context.payload.workflow_run;
     if (!['pull_request_target','pull_request_review'].includes(run.event)) return;

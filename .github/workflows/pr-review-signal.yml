@@ -1,13 +1,18 @@
 name: pr review signal
 run-name: >-
-  ${{ github.event.pull_request.user.login == 'dependabot[bot]' && format('dependabot review signal #{0}', github.event.pull_request.number) || format('pr review signal #{0}', github.event.pull_request.number) }}
+  ${{ github.event_name == 'pull_request_target' &&
+      (github.event.pull_request.user.login == 'dependabot[bot]' && format('dependabot pr signal #{0}', github.event.pull_request.number) || 'pull request update') ||
+      (github.event.pull_request.user.login == 'dependabot[bot]' && format('dependabot review signal #{0}', github.event.pull_request.number) || format('pr review signal #{0}', github.event.pull_request.number)) }}
 on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited, closed]
   pull_request_review:
     types: [submitted, dismissed, edited]
 permissions: {}
 jobs:
   signal:
+    if: github.event_name == 'pull_request_review' || github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:
-      - run: echo 'review changed; trusted controller will read current github state'
+      - run: echo 'pull request activity received'

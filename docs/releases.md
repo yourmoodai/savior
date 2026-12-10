@@ -37,7 +37,7 @@ failures that require a new candidate or version.
 
 ## Release sequence
 
-1. Run **prepare release** from `main` with an increasing SemVer version.
+1. Run **Release · Prepare version** from `main` with an increasing SemVer version.
    It opens a labeled `release/v…` PR updating npm, Cargo, lockfiles, and plugin
    metadata together. Its bot-authored PR needs human maintainer approval before
    the controller dispatches bot review and qualification. Repeating the request resumes an unchanged partial preparation or
@@ -54,7 +54,7 @@ failures that require a new candidate or version.
 5. Publish immutable assets with `--latest=false`. Prerelease versions retain
    GitHub's prerelease flag. The public-download matrix then rechecks signatures,
    hashes, native acceptance, and replacement using the published files.
-6. Run **promote marketplace** from `main`, supplying the stable version,
+6. Run **Release · Promote to marketplace** from `main`, supplying the stable version,
    successful release run ID, and the reviewed `marketplace` branch SHA
    (`absent` for first promotion). Approve the protected `marketplace`
    environment. Promotion rechecks the current run attempt, all required jobs,

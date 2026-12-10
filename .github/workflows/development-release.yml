@@ -1,4 +1,6 @@
-name: development release
+name: Release · Publish development tag
+run-name: >-
+  Publish development release ${{ github.ref_name }} · Trial voyage
 on:
   push:
     tags: ['v*-dev.*']
