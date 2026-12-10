@@ -17,11 +17,55 @@ on:
         type: string
 permissions:
   contents: read
-concurrency:
-  group: pr-controller
-  cancel-in-progress: false
 jobs:
+  verify_local_review:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.local_check_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    cache-mode: none
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      pull-requests: read
+    outputs:
+      group: ${{ steps.verdict.outputs.group }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        id: verdict
+        with:
+          script: await require('./tools/ci/review_interrupt.cjs').verify({github,context,core});
+  interrupt_hosted_review:
+    needs: verify_local_review
+    if: needs.verify_local_review.outputs.group != ''
+    concurrency:
+      group: ${{ needs.verify_local_review.outputs.group }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    cache-mode: none
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: await require('./tools/ci/review_interrupt.cjs').update_notice({github,context,core});
   reconcile:
+    concurrency:
+      group: pr-controller
+      cancel-in-progress: false
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

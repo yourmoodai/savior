@@ -1,0 +1,67 @@
+name: dependabot approval notice
+on:
+  workflow_run:
+    workflows: [dependabot pr signal, pr review signal]
+    types: [completed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '43 3 * * *'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Reconcile the approval notice on this PR
+        type: string
+        required: true
+permissions: {}
+jobs:
+  enqueue:
+    # Older Dependabot branches still use the PR title as the review run name.
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'push' ||
+      (github.event_name == 'workflow_run' &&
+       ((github.event.workflow_run.event == 'pull_request_review' &&
+         (startsWith(github.event.workflow_run.display_title, 'dependabot review signal #') ||
+          startsWith(github.event.workflow_run.head_branch, 'dependabot/'))) ||
+        (github.event.workflow_run.event == 'pull_request_target' &&
+         startsWith(github.event.workflow_run.display_title, 'dependabot pr signal #'))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      actions: write
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          retries: 2
+          script: await require('./tools/ci/dependabot_notice.cjs').enqueue({github, context});
+  notify:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: dependabot-approval-${{ inputs.pr_number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          NOTICE_PR: ${{ inputs.pr_number }}
+        with:
+          retries: 0
+          script: await require('./tools/ci/dependabot_notice.cjs').publish({github, context}, process.env.NOTICE_PR);

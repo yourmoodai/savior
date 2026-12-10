@@ -8,6 +8,34 @@ import policy from '../scripts/release/workflow-policy.cjs';
 const dependabot = {updates:[{'package-ecosystem':'github-actions',directories:['/','/.github/actions/example']}]};
 const pinned = 'actions/example@'+'a'.repeat(40);
 
+test('Dependabot notifications use trusted main and serialize all writes for each PR', () => {
+  const read = name => load(readFileSync(new URL('../.github/workflows/' + name, import.meta.url), 'utf8'));
+  const workflow = read('dependabot-notice.yml');
+  assert.deepEqual(workflow.on.push, {branches:['main']});
+  const signal = read('dependabot-pr-signal.yml');
+  assert.deepEqual(signal.on.pull_request_target.types, ['opened','reopened','synchronize','ready_for_review','converted_to_draft','edited','closed']);
+  assert.deepEqual(signal.permissions, {});
+  assert.deepEqual(Object.keys(signal.jobs.signal.steps[0]), ['run']);
+  assert.match(signal['run-name'], /pull_request\.user\.login == 'dependabot\[bot\]' && format\('dependabot pr signal #\{0\}', github\.event\.pull_request\.number\) \|\| 'pull request update'/);
+  assert.match(workflow.jobs.enqueue.if, /startsWith\(github\.event\.workflow_run\.display_title, 'dependabot pr signal #'\)/);
+  assert.deepEqual(workflow.on.workflow_run.workflows, ['dependabot pr signal','pr review signal']);
+  assert.equal(workflow.on.pull_request_target, undefined);
+  assert.match(read('pr-review-signal.yml')['run-name'], /pull_request\.user\.login == 'dependabot\[bot\]' && format\('dependabot review signal #\{0\}'/);
+  assert.match(workflow.jobs.enqueue.if, /startsWith\(github\.event\.workflow_run\.display_title, 'dependabot review signal #'\)/);
+  assert.match(workflow.jobs.enqueue.if, /startsWith\(github\.event\.workflow_run\.head_branch, 'dependabot\/'\)/);
+  assert.doesNotMatch(workflow.jobs.enqueue.if, /!startsWith\(github\.event\.workflow_run\.display_title/);
+  for (const job of Object.values(workflow.jobs)) {
+    assert.equal(job.steps[0].with.ref, 'refs/heads/main');
+    assert.equal(job.steps[0].with['persist-credentials'], false);
+  }
+  const job = workflow.jobs.notify;
+  assert.equal(job.if, "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");
+  assert.equal(job.concurrency.group, 'dependabot-approval-${{ inputs.pr_number }}');
+  assert.deepEqual(job.permissions, {contents:'read', 'pull-requests':'write', issues:'read'});
+  assert.equal(job.steps[1].with.retries, 0);
+  assert.equal(workflow.jobs.enqueue.permissions.issues, 'read');
+});
+
 test('native qualification builds and install-tests the same hosted platforms', () => {
   const workflow = new URL('../.github/workflows/qualification.yml', import.meta.url);
   const {build, installed} = load(readFileSync(workflow, 'utf8')).jobs;

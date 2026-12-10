@@ -67,12 +67,13 @@ export async function complete({pr,agent,evidence,existing,inspect,write,refresh
     await refresh();
     writer ||= await write();
     await writer('/pulls/'+pr.number+'/reviews','POST',{commit_id:pr.head.sha,
-      event:state==='APPROVED'?'APPROVE':'REQUEST_CHANGES',body:stamp+'\n'+check.output.summary+'\n\n[Full review report]('+check.html_url+')'});
+      event:state==='APPROVED'?'APPROVE':'REQUEST_CHANGES',body:stamp+'\n'+receipt.handoff_marker(pr)+'\n'+check.output.summary+'\n\n[Full review report]('+check.html_url+')'});
   }
   if (check.details_url!==check.html_url) {
     await refresh();
     writer ||= await write();
-    await writer('/check-runs/'+check.id,'PATCH',{details_url:check.html_url});
+    const {title,summary,text}=check.output;
+    await writer('/check-runs/'+check.id,'PATCH',{details_url:check.html_url,output:{title,summary,text}});
   }
   return check;
 }
@@ -103,7 +104,7 @@ async function main() {
   const check=await complete({pr,agent:reviewer,evidence,existing:checks(),checks,write:app_client.bind(null,true),refresh,
     inspect:()=>assess(snapshot(pr),evidence.claims(),reviewer.infer,console.info,{turns:reviewer.turns}),reviews:()=>list(path+'/reviews?per_page=100')});
   console.log(check.output.summary,check.html_url);
-  if (check.conclusion!=='success') {process.exitCode=1;return;}
+  if (check.conclusion!=='success') process.exitCode=1;
   await refresh();
   gh(['workflow','run','pr-controller.yml','--repo',repository,'--ref','main',
     '-f','pr_number='+number,'-f','local_check_id='+check.id]);

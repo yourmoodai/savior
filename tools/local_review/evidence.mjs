@@ -18,7 +18,7 @@ export function list(path,key) {
 const download=id=>gh(['api',prefix+'/actions/artifacts/'+id+'/zip']);
 export function cancelled_before_inference(run,jobs) {
   if (run.status!=='completed' || run.conclusion!=='cancelled' || run.run_attempt!==1) return false;
-  const verdict=jobs.filter(j=>j.name==='review / adversarial verdict');
+  const verdict=jobs.filter(j=>['review / adversarial verdict','review / code review'].includes(j.name));
   if (verdict.length!==1) return false;
   const [job]=verdict;
   if (job.run_id!==run.id || job.run_attempt!==1 || job.status!=='completed' || job.conclusion!=='cancelled') return false;
