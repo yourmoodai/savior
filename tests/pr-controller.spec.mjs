@@ -130,6 +130,13 @@ test('a lost handoff dispatches a fresh validation after native checks pass',asy
   f.statuses.at(-1).created_at=new Date().toISOString();
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
+  pr.draft=true;
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).target_url,'https://github.com/org/repo/pull/1');
+  pr.draft=false;
+  await reconcile(f);
+  assert.equal(f.dispatches.length,2);
+  assert.equal(f.statuses.at(-1).target_url,url);
 });
 
 test('a newer readiness owner takes precedence over a stale run listing',async()=>{

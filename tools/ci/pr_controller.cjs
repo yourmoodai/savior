@@ -92,27 +92,29 @@ module.exports = async function reconcile({github, context, core}) {
     const replacement='replacement validation for '+pr.base.sha;
     const first='requesting '+replacement, second='retrying '+replacement, stopped='maintainer retry required for '+replacement;
     const reserved=[first,second,stopped].includes(status?.description);
-    function blocks_replacement(run, include_owner) {
-      const id=Number(owner[1]), attempt=Number(owner[2]);
+    function blocks_replacement(run, include_owner, completed) {
+      const id=completed?.id ?? Number(owner[1]), attempt=completed?.run_attempt ?? Number(owner[2]);
       return current(run) && (run.status!=='completed' || run.id>id ||
         (run.id===id && (run.run_attempt>attempt || (include_owner && run.run_attempt===attempt))));
     }
-    async function request_replacement(handoff=false,missing_owner=false) {
+    async function request_replacement(completed,missing_owner=false) {
       if (signal || dispatched) return;
       if (reserved && status.state==='pending' && Date.now()-Date.parse(status.created_at)<120_000) return;
       if (status.description===stopped && !explicit_retry) return;
       const found=await github.paginate(github.rest.actions.listWorkflowRuns,
         {...context.repo,workflow_id:'pr-validation.yml',event:'workflow_dispatch',branch:'main',head_sha:pr.base.sha,per_page:100});
-      if (found.some(run=>blocks_replacement(run,missing_owner))) return;
+      if (found.some(run=>blocks_replacement(run,missing_owner,completed))) return;
       const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
       const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
-      if (!fresh || fresh.target_url!==status.target_url || fresh.id!==status.id) return;
+      if (!fresh || fresh.target_url!==status.target_url || fresh.id!==status.id ||
+          fresh.state!==status.state || fresh.description!==status.description) return;
+      const target_url=completed ? run_prefix+completed.id+'/attempts/'+completed.run_attempt : status.target_url;
       if (status.description===second && !explicit_retry) {
-        await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'error',description:stopped,target_url:status.target_url});
+        await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',state:'error',description:stopped,target_url});
         return;
       }
       try {
-        await dispatch_validation(undefined,status.target_url,status.description===first ? second : first,handoff,fresh);
+        await dispatch_validation(undefined,target_url,status.description===first ? second : first,Boolean(completed),fresh);
       } catch (error) { core.warning('replacement validation unavailable for PR '+pr.number+': '+error.message); }
     }
     async function unavailable_owner(error) {
@@ -149,11 +151,11 @@ module.exports = async function reconcile({github, context, core}) {
         } catch (error) { core.warning('local continuation unavailable: '+error.message); }
         return;
       }
-      if (reserved || explicit_retry) return request_replacement(false,true);
+      if (reserved || explicit_retry) return request_replacement(undefined,true);
       if (requested) return;
       // The list and owner endpoints can briefly disagree. Confirm the missing owner on separate polls.
       const missing='confirming missing validation owner for '+pr.base.sha;
-      if (status.description === missing && Date.now()-Date.parse(status.created_at)>=120_000) return request_replacement(false,true);
+      if (status.description === missing && Date.now()-Date.parse(status.created_at)>=120_000) return request_replacement(undefined,true);
       if (status.description === missing && Date.now()-Date.parse(status.created_at) < 120_000) return;
       const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
       const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
@@ -183,11 +185,11 @@ module.exports = async function reconcile({github, context, core}) {
     const accepted_id=local_id || status_local_id;
     const bot_missing=approval_missing(latest?.id,latest?.run_attempt,accepted_id);
     if (policy.authorized && !dispatched && !requested && !signal && latest?.status === 'completed' &&
-        status?.target_url === url && !local_id) {
+        (status?.target_url === url || (status?.target_url===pr_url && status.state==='pending')) && !local_id) {
       try {
         if (await lost_handoff({github,context,pr,run:latest})) {
           await revoke_success('local review no longer authorizes readiness');
-          await request_replacement(true);
+          await request_replacement(latest);
           continue;
         }
       } catch (error) {
