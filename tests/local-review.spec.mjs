@@ -362,6 +362,16 @@ test('historical request timeouts and revision limits stop assessment',()=>{
   assert.throws(()=>workflow_evidence(source,()=>{throw Object.assign(Error('timeout'),{code:'ETIMEDOUT'});}),/collection timed out/);
   assert.throws(()=>workflow_evidence(source,()=>{throw Error('historical repository unavailable');}),/too many pinned/);
 });
+test('oversized optional trees publish no partial paths',()=>{
+  const caller='.github/workflows/ci.yml', org='yourmoodai/.github', sha='b'.repeat(40);
+  const yaml='jobs: {ci: {steps: [{uses: actions/checkout@v7, with: {repository: '+org+
+    ', ref: '+sha+'}}, {uses: ./tool}]}}';
+  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?yaml:null};
+  const tree=Array.from({length:4097},(_,i)=>({path:'test/'+i,mode:'100644',type:'blob',sha,size:0}));
+  const result=workflow_evidence(source,key=>key.startsWith('commits/')?{sha,tree:{sha}}:{sha,truncated:false,tree});
+  assert.deepEqual(result.available,[caller]);
+  assert.deepEqual(result.workflow_index_truncated,[caller]);
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};

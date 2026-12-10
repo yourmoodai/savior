@@ -79,6 +79,7 @@ export function workflow_evidence(source, get=github_object) {
   const referenced_sides = new Map();
   const failed = new Map();
   const external = new Map();
+  const indexes = new Map();
   const incomplete = new Set();
   const allowances = new Map();
   function request(endpoint, repository, group, bytes=0) {
@@ -129,12 +130,18 @@ export function workflow_evidence(source, get=github_object) {
     if (tree.truncated || tree.sha !== commit.tree.sha) throw Error('incomplete workflow dependency tree');
     const sides = referenced_sides.get(prefix);
     const entries = new Map();
+    const used=indexes.get(group) || {count:0,bytes:0};
+    let bytes=0;
     for (const row of tree.tree) {
       if (!['100644','100755'].includes(row.mode) || row.type !== 'blob' || !/^[0-9a-f]{40}$/.test(row.sha)) continue;
       const path = prefix + row.path;
+      bytes+=Buffer.byteLength(path)+row.sha.length;
+      if (used.bytes+bytes>1024*1024 || used.count+entries.size>=4096) // 1 MiB of indexed paths per graph.
+        throw new CollectionLimit('review incomplete: workflow tree index exceeds collection limit');
       if (caller_paths.has(path) || entries.has(path)) throw Error('ambiguous workflow dependency path');
       entries.set(path, {repository, oid:row.sha, size:row.size, sides});
     }
+    indexes.set(group,{bytes:used.bytes+bytes,count:used.count+entries.size});
     for (const [path,entry] of entries) external.set(path,entry);
     revisions.set(prefix, sides);
   }
@@ -172,6 +179,7 @@ export function workflow_evidence(source, get=github_object) {
   const truncated = new Set();
   let speculative_reads = 0;
   let diagnostic_bytes = 0;
+  let required_diagnostic_bytes = 0;
   const workspace_bytes = new Map();
   const files = source.paths.filter(path=>workflow_path.test(path) || action_manifest.test(path));
   // Resolve the proposed graph before traversing its historical counterparts.
@@ -233,6 +241,10 @@ export function workflow_evidence(source, get=github_object) {
           return;
         }
         diagnostic_bytes += size;
+      } else {
+        required_diagnostic_bytes+=Buffer.byteLength(identity)+1;
+        if (required_diagnostic_bytes>65536) // 64 KiB of historical diagnostics.
+          throw new CollectionLimit('review incomplete: workflow diagnostics exceed collection limit');
       }
       diagnostics.add(identity);
       parse_errors.push(entry);
@@ -244,7 +256,8 @@ export function workflow_evidence(source, get=github_object) {
         checkouts.delete(key);
         if (attempted_checkouts.has(key)) continue;
         attempted_checkouts.add(key);
-        try { index(repo,sha,true); } catch {
+        try { index(repo,sha,true); } catch (error) {
+          if (error instanceof CollectionLimit) truncated.add(caller);
           issue('github:'+repo+'@'+sha,'optional checkout tree unavailable',true);
         }
       }
@@ -338,6 +351,7 @@ export function workflow_evidence(source, get=github_object) {
           if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,owner,revision,possible:node.possible});
         } catch (error) {
           if (!node.possible && (side==='new' || error instanceof CollectionLimit)) throw error;
+          if (error instanceof CollectionLimit) truncated.add(caller);
           issue(node.path,error.message,node.possible);
         }
       }
