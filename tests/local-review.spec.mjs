@@ -11,6 +11,7 @@ import {assess} from '../tools/local_review/assess.mjs';
 import {agy_assessment, agy_session} from '../tools/local_review/agent.mjs';
 import {complete} from '../tools/local_review/run.mjs';
 import {cancelled_before_inference,outstanding_findings,review_evidence} from '../tools/local_review/evidence.mjs';
+import {fit_history,review_history} from '../tools/local_review/history.mjs';
 import receipt from '../tools/local_review/receipt.cjs';
 import validation from '../tools/ci/pr_validation.cjs';
 
@@ -154,7 +155,7 @@ test('context requests must add evidence and can follow transitive dependencies'
   await assert.rejects(assess(source,[claim],()=>({request:[{path:'add.js',side:'new'}]})),/already supplied/);
   await assert.rejects(assess(source,[claim],prompt=>{
     assert.match(prompt,/at most 20 path and side pairs/);
-    assert.equal(JSON.parse(prompt.split('\n').at(-1)).remaining_context_rounds,2);
+    assert.equal(JSON.parse(prompt.split('\n').at(-1)).remaining_context_rounds,6);
     return {request:Array(21).fill({path:'add.js',side:'old'})};
   }),/review context unresolved/);
 });
@@ -244,10 +245,36 @@ test('late verdicts and repeated context expansion cannot complete a review',asy
     ms+=timeout;
     return clean;
   },()=>{},{now:()=>ms}),/deadline reached/);
-  const deps=['first','second','third'];
+  const deps=Array.from({length:7},(_,i)=>'file'+i);
   let calls=0;
   await assert.rejects(assess({...source,available:[...source.paths,...deps]},[claim],
     ()=>({request:[{path:deps[calls++],side:'new'}]})),/context unresolved/);
+  assert.equal(calls,7);
+});
+
+test('prior rounds from the same PR survive evidence requests without becoming mandatory findings',async()=>{
+  const base='a'.repeat(40),head='b'.repeat(40),prev='c'.repeat(40),pr={number:7};
+  const review=(id,commit,state)=>({id,commit_id:commit,state,user:review_bot,
+    body:`<!-- savior-local-review:${id}:${'e'.repeat(64)} -->\n<!-- code-review-handoff:${receipt.repo_id}:7:${base}:${commit} -->\n`+
+      '1 file reviewed.\n\n- [add.js:1](<https://github.com/yourmoodai/savior/blob/old/add.js#L1>) — check retry\n\n[Full review report](https://example.org/check)'});
+  const older=review(1,prev,'CHANGES_REQUESTED'),approval=review(2,head,'APPROVED'),dismissed=review(3,head,'DISMISSED');
+  const wrong_pr=review(4,head,'APPROVED'),wrong_head=review(5,prev,'APPROVED');
+  const history=review_history(pr,[older,approval,dismissed,older,{...review(6,prev,'APPROVED'),user:{id:1,type:'Bot'}},
+    {...wrong_pr,body:wrong_pr.body.replace(':7:',':8:')},{...wrong_head,commit_id:head}]);
+  assert.deepEqual(history.map(row=>[row.review,row.state]),[[3,'DISMISSED'],[2,'APPROVED'],[1,'CHANGES_REQUESTED']]);
+  assert.match(history[2].summary,/add\.js:1 — check retry/);
+  assert.ok(!history[2].summary.includes('https://'));
+  const one=fit_history(history,Buffer.byteLength(JSON.stringify({total:3,newest_first:[history[0]]})));
+  assert.deepEqual(one,{total:3,newest_first:[history[0]]});
+  assert.equal(fit_history(history,1),undefined);
+  let calls=0;
+  const deps=['first','second','third'];
+  await assess({...source,available:[...source.available,...deps]},[claim],input=>{
+    const packet=JSON.parse(input.split('\n').at(-1));
+    assert.deepEqual(packet.review_history.newest_first,history);
+    assert.deepEqual(packet.prior,[claim]);
+    return calls<deps.length ? {request:[{path:deps[calls++],side:'new'}]} : clean;
+  },()=>{},{history});
   assert.equal(calls,3);
 });
 
@@ -271,6 +298,21 @@ test('oversize source copies require a plan, and an oversize diff stops before i
   assert.equal(calls,3);
   await assert.rejects(assess(tree,[],()=>clean),/grouped plan required/);
   await assert.rejects(assess({...tree,patch:'x'.repeat(600_000)},[],()=>assert.fail('unexpected inference')),/packet limit/);
+});
+
+test('optional history preserves the provider turn budget for every planned group',async()=>{
+  const paths=Array.from({length:11},(_,i)=>'file'+i);
+  const tree={...source,paths,available:paths,read:()=> 'x'.repeat(89*1024),patch_for:()=>''};
+  const history=Array.from({length:12},(_,i)=>({review:i,summary:'h'.repeat(2048)}));
+  const turns=(input,system)=>Buffer.byteLength(input)<=96*1024 ? 1 : 1+Math.ceil(Buffer.byteLength(input.slice(system.length+1))/(96*1024));
+  const report=await assess(tree,[],input=>{
+    const packet=JSON.parse(input.split('\n').at(-1));
+    if (packet.planning_only) return {groups:paths.map(path=>[path])};
+    assert.ok(packet.review_history.newest_first.length>0 && packet.review_history.newest_first.length<history.length);
+    assert.ok(Buffer.byteLength(input)<=96*1024);
+    return {verdict:'approve',coverage:[{path:packet.scope[0],reason:'checked source'}],prior:[],findings:[]};
+  },()=>{},{history,turns});
+  assert.equal(report.usage.turns,12);
 });
 
 function check_fixture() {
