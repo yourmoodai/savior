@@ -280,24 +280,28 @@ test('repeated relative declarations from aliased jobs produce one review edge',
   const result=workflow_evidence({paths:[caller],available:[caller],read:(_,side)=>side==='new'?workflow:null},assert.fail);
   assert.equal(result.workspace_actions.length,1);
 });
-test('a required revision can recover from a historical tree or blob failure',()=>{
-  const caller='.github/workflows/pr.yml', org='yourmoodai/.github', sha='c'.repeat(40);
-  const text='runs: {steps: []}', oid=createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
-  for (const failure of ['commits/', 'blobs/']) {
-    let first=true;
-    const source={paths:[caller],available:[caller],read:()=>'jobs: {ci: {steps: [{uses: '+org+'/actions/test@'+sha+'}]}}'};
-    const result=workflow_evidence(source,key=>{
-      if (first && key.startsWith(failure)) {first=false;throw Error('temporary');}
-      if (key.startsWith('commits/')) return {sha,tree:{sha}};
-      if (key.startsWith('trees/')) return {sha,truncated:false,tree:[{path:'actions/test/action.yml',
-        mode:'100644',type:'blob',sha:oid,size:text.length}]};
-      return {encoding:'base64',content:Buffer.from(text).toString('base64')};
-    });
-    assert.ok(result.workflow_roots.some(row=>row.side==='new'));
-    const dep='github:'+org+'@'+sha+'/actions/test/action.yml';
-    assert.equal(result.read(dep,'old'),text);
-    assert.equal(result.workflow_parse_errors.length,1);
+test('retained nested declarations stay readable on both sides when old pins exceed the budget',()=>{
+  const caller='.github/workflows/pr.yml', org='yourmoodai/.github', parent='d'.repeat(40), child='e'.repeat(40);
+  const steps=side=>[...(side==='old'?Array.from({length:13},(_,i)=>i.toString(16).padStart(40,'0')):[]),parent]
+    .map(pin=>({uses:org+'/actions/test@'+pin}));
+  const source={paths:[caller],available:[caller],read:(_,side)=>JSON.stringify({jobs:{ci:{steps:steps(side)}}})};
+  const leaf='runs: {steps: []}', nested='runs: {steps: [{uses: '+org+'/actions/test@'+child+'}]}';
+  const id=text=>createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
+  const result=workflow_evidence(source,key=>{
+    if (key.startsWith('commits/')) {const sha=key.slice(8);return {sha,tree:{sha}};}
+    if (key.startsWith('trees/')) {
+      const sha=key.slice(6,46), text=sha===parent?nested:leaf;
+      return {sha,truncated:false,tree:[{path:'actions/test/action.yml',mode:'100644',type:'blob',sha:id(text),size:text.length}]};
+    }
+    const text=key==='blobs/'+id(leaf)?leaf:nested;
+    return {encoding:'base64',content:Buffer.from(text).toString('base64')};
+  });
+  for (const side of ['old','new']) for (const [pin,text] of [[parent,nested],[child,leaf]]) {
+    const path='github:'+org+'@'+pin+'/actions/test/action.yml';
+    assert.ok(result.workflow_roots.some(row=>row.path===path && row.side===side));
+    assert.equal(result.read(path,side),text);
   }
+  assert.ok(result.workflow_parse_errors.some(issue=>issue.side==='old' && issue.reason.includes('too many')));
 });
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};

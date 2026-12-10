@@ -66,21 +66,19 @@ export function workflow_evidence(source, get=github_object) {
 
   function register(repository, revision, side, possible) {
     const prefix = 'github:' + repository + '@' + revision + '/';
+    if (!referenced_sides.has(prefix)) referenced_sides.set(prefix,new Set());
+    referenced_sides.get(prefix).add(side);
+    if (revisions.has(prefix)) return prefix;
     const group = side + (possible ? ':candidate' : ':declared');
     if (!budgets.has(group)) budgets.set(group,new Set());
     const budget = budgets.get(group);
     if (!budget.has(prefix) && budget.size >= 12) throw Error('too many pinned workflow revisions');
     budget.add(prefix);
-    if (!referenced_sides.has(prefix)) referenced_sides.set(prefix,new Set());
-    referenced_sides.get(prefix).add(side);
     const priority = side==='new' && !possible ? 'required' : 'optional';
     const attempt = priority + ':' + prefix;
-    if (!revisions.has(prefix)) {
-      if (failed.has(attempt)) throw failed.get(attempt);
-      try { load_tree(prefix,repository,revision); }
-      catch (error) { failed.set(attempt,error); throw error; }
-    }
-    revisions.get(prefix).add(side);
+    if (failed.has(attempt)) throw failed.get(attempt);
+    try { load_tree(prefix,repository,revision); }
+    catch (error) { failed.set(attempt,error); throw error; }
     return prefix;
   }
 
@@ -134,7 +132,8 @@ export function workflow_evidence(source, get=github_object) {
   let speculative_reads = 0;
   let diagnostic_bytes = 0;
   const files = source.paths.filter(path=>workflow_path.test(path) || action_manifest.test(path));
-  for (const caller of files) for (const side of ['old','new']) {
+  // Resolve the proposed graph before traversing its historical counterparts.
+  for (const side of ['new','old']) for (const caller of files) {
     const initial = source.read(caller, side);
     if (initial === null) continue;
     const pending = [{path:caller, text:initial, possible:false}];
