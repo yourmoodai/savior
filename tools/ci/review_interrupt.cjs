@@ -99,9 +99,19 @@ async function validation_jobs({github,context,run}) {
   return [...latest.values()];
 }
 
+async function current_attempt({github,context,run}) {
+  const {data:current}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:run.id});
+  const same_revision=current.id===run.id && current.head_sha===run.head_sha && current.display_title===run.display_title;
+  if (!same_revision || current.run_attempt!==run.run_attempt) {
+    const newer_attempt=same_revision && Number.isSafeInteger(current.run_attempt) && current.run_attempt>run.run_attempt
+      ? current.run_attempt : undefined;
+    throw Object.assign(Error('native checks belong to a superseded validation attempt'),{code:'stale_validation_attempt',newer_attempt});
+  }
+  return current;
+}
+
 async function lost_handoff({github,context,pr,run}) {
   if (pr.head.repo?.id !== repo_id || pr.base.repo?.id !== repo_id || run.status !== 'completed') return false;
-  const args = {...context.repo,run_id:run.id};
   const jobs = await validation_jobs({github,context,run});
   const cancelled = jobs.find(job=>['review','review / scope','review / code review'].includes(job.name) && job.conclusion === 'cancelled');
   if (!jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) return false;
@@ -112,8 +122,7 @@ async function lost_handoff({github,context,pr,run}) {
   const {data:fresh} = await github.rest.pulls.get({...context.repo,pull_number:pr.number});
   if (fresh.head.sha !== pr.head.sha || fresh.base.sha !== pr.base.sha ||
       !(await authorization({github,context},fresh)).authorized || await current_verdict({github,context,pr:fresh})) return false;
-  const {data:current} = await github.rest.actions.getWorkflowRun(args);
-  return current.status === 'completed' && current.run_attempt === run.run_attempt;
+  return (await current_attempt({github,context,run})).status === 'completed';
 }
 
-module.exports = {verify,update_notice,lost_handoff,validation_jobs};
+module.exports = {verify,update_notice,lost_handoff,validation_jobs,current_attempt};

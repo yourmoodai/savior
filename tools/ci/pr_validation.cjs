@@ -31,34 +31,32 @@ function native_suite(files, count) {
 }
 
 // Call only after the native checks for this exact validation attempt passed.
-async function publish_local_readiness({github,context,pr,target,url,expected_url=url,run}) {
-  if (pr.head.repo?.id!==receipt.repo_id || pr.base.repo?.id!==receipt.repo_id) return false;
+async function publish_review_readiness({github,context,pr,target,url,expected_url=url,run,hosted=false}) {
+  const same_repo=pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id;
+  if (!same_repo && !hosted) return false;
   const args={...context.repo,pull_number:pr.number};
   const history=()=>github.paginate(github.rest.pulls.listReviews,{...args,per_page:100});
-  const id=receipt.approval_id(await history(),pr);
-  if (!id) return false;
-  const stamp=await receipt.validate_receipt({github,context,pr,id});
-  const checks=await github.paginate(github.rest.checks.listForRef,{...context.repo,ref:target.head,
-    check_name:receipt.check_name,filter:'all',per_page:100});
+  const id=same_repo && receipt.approval_id(await history(),pr);
+  if (!id && !hosted) return false;
+  let stamp;
+  if (id) {
+    try { stamp=await receipt.validate_receipt({github,context,pr,id}); }
+    catch (error) { if (!hosted) throw error; }
+  }
+  const checks=same_repo ? await github.paginate(github.rest.checks.listForRef,{...context.repo,ref:target.head,
+    check_name:receipt.check_name,filter:'all',per_page:100}) : [];
   const fresh=(await github.rest.pulls.get(args)).data;
   assert_target(fresh,target);
   if (!(await require('./review_policy.cjs').authorization({github,context},fresh)).authorized)
     throw Error('current maintainer authorization required');
   const reviews=await history();
   receipt.assert_no_conflict(checks,reviews,fresh);
-  assert_approval(reviews,target,stamp);
-  if (run) {
-    const {data:current}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:run.id});
-    const same_revision=current.id===run.id && current.head_sha===target.base && current.display_title===run.display_title;
-    if (!same_revision || current.run_attempt!==run.run_attempt) {
-      const newer_attempt=same_revision && Number.isSafeInteger(current.run_attempt) && current.run_attempt>run.run_attempt && current.run_attempt;
-      throw Object.assign(Error('native checks belong to a superseded validation attempt'),{code:'stale_validation_attempt',newer_attempt});
-    }
-  }
+  assert_approval(reviews,run ? {...target,run:run.id,attempt:run.run_attempt} : target,stamp);
+  if (run) await require('./review_interrupt.cjs').current_attempt({github,context,run});
   const {data}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:target.head,per_page:100});
   const status=data.statuses.find(row=>row.context===context_name);
   if (status?.target_url!==expected_url) throw Error('local review validation superseded');
-  const description='required checks passed with local review '+id;
+  const description=stamp ? 'required checks passed with local review '+id : 'required checks passed with hosted review';
   if (status.state!=='success' || status.description!==description || status.target_url!==url) {
     await github.rest.repos.createCommitStatus({...context.repo,sha:target.head,context:context_name,
       state:'success',description,target_url:url});
@@ -160,7 +158,7 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
       if (failed.length) throw Error('required checks failed: '+failed.join(', '));
       if (!local) {
         try {
-          if (await publish_local_readiness({github,context,pr,target,url:run_url})) return;
+          if (await publish_review_readiness({github,context,pr,target,url:run_url})) return;
         } catch (error) {
           core.warning('local approval unavailable: '+error.message);
         }
@@ -213,4 +211,4 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
     throw error;
   }
 }
-module.exports={changed_files,native_suite,execute,assert_target,assert_approval,publish_local_readiness};
+module.exports={changed_files,native_suite,execute,assert_target,assert_approval,publish_review_readiness};

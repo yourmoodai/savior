@@ -92,6 +92,15 @@ test('a lost handoff dispatches a fresh validation after native checks pass',asy
   assert.equal(await restore(),false);
   jobs.push({name:'admission',conclusion:'success',steps:[{name:'Record verified local review handoff',conclusion:'success'}]});
   assert.equal(await restore(),true);
+  const direct_run=github.rest.actions.getWorkflowRun;
+  github.rest.actions.getWorkflowRun=async({run_id})=>({data:run_id===run.id ? {...run,run_attempt:2} : controller});
+  f.statuses.push({context:'pr readiness',state:'pending',target_url:url});
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).target_url,url.replace('/attempts/1','/attempts/2'));
+  github.rest.actions.getWorkflowRun=direct_run;
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).target_url,url.replace('/attempts/1','/attempts/2'));
+  f.statuses.push({context:'pr readiness',state:'failure',target_url:url});
   jobs[1]=cancelled;
   annotations.push({...annotations[0],message:'Canceling since a higher priority waiting request for hosted-code-review-30-1 exists'});
   controller.path='.github/workflows/other.yml';
@@ -213,6 +222,33 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
   assert.equal(f.statuses.at(-1).target_url,ahead);
+});
+
+test('a selective hosted rerun publishes its exact verdict using inherited checks',async()=>{
+  const f=fixture(), {pr}=f, base=pr.base.sha, head=pr.head.sha;
+  pr.base.repo.id=receipt.repo_id;
+  pr.head.repo={id:receipt.repo_id};
+  const run={id:12,run_attempt:2,head_sha:base,status:'completed',conclusion:'failure',
+    display_title:`pr validation #1 ${head} ${base}`,path:'.github/workflows/pr-validation.yml',event:'workflow_dispatch',head_branch:'main'};
+  f.runs.push(run);
+  f.reviews.push({id:7,user:{type:'Bot',login:'github-actions[bot]'},state:'APPROVED',commit_id:head,
+    body:`<!-- savior-assessment:${head}:${base}:12:2 -->`});
+  const url='https://github.com/org/repo/actions/runs/12/attempts/';
+  f.statuses.push({context:'pr readiness',state:'success',description:'required checks passed',target_url:url+'1'});
+  f.github.rest.checks={listForRef:'checks'};
+  f.github.rest.actions.listJobsForWorkflowRun='all jobs';
+  const job={run_id:12,head_sha:base,conclusion:'success'};
+  const verdict={...job,name:'review / code review',run_attempt:2,steps:[{name:'publish verdict',conclusion:'skipped'}]};
+  const jobs=[{...job,name:'required_checks',run_attempt:1},verdict,{...job,name:'readiness',run_attempt:2,conclusion:'failure'}];
+  const paginate=f.github.paginate;
+  f.github.paginate=async(method,args)=>method==='all jobs' ? jobs : method==='checks' ? [] : paginate(method,args);
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).state,'pending');
+  verdict.steps[0].conclusion='success';
+  await reconcile(f);
+  assert.equal(f.statuses.at(-1).target_url,url+'2');
+  assert.equal(f.statuses.at(-1).state,'success');
+  assert.deepEqual(f.dispatches,[]);
 });
 
 test('a newer listed attempt invalidates hosted success even when the direct endpoint lags',async()=>{

@@ -1,5 +1,5 @@
 const {authorization} = require('./review_policy.cjs');
-const {publish_local_readiness} = require('./pr_validation.cjs');
+const {publish_review_readiness} = require('./pr_validation.cjs');
 const {lost_handoff,validation_jobs} = require('./review_interrupt.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
@@ -182,8 +182,11 @@ module.exports = async function reconcile({github, context, core}) {
         (Number(owner[1]) === latest?.id && (Number(owner[2]) > latest.run_attempt || status.state==='success')))) {
       try {
         const {data:observed}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:Number(owner[1])});
-        if (observed.path === '.github/workflows/pr-validation.yml' && observed.event === 'workflow_dispatch' &&
-            observed.head_branch === 'main' && current(observed)) {
+        const valid_owner=observed.id===Number(owner[1]) && observed.path==='.github/workflows/pr-validation.yml' &&
+          observed.event==='workflow_dispatch' && observed.head_branch==='main' && current(observed);
+        if (latest?.id===Number(owner[1]) && latest.run_attempt<Number(owner[2]) && !valid_owner)
+          throw Error('newer attempt is not visible yet');
+        if (valid_owner) {
           if (observed.run_attempt < Number(owner[2])) throw Error('newer attempt is not visible yet');
           if (observed.run_attempt>Number(owner[2]) &&
               !await revoke_success('native checks require current validation',run_prefix+observed.id+'/attempts/'+observed.run_attempt)) return;
@@ -204,7 +207,17 @@ module.exports = async function reconcile({github, context, core}) {
     const approval_id=receipt.approval_id(reviews,pr);
     const accepted_id=status_local_id || local_id;
     const bot_missing=approval_missing(latest?.id,latest?.run_attempt,accepted_id);
-    const verify_success=Boolean(accepted_id || bot_missing);
+    const hosted_marker=latest && `<!-- savior-assessment:${pr.head.sha}:${pr.base.sha}:${latest.id}:${latest.run_attempt} -->`;
+    const hosted_approval=!local_id && latest?.status==='completed' && latest.run_attempt>1 &&
+      reviews.some(r=>r.user?.type==='Bot' && r.user.login==='github-actions[bot]' && r.state==='APPROVED' &&
+        r.commit_id===pr.head.sha && r.body?.startsWith(hosted_marker));
+    const verify_success=Boolean(accepted_id || bot_missing || hosted_approval);
+    async function remember_attempt(error) {
+      if (error.code!=='stale_validation_attempt') return false;
+      const target=error.newer_attempt ? run_prefix+latest.id+'/attempts/'+error.newer_attempt : status.target_url;
+      await revoke_success('native checks require current validation',target);
+      return true;
+    }
     if (policy.authorized && !requested && !signal && latest?.status === 'completed' &&
         (status?.target_url === url || (status?.target_url===pr_url && status.state==='pending')) && !local_id) {
       try {
@@ -215,6 +228,7 @@ module.exports = async function reconcile({github, context, core}) {
         }
       } catch (error) {
         core.warning('hosted review recovery unavailable for PR '+pr.number+': '+error.message);
+        if (await remember_attempt(error)) return;
         if (changes_requested || bot_missing || accepted_id)
           await revoke_success(changes_requested ? 'outstanding request for changes' : 'local approval requires verification');
         return;
@@ -235,23 +249,22 @@ module.exports = async function reconcile({github, context, core}) {
     const human_retry=latest && policy.reviewed_at>Date.parse(latest.created_at) && !signal;
     const owns_readiness=same_run || (latest && status?.target_url===url) || (status?.target_url===pr_url && status.state==='pending');
     let wait_for_checks=false;
-    if (policy.authorized && latest && owns_readiness && !changes_requested && approval_id &&
-        pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
+    const local_approval=approval_id && pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id;
+    if (policy.authorized && latest && owns_readiness && !changes_requested && (local_approval || hosted_approval)) {
       let verified=false;
       try {
         const jobs=await validation_jobs({github,context,run:latest});
         const gate=jobs.find(job=>job.name==='required_checks');
-        verified=gate?.conclusion==='success' && await publish_local_readiness({github,context,pr,
-          target:{head:pr.head.sha,base:pr.base.sha},url,expected_url:status.target_url,run:latest});
+        const hosted=hosted_approval && jobs.some(job=>job.name==='review / code review' &&
+          job.run_attempt===latest.run_attempt && job.conclusion==='success' &&
+          job.steps?.some(step=>step.name==='publish verdict' && step.conclusion==='success'));
+        verified=gate?.conclusion==='success' && (local_approval || hosted) && await publish_review_readiness({github,context,pr,
+          target:{head:pr.head.sha,base:pr.base.sha},url,expected_url:status.target_url,run:latest,hosted});
         if (!verified && verify_success) await revoke_success('current approval requires verification');
         wait_for_checks=latest.status!=='completed' || (!local_id && gate && !explicit_retry && !human_retry);
       } catch (error) {
         core.warning('local approval unavailable: '+error.message);
-        if (error.code==='stale_validation_attempt') {
-          const target=error.newer_attempt ? run_prefix+latest.id+'/attempts/'+error.newer_attempt : status.target_url;
-          await revoke_success('native checks require current validation',target);
-          return;
-        }
+        if (await remember_attempt(error)) return;
         if (verify_success) await revoke_success('current approval requires verification');
         if ((!explicit_retry && !human_retry) || latest.status!=='completed') return;
       }
