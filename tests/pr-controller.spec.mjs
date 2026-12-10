@@ -464,11 +464,20 @@ test('a local verdict arriving before, during or after tests uses the same valid
       await reconcile(f);
       assert.equal(f.statuses.at(-1).state,'error');
       assert.equal(f.statuses.at(-1).target_url,owner_url);
+      const failed=f.statuses.at(-1);
+      assert.ok(failed.description.includes(f.pr.base.sha));
       f.github.rest.actions.createWorkflowDispatch=dispatch;
       await reconcile(f);
       await reconcile(f);
       assert.equal(f.statuses.at(-1).target_url,owner_url);
       assert.deepEqual(f.dispatches.map(d=>d.inputs.local_check_id),['77']);
+      f.context.payload.inputs={};
+      f.statuses.push(failed);
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1),failed);
+      f.pr.base.sha='c'.repeat(40);
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).description,'confirming missing validation owner for '+f.pr.base.sha);
       continue;
     }
     const url='https://github.com/org/repo/actions/runs/12/attempts/1';
