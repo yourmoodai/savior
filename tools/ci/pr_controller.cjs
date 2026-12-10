@@ -133,7 +133,10 @@ module.exports = async function reconcile({github, context, core}) {
       }
       try {
         await dispatch_validation(undefined,target_url,status.description===first ? second : first,Boolean(completed),fresh);
-      } catch (error) { core.warning('replacement validation unavailable for PR '+pr.number+': '+error.message); }
+      } catch (error) {
+        if (explicit_retry) throw error;
+        core.warning('replacement validation unavailable for PR '+pr.number+': '+error.message);
+      }
     }
     async function unavailable_owner(error) {
       core.warning('could not verify readiness owner for PR '+pr.number+': '+error.message);
@@ -205,6 +208,7 @@ module.exports = async function reconcile({github, context, core}) {
         try {
           await unavailable_owner(error);
         } catch (recovery_error) {
+          if (explicit_retry) throw recovery_error;
           core.warning('missing-owner recovery unavailable for PR '+pr.number+': '+recovery_error.message);
         }
         return;
@@ -222,6 +226,8 @@ module.exports = async function reconcile({github, context, core}) {
         r.commit_id===pr.head.sha && r.body?.startsWith(hosted_marker));
     const verify_success=Boolean(accepted_id || bot_missing || hosted_approval);
     const human_retry=latest && policy.reviewed_at>Date.parse(latest.created_at) && !signal;
+    const budget_stop=()=>status?.state==='pending' && status.target_url===url &&
+      ['awaiting local review before starting validation','local review required'].includes(status.description);
     async function remember_attempt(error) {
       if (error.code!=='stale_validation_attempt') return false;
       const target=error.newer_attempt ? run_prefix+latest.id+'/attempts/'+error.newer_attempt : status.target_url;
@@ -241,7 +247,7 @@ module.exports = async function reconcile({github, context, core}) {
         if (await remember_attempt(error)) return;
         if (changes_requested || bot_missing || accepted_id)
           await revoke_success(changes_requested ? 'outstanding request for changes' : 'local approval requires verification');
-        if (!human_retry || status?.state==='success') return;
+        if ((!human_retry && !(budget_stop() && approval_id)) || status?.state==='success') return;
       }
     }
     const failed = local_id && latest.status==='completed' && latest.conclusion!=='success';
@@ -275,7 +281,7 @@ module.exports = async function reconcile({github, context, core}) {
         core.warning('local approval unavailable: '+error.message);
         if (await remember_attempt(error)) return;
         if (verify_success) await revoke_success('current approval requires verification');
-        if ((!explicit_retry && !human_retry) || latest.status!=='completed') return;
+        if ((!explicit_retry && !human_retry && !(budget_stop() && approval_id)) || latest.status!=='completed') return;
       }
       if (verified) {
         if (explicit_retry && latest.status==='completed') await dispatch_validation(undefined,url);
@@ -300,10 +306,8 @@ module.exports = async function reconcile({github, context, core}) {
     if (!policy.authorized || wait_for_checks || dispatched) return;
     let check;
     const retry = failed && signal===local_id;
-    const budget_stop = status?.state==='pending' && status.target_url===url &&
-      ['awaiting local review before starting validation','local review required'].includes(status.description);
     // The receipt proves the budget stop even if concurrent unit tests reported a failure.
-    const hosted = !latest || (latest.status==='completed' && !local_id && (signal || budget_stop));
+    const hosted = !latest || (latest.status==='completed' && !local_id && (signal || budget_stop()));
     if (!changes_requested && (hosted || retry)) {
       try {
         check = await continuation({github,context,pr,reviews,runs:related,title,retry});
@@ -341,8 +345,8 @@ module.exports = async function reconcile({github, context, core}) {
         await github.rest.actions.createWorkflowDispatch({...context.repo, workflow_id:'pr-validation.yml', ref:'main',
           inputs:{pr_number:String(pr.number), head_sha:pr.head.sha, base_sha:pr.base.sha,...(check ? {local_check_id:check} : {})}});
       } catch (error) {
-        if (check && await still_current(reservation)) await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
-          state:'error',description:dispatch_failed,target_url});
+        if (reservation && await still_current(reservation)) await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
+          state:'error',description:check ? dispatch_failed : 'replacement validation dispatch failed; retry from the PR controller',target_url});
         throw error;
       }
       dispatched = true;

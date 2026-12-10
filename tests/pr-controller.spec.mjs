@@ -238,6 +238,12 @@ test('a missing directly queried hosted run permits explicit retry when both lis
     f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status});};
     f.core.warning=()=>{};
     f.context.payload.inputs={pr_number:'1'};
+    const dispatch=f.github.rest.actions.createWorkflowDispatch;
+    f.github.rest.actions.createWorkflowDispatch=async()=>{throw Error('dispatch rejected');};
+    await assert.rejects(reconcile(f),/dispatch rejected/);
+    assert.equal(f.statuses.at(-1).state,'error');
+    assert.match(f.statuses.at(-1).description,/dispatch failed/);
+    f.github.rest.actions.createWorkflowDispatch=dispatch;
     await reconcile(f);
     assert.deepEqual(f.dispatches.map(d=>d.inputs),[{pr_number:'1',head_sha:head,base_sha:base}]);
   }
@@ -560,6 +566,28 @@ test('a budget stop resumes once for the approved receipt while run listing catc
   await reconcile(f);
   assert.equal(f.dispatches.length,1);
   assert.equal(f.dispatches[0].inputs.local_check_id,'77');
+});
+
+test('budget stop polling resumes from a valid receipt if job details are unavailable',async t=>{
+  const f=fixture(), {pr}=f, url='https://github.com/org/repo/actions/runs/12/attempts/1';
+  pr.base.repo.id=receipt.repo_id;
+  pr.head.repo={id:receipt.repo_id};
+  f.runs.push({id:12,run_attempt:1,head_sha:pr.base.sha,status:'completed',conclusion:'success',
+    display_title:`pr validation #1 ${pr.head.sha} ${pr.base.sha}`});
+  f.statuses.push({context:'pr readiness',state:'pending',description:'local review required',target_url:url});
+  const body='<!-- savior-local-review:77:digest -->';
+  f.reviews.push({id:15,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:pr.head.sha,body});
+  t.mock.method(receipt,'validate_receipt',async()=>body);
+  f.github.rest.checks={listForRef:'checks'};
+  f.github.rest.actions.listJobsForWorkflowRunAttempt='jobs';
+  const list=f.github.paginate;
+  f.github.paginate=async(method,args)=>{
+    if (method==='jobs') throw Error('unavailable');
+    return method==='checks' ? [] : list(method,args);
+  };
+  f.core.warning=()=>{};
+  await reconcile(f);
+  assert.deepEqual(f.dispatches.map(d=>d.inputs.local_check_id),['77']);
 });
 
 test('an explicit local retry revalidates the receipt after a failed attempt',async t=>{
