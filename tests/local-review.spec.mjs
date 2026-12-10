@@ -158,16 +158,26 @@ test('unavailable or unverifiable historical implementations stop assessment',()
     }),rows.length===1?/invalid pinned workflow blob/:/unsupported workflow dependency mode/);
   }
 });
-test('two callers share a verified tree and each records its missing historical action',()=>{
+test('verified missing targets preserve independent side membership',()=>{
   const paths=['.github/workflows/one.yml','.github/workflows/two.yml'];
-  const sha='a'.repeat(40), uses='yourmoodai/.github/actions/missing@'+sha;
-  const source={paths,available:paths,read:(_,side)=>side==='new'?null:JSON.stringify({jobs:{ci:{steps:[{uses}]}}})};
-  const calls=[];
+  const previous='a'.repeat(40), current='b'.repeat(40), org='yourmoodai/.github';
+  const uses=side=>org+'/actions/'+(side==='old'?'missing@'+previous:'check//@'+current);
+  const source={paths,available:paths,read:(_,side)=>JSON.stringify({jobs:{ci:{steps:[{uses:uses(side)}]}}})};
+  const calls=[], text='runs: {steps: []}', oid=createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
+  const manifest={path:'actions/check/action.yml',type:'blob',mode:'100644',sha:oid,size:text.length};
   const result=workflow_evidence(source,key=>{
     calls.push(key);
-    return key==='commits/'+sha?{sha,tree:{sha}}:{sha,truncated:false,tree:[]};
+    if (key.startsWith('commits/')) { const sha=key.slice(8); return {sha,tree:{sha}}; }
+    if (key.startsWith('trees/')) {
+      const sha=key.slice(6,46);
+      return {sha,truncated:false,tree:sha===current?[manifest]:[]};
+    }
+    return {encoding:'base64',content:Buffer.from(text).toString('base64')};
   });
-  assert.deepEqual(calls,['commits/'+sha,'trees/'+sha+'?recursive=1']);
+  const path='github:'+org+'@'+current+'/'+manifest.path;
+  assert.equal(result.read(path,'new'),text);
+  assert.equal(result.read(path,'old'),null);
+  assert.equal(calls.length,5);
   assert.deepEqual(result.workflow_parse_errors.map(row=>[row.caller,row.side]),paths.map(path=>[path,'old']));
   assert.ok(result.workflow_parse_errors.every(row=>row.reason.includes('missing workflow dependency')));
 });

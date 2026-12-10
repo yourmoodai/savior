@@ -186,7 +186,6 @@ export function workflow_evidence(source, get=github_object) {
     const visited = new Set(), diagnostics = new Set();
 
     function issue(path, reason) {
-      incomplete.add(side);
       const entry = {caller, side, ...(path !== caller ? {path} : {}), reason};
       const key = JSON.stringify(entry);
       if (diagnostics.has(key)) return;
@@ -199,6 +198,7 @@ export function workflow_evidence(source, get=github_object) {
 
     function previous_error(path, error) {
       if (side === 'new' || !(error instanceof InvalidDeclaration || error.name === 'YAMLException')) throw error;
+      incomplete.add(side);
       issue(path, error.name === 'YAMLException' ? 'previous workflow is invalid YAML' : error.message);
     }
 
@@ -242,6 +242,8 @@ export function workflow_evidence(source, get=github_object) {
           owner = owner.toLowerCase(); revision = revision.toLowerCase();
           if (kind==='workflow' && !workflow_path.test(file)) continue;
           if (kind==='action') {
+            // The runner treats trailing and repeated directory separators as the same directory.
+            file = file.split('/').filter(part=>part && part!=='.').join('/');
             const shared=owner==='yourmoodai/.github' && file.startsWith('actions/');
             const cache=owner==='yourmoodai/artifact-store-action' && ['restore','save','cargo-chef'].includes(file);
             if (!shared && !cache) continue;
