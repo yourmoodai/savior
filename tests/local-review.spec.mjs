@@ -303,6 +303,41 @@ test('retained nested declarations stay readable on both sides when old pins exc
   }
   assert.ok(result.workflow_parse_errors.some(issue=>issue.side==='old' && issue.reason.includes('too many')));
 });
+test('an unresolved historical parent leaves its child membership unknown',()=>{
+  const caller='.github/workflows/pr.yml', org='yourmoodai/artifact-store-action', sha='c'.repeat(40);
+  const text='runs: {steps: []}', id=createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
+  const source={paths:[caller],available:[caller],read:(_,side)=>'jobs: {ci: {steps: [{uses: '+
+    org+'/restore@'+(side==='old'?'a'.repeat(40):sha)+'}]}}'};
+  const evidence=workflow_evidence(source,key=>{
+    if (key==='commits/'+sha) return {sha,tree:{sha}};
+    if (key.startsWith('trees/')) return {sha,truncated:false,tree:[{path:'restore/action.yml',
+      type:'blob',mode:'100644',sha:id,size:text.length}]};
+    if (key.startsWith('blobs/')) return {encoding:'base64',content:Buffer.from(text).toString('base64')};
+    throw Error('parent unavailable');
+  });
+  const path='github:'+org+'@'+sha+'/restore/action.yml';
+  assert.equal(evidence.read(path,'new'),text);
+  assert.throws(()=>evidence.read(path,'old'),/reachability unknown/);
+});
+test('required transitive manifests stop within the remote call budget',()=>{
+  const caller='.github/workflows/pr.yml', repo='yourmoodai/.github', sha='d'.repeat(40);
+  const ref=i=>'runs: {steps: [{uses: '+repo+'/actions/a'+i+'@'+sha+'}]}';
+  const rows=[], blobs=new Map();
+  for(let i=0;i<80;i++) {
+    const text=ref(i+1), oid=createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
+    rows.push({path:'actions/a'+i+'/action.yml',type:'blob',mode:'100644',sha:oid,size:text.length});
+    blobs.set(oid,{encoding:'base64',content:Buffer.from(text).toString('base64')});
+  }
+  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?ref(0):null};
+  let calls=0;
+  assert.throws(()=>workflow_evidence(source,key=>{
+    calls++;
+    if(key.startsWith('commits/')) return {sha,tree:{sha}};
+    if(key.startsWith('trees/')) return {sha,truncated:false,tree:rows};
+    return blobs.get(key.slice(6));
+  }),/collection limit/);
+  assert.equal(calls,64);
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};

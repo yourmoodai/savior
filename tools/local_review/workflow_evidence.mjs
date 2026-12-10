@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {posix} from 'node:path';
 import {FAILSAFE_SCHEMA, load} from 'js-yaml';
 
-const org_pin = /^(yourmoodai\/(?:code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
+const org_pin = /^(yourmoodai\/(?:artifact-store-action|code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
 const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/i;
 
 const action_manifest = /(?:^|\/)action\.ya?ml$/i;
@@ -46,9 +46,9 @@ function field(mapping,name) {
   return mapping?.[keys[0]];
 }
 
-function github_object(endpoint, repository) {
+function github_object(endpoint, repository, timeout) {
   return JSON.parse(execFileSync('gh',['api','repos/'+repository+'/git/'+endpoint],{
-    encoding:'utf8',timeout:30_000,maxBuffer:8_000_000,
+    encoding:'utf8',timeout,maxBuffer:8_000_000,
   }));
 }
 
@@ -59,6 +59,21 @@ export function workflow_evidence(source, get=github_object) {
   const referenced_sides = new Map();
   const failed = new Map();
   const external = new Map();
+  const incomplete = new Set();
+  const allowances = new Map();
+  function request(endpoint, repository, group, bytes=0) {
+    if (!allowances.has(group)) {
+      allowances.set(group,{requests:64,bytes:2*1024*1024,ms:30_000}); // 2 MiB per graph.
+    }
+    const allowance=allowances.get(group);
+    if (allowance.requests===0 || bytes>allowance.bytes || allowance.ms<1)
+      throw Error('review incomplete: workflow collection limit reached');
+    allowance.requests--;
+    allowance.bytes-=bytes;
+    const start=performance.now();
+    try { return get(endpoint,repository,Math.max(1,Math.floor(allowance.ms))); }
+    finally { allowance.ms-=performance.now()-start; }
+  }
   const blobs = new Map();
   const budgets = new Map();
   const contains = source.contains || ((path,side) => source.read(path,side) !== null);
@@ -77,15 +92,15 @@ export function workflow_evidence(source, get=github_object) {
     const priority = side==='new' && !possible ? 'required' : 'optional';
     const attempt = priority + ':' + prefix;
     if (failed.has(attempt)) throw failed.get(attempt);
-    try { load_tree(prefix,repository,revision); }
+    try { load_tree(prefix,repository,revision,group); }
     catch (error) { failed.set(attempt,error); throw error; }
     return prefix;
   }
 
-  function load_tree(prefix,repository,revision) {
-    const commit = get('commits/' + revision, repository);
+  function load_tree(prefix,repository,revision,group) {
+    const commit = request('commits/' + revision, repository,group);
     if (commit.sha !== revision || !/^[0-9a-f]{40}$/.test(commit.tree?.sha)) throw Error('invalid workflow commit');
-    const tree = get('trees/' + commit.tree.sha + '?recursive=1', repository);
+    const tree = request('trees/' + commit.tree.sha + '?recursive=1', repository,group);
     if (tree.truncated || tree.sha !== commit.tree.sha) throw Error('incomplete workflow dependency tree');
     const sides = referenced_sides.get(prefix);
     const entries = new Map();
@@ -102,13 +117,16 @@ export function workflow_evidence(source, get=github_object) {
   function read(path, side, possible=false) {
     const entry = external.get(path);
     if (!entry) return source.read(path, side);
-    if (!entry.sides.has(side)) return null;
+    if (!entry.sides.has(side)) {
+      if (incomplete.has(side)) throw Error('review incomplete: workflow reachability unknown on '+side+' side');
+      return null;
+    }
     if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > 512*1024) throw Error('workflow evidence exceeds 512 KiB');
     const key = entry.repository + '/' + entry.oid + '/' + entry.size;
     const required = side==='new' && !possible;
     const previous = blobs.get(key);
     if (!previous || (previous.error && required && !previous.required)) {
-      try { blobs.set(key,{text:load_blob(entry)}); }
+      try { blobs.set(key,{text:load_blob(entry,side+(possible ? ':candidate' : ':declared'))}); }
       catch (error) { blobs.set(key,{error,required}); }
     }
     const result = blobs.get(key);
@@ -116,8 +134,8 @@ export function workflow_evidence(source, get=github_object) {
     return result.text;
   }
 
-  function load_blob(entry) {
-    const blob = get('blobs/' + entry.oid, entry.repository);
+  function load_blob(entry,group) {
+    const blob = request('blobs/' + entry.oid, entry.repository,group,entry.size);
     const bytes = Buffer.from(blob.content, 'base64');
     const digest = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
     if (blob.encoding !== 'base64' || bytes.length !== entry.size || digest !== entry.oid || bytes.includes(0))
@@ -150,6 +168,7 @@ export function workflow_evidence(source, get=github_object) {
       const size = Buffer.byteLength(key) + 1;
       if (candidate_bytes + size > 65536) { // 64 KiB for all caller-to-candidate relationships.
         truncated.add(caller);
+          incomplete.add(side);
         return false;
       }
       candidate_bytes += size;
@@ -177,6 +196,7 @@ export function workflow_evidence(source, get=github_object) {
       return prefix;
     }
     function issue(path, reason, possible=false) {
+      incomplete.add(side);
       const entry = {caller,side,...(path!==caller?{path}:{}),reason};
       if (possible) entry.possible = true;
       const identity = JSON.stringify(entry);
@@ -185,6 +205,7 @@ export function workflow_evidence(source, get=github_object) {
         const size = Buffer.byteLength(identity) + 1;
         if (diagnostic_bytes + size > 8192) { // 8 KiB across all optional diagnostics.
           truncated.add(caller);
+          incomplete.add(side);
           return;
         }
         diagnostic_bytes += size;
@@ -211,6 +232,7 @@ export function workflow_evidence(source, get=github_object) {
       visited.add(visit);
       if (node.possible && speculative_reads >= 8) {
         truncated.add(caller);
+        incomplete.add(side);
         continue;
       }
       if (node.possible) speculative_reads++;
@@ -240,7 +262,7 @@ export function workflow_evidence(source, get=github_object) {
             continue;
           }
           if (kind==='action' && checkout_action.test(uses)) {
-            if (/^yourmoodai\/(?:code-review-action|\.github)$/i.test(checkout_repo) && /^[0-9a-f]{40}$/i.test(checkout_ref)) {
+            if (/^yourmoodai\/(?:artifact-store-action|code-review-action|\.github)$/i.test(checkout_repo) && /^[0-9a-f]{40}$/i.test(checkout_ref)) {
               checkouts.set(checkout_repo+'@'+checkout_ref,[checkout_repo.toLowerCase(),checkout_ref.toLowerCase()]);
               optional_checkouts();
             }
@@ -255,7 +277,11 @@ export function workflow_evidence(source, get=github_object) {
             [,owner,file,revision] = match;
             owner = owner.toLowerCase(); revision = revision.toLowerCase();
             if (kind==='workflow' && !workflow_path.test(file)) continue;
-            if (kind==='action' && (owner!=='yourmoodai/.github' || !file.startsWith('actions/'))) continue;
+            if (kind==='action') {
+              const shared=owner==='yourmoodai/.github' && file.startsWith('actions/');
+              const cache=owner==='yourmoodai/artifact-store-action' && ['restore','save','cargo-chef'].includes(file);
+              if (!shared && !cache) continue;
+            }
             if (file.split('/').some(part=>!part || part==='.' || part==='..') || /[\\\x00-\x1f]/.test(file))
               throw Error('invalid workflow dependency path');
             prefix = index(owner,revision,node.possible);
