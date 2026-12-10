@@ -1,6 +1,8 @@
 name: pr controller
 run-name: >-
-  ${{ inputs.local_check_id && format('Reconcile local review for PR #{0}', inputs.pr_number) ||
+  ${{ inputs.notice_pr && format('Update approval notice for PR #{0}', inputs.notice_pr) ||
+      github.event.schedule == '43 3 * * *' && 'Refresh Dependabot approval notices' ||
+      inputs.local_check_id && format('Reconcile local review for PR #{0}', inputs.pr_number) ||
       inputs.pr_number && format('Retry validation for PR #{0}', inputs.pr_number) ||
       github.event_name == 'workflow_run' && format('Reconcile after {0} run {1}', github.event.workflow_run.name, github.event.workflow_run.run_number) ||
       github.event_name == 'push' && 'Reconcile open PRs after main advanced' ||
@@ -13,10 +15,14 @@ on:
     branches: [main]
   schedule:
     - cron: '7,22,37,52 * * * *'
+    - cron: '43 3 * * *'
   workflow_dispatch:
     inputs:
       pr_number:
         description: Retry this PR; blank reconciles open PRs
+        type: string
+      notice_pr:
+        description: Update only the Dependabot approval notice for this PR
         type: string
       local_check_id:
         description: Reconcile an existing local review without retrying hosted review
@@ -25,7 +31,7 @@ permissions:
   contents: read
 jobs:
   verify_local_review:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.local_check_id != ''
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.local_check_id != '' && inputs.notice_pr == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     cache-mode: none
@@ -73,7 +79,10 @@ jobs:
     concurrency:
       group: pr-controller
       cancel-in-progress: false
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' && !inputs.notice_pr &&
+      github.event.schedule != '43 3 * * *' &&
+      github.event.workflow_run.event != 'pull_request_target'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     cache-mode: none
@@ -91,3 +100,55 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           script: await require('./tools/ci/pr_controller.cjs')({github, context, core});
+  enqueue:
+    name: Queue Dependabot approval notices
+    # Older Dependabot branches still use the PR title as the review run name.
+    if: >-
+      github.event.schedule == '43 3 * * *' || github.event_name == 'push' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'pr review signal' &&
+       ((github.event.workflow_run.event == 'pull_request_review' &&
+         (startsWith(github.event.workflow_run.display_title, 'dependabot review signal #') ||
+          startsWith(github.event.workflow_run.head_branch, 'dependabot/'))) ||
+        (github.event.workflow_run.event == 'pull_request_target' &&
+         startsWith(github.event.workflow_run.display_title, 'dependabot pr signal #'))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      actions: write
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          retries: 2
+          script: await require('./tools/ci/dependabot_notice.cjs').enqueue({github, context});
+  notify:
+    name: Update Dependabot approval notice
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.notice_pr != ''
+    concurrency:
+      group: dependabot-approval-${{ inputs.notice_pr }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          NOTICE_PR: ${{ inputs.notice_pr }}
+        with:
+          retries: 0
+          script: await require('./tools/ci/dependabot_notice.cjs').publish({github, context}, process.env.NOTICE_PR);

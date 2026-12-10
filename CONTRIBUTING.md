@@ -84,7 +84,7 @@ Approve**. Maintainer approvals covering the applicable paths authorize hosted
 validation. The bot updates the comment when it sees approval. Follow **Checks**
 for the validation result. A new commit needs fresh approval. Maintainers can
 refresh the comment on any Dependabot PR with
-`gh workflow run dependabot-notice.yml --ref main -f pr_number=<number>`.
+`gh workflow run pr-controller.yml --ref main -f notice_pr=<number>`.
 
 ## Lightweight checks
 

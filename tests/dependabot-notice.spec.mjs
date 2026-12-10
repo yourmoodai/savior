@@ -20,7 +20,12 @@ function fixture() {
     pulls:{get:async ()=>({data:structuredClone(pr)}),listReviews:async ()=>page(reviews),listFiles:async ()=>page([{filename:'package.json'}])},
     repos:{getCollaboratorPermissionLevel:async ()=>({data:{role_name:'maintain'}}),
       getContent:async ()=>({data:{type:'file',encoding:'base64',content:Buffer.from('* @owner').toString('base64')}})},
-    actions:{createWorkflowDispatch:async req=>dispatches.push(req.inputs.pr_number)},
+    actions:{createWorkflowDispatch:async req=>{
+      assert.equal(req.workflow_id,'pr-controller.yml');
+      assert.equal(req.ref,'main');
+      assert.deepEqual(Object.keys(req.inputs),['notice_pr']);
+      dispatches.push(req.inputs.notice_pr);
+    }},
   }};
   const submit = (login,id,state='APPROVED')=>reviews.push({id,user:{id,login,type:'User'},commit_id:pr.head.sha,state});
   return {context,github,pr,comments,edits,reviews,submit,dispatches, publish:()=>notice.publish({github,context},7)};
@@ -328,8 +333,8 @@ test('backfill continues to other open and closed PRs after a dispatch or listin
       if (state==='open' && failure==='listing') throw Error('list unavailable');
     }};
     f.github.rest.actions.createWorkflowDispatch=async ({inputs})=>{
-      if (failure==='dispatch' && inputs.pr_number==='7') throw Error('dispatch unavailable');
-      f.dispatches.push(inputs.pr_number);
+      if (failure==='dispatch' && inputs.notice_pr==='7') throw Error('dispatch unavailable');
+      f.dispatches.push(inputs.notice_pr);
     };
     await assert.rejects(notice.enqueue(f),failure==='dispatch' ? /#7 \(dispatch unavailable\)/ : /open PR listing \(list unavailable\)/);
     assert.deepEqual(f.dispatches,failure==='dispatch'?['8','9']:['7','8','9']);

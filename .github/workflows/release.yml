@@ -1,4 +1,6 @@
-name: release
+name: Release · Publish signed tag
+run-name: >-
+  Publish release ${{ github.ref_name }} · Open the ark
 on:
   push:
     tags: ['v*', '!v*-dev.*']

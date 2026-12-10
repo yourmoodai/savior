@@ -10,27 +10,32 @@ const pinned = 'actions/example@'+'a'.repeat(40);
 
 test('Dependabot notifications use trusted main and serialize all writes for each PR', () => {
   const read = name => load(readFileSync(new URL('../.github/workflows/' + name, import.meta.url), 'utf8'));
-  const workflow = read('dependabot-notice.yml');
+  const workflow = read('pr-controller.yml');
   assert.deepEqual(workflow.on.push, {branches:['main']});
-  const signal = read('dependabot-pr-signal.yml');
+  const signal = read('pr-review-signal.yml');
   assert.deepEqual(signal.on.pull_request_target.types, ['opened','reopened','synchronize','ready_for_review','converted_to_draft','edited','closed']);
   assert.deepEqual(signal.permissions, {});
   assert.deepEqual(Object.keys(signal.jobs.signal.steps[0]), ['run']);
   assert.match(signal['run-name'], /pull_request\.user\.login == 'dependabot\[bot\]' && format\('dependabot pr signal #\{0\}', github\.event\.pull_request\.number\) \|\| 'pull request update'/);
   assert.match(workflow.jobs.enqueue.if, /startsWith\(github\.event\.workflow_run\.display_title, 'dependabot pr signal #'\)/);
-  assert.deepEqual(workflow.on.workflow_run.workflows, ['dependabot pr signal','pr review signal']);
+  assert.ok(workflow.on.workflow_run.workflows.includes(signal.name));
+  assert.deepEqual(signal.on.pull_request_review.types, ['submitted','dismissed','edited']);
+  assert.match(workflow.jobs.reconcile.if, /!inputs.notice_pr/);
+  assert.match(workflow.jobs.reconcile.if, /workflow_run.event != 'pull_request_target'/);
+  assert.match(workflow.jobs.reconcile.if, /schedule != '43 3 \* \* \*'/);
+  assert.match(workflow.jobs.enqueue.if, /schedule == '43 3 \* \* \*'/);
   assert.equal(workflow.on.pull_request_target, undefined);
-  assert.match(read('pr-review-signal.yml')['run-name'], /pull_request\.user\.login == 'dependabot\[bot\]' && format\('dependabot review signal #\{0\}'/);
+  assert.match(signal['run-name'], /pull_request\.user\.login == 'dependabot\[bot\]' && format\('dependabot review signal #\{0\}'/);
   assert.match(workflow.jobs.enqueue.if, /startsWith\(github\.event\.workflow_run\.display_title, 'dependabot review signal #'\)/);
   assert.match(workflow.jobs.enqueue.if, /startsWith\(github\.event\.workflow_run\.head_branch, 'dependabot\/'\)/);
   assert.doesNotMatch(workflow.jobs.enqueue.if, /!startsWith\(github\.event\.workflow_run\.display_title/);
-  for (const job of Object.values(workflow.jobs)) {
+  for (const job of [workflow.jobs.enqueue, workflow.jobs.notify]) {
     assert.equal(job.steps[0].with.ref, 'refs/heads/main');
     assert.equal(job.steps[0].with['persist-credentials'], false);
   }
   const job = workflow.jobs.notify;
-  assert.equal(job.if, "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");
-  assert.equal(job.concurrency.group, 'dependabot-approval-${{ inputs.pr_number }}');
+  assert.equal(job.if, "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.notice_pr != ''");
+  assert.equal(job.concurrency.group, 'dependabot-approval-${{ inputs.notice_pr }}');
   assert.deepEqual(job.permissions, {contents:'read', 'pull-requests':'write', issues:'read'});
   assert.equal(job.steps[1].with.retries, 0);
   assert.equal(workflow.jobs.enqueue.permissions.issues, 'read');
