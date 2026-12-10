@@ -101,6 +101,28 @@ test('an invalid previous action is evidence when the new pin repairs it',()=>{
     assert.ok(evidence.workflow_roots.some(row=>row.side==='new' && row.path.includes(head)));
   }
 });
+test('nested local actions expose org pins and permit repairs of absent old targets',()=>{
+  const caller='.github/actions/build/wrapper/action.yml';
+  const helper='.github/actions/tool/action.yaml', dependency='actions/python/action.yml';
+  const repository='yourmoodai/.github', sha='c'.repeat(40), tree='d'.repeat(40);
+  const content='runs: {using: composite, steps: []}';
+  const oid=createHash('sha1').update('blob '+content.length+'\0'+content).digest('hex');
+  const objects={['commits/'+sha]:{sha,tree:{sha:tree}},['trees/'+tree+'?recursive=1']:{
+    sha:tree,truncated:false,tree:[{path:dependency,mode:'100644',type:'blob',sha:oid,size:content.length}]},
+    ['blobs/'+oid]:{encoding:'base64',content:Buffer.from(content).toString('base64')}};
+  const next='runs:\n  steps:\n    - uses: ./.github/actions/tool';
+  for(const old of ['jobs:\n  child:\n    uses: ./.github/workflows/absent.yml',
+    'runs:\n  steps:\n    - uses: '+repository+'/actions/missing@'+sha,
+    'runs:\n  steps:\n    - uses: ./.github/actions/missing']) {
+    const source={paths:[caller],available:[caller,helper],read:(path,side)=>
+      path===caller ? (side==='new'?next:old) : path===helper ? 'runs:\n  steps:\n    - uses: '+repository+'/actions/python@'+sha : null};
+    const evidence=workflow_evidence(source,key=>objects[key]);
+    assert.equal(evidence.workflow_parse_errors[0].side,'old');
+    assert.equal(evidence.workflow_parse_errors[0].caller,caller);
+    assert.ok(evidence.workflow_roots.some(r=>r.path==='github:'+repository+'@'+sha+'/'+dependency && r.side==='new'));
+    assert.throws(()=>workflow_evidence({...source,read:(path)=>source.read(path,'old')},key=>objects[key]),/missing workflow dependency/);
+  }
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};

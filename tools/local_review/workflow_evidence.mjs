@@ -8,8 +8,14 @@ const workflow_path = /^\.github\/workflows\/[^/\x00-\x1f]+\.ya?ml$/i;
 function reference(uses, kind, owner, revision) {
   if (typeof uses !== 'string') return;
   let file;
-  if (uses.startsWith('./') && kind === 'workflow') {
+  if (uses.startsWith('./')) {
     file = uses.slice(2);
+    // Relative steps load from the runner workspace. Relative reusable workflows
+    // load from the repository and commit containing the workflow.
+    if (kind === 'action') {
+      owner = undefined;
+      revision = undefined;
+    }
   } else {
     const match = org_pin.exec(uses);
     if (!match) return;
@@ -18,7 +24,7 @@ function reference(uses, kind, owner, revision) {
     revision = revision.toLowerCase();
   }
   if (kind === 'workflow' && !workflow_path.test(file)) return;
-  if (kind === 'action' && (owner !== 'yourmoodai/.github' || !file.startsWith('actions/'))) return;
+  if (kind === 'action' && owner && (owner !== 'yourmoodai/.github' || !file.startsWith('actions/'))) return;
   if (/[\\\x00-\x1f]/.test(file) || file.split('/').some(part => !part || part === '.' || part === '..'))
     throw Error('invalid workflow dependency path');
   return {owner, revision, file, kind};
@@ -92,7 +98,7 @@ export function workflow_evidence(source, get=github_object) {
     return entry.text;
   }
 
-  const files = source.paths.filter(path => /^\.github\/(?:workflows\/[^/]+\.ya?ml|actions\/[^/]+\/action\.ya?ml)$/.test(path));
+  const files = source.paths.filter(path => /^\.github\/(?:workflows\/[^/]+\.ya?ml|actions\/.+\/action\.ya?ml)$/.test(path));
   for (const caller of files) {
     for (const side of ['old','new']) {
       const text = source.read(caller, side);
@@ -108,6 +114,10 @@ export function workflow_evidence(source, get=github_object) {
           return [];
         }
       }
+      function missing(path) {
+        if (side === 'new') throw Error('missing workflow dependency: ' + path);
+        parse_errors.push({caller, side, path, reason:'dependency missing from previous tree'});
+      }
       const visited = new Set([caller]);
       const pending = children(caller, text);
       while (pending.length) {
@@ -115,14 +125,22 @@ export function workflow_evidence(source, get=github_object) {
         const prefix = owner ? register(owner, revision, side) : '';
         let path = prefix + file;
         if (kind === 'action') {
-          const manifest = ['action.yml','action.yaml','Dockerfile'].find(name=>external.has(path+'/'+name));
-          if (!manifest) throw Error('missing pinned action: ' + path);
+          const manifest = ['action.yml','action.yaml','Dockerfile'].find(name => {
+            const candidate = path + '/' + name;
+            return owner ? external.has(candidate) : caller_paths.has(candidate) && source.read(candidate, side) !== null;
+          });
+          if (!manifest) {
+            missing(path);
+            continue;
+          }
           path += '/' + manifest;
         }
-        if (owner && !external.has(path)) throw Error('missing pinned workflow: ' + path);
         if (visited.has(path)) continue;
-        const contents = read(path, side);
-        if (contents === null || contents === undefined) throw Error('missing pinned workflow: ' + path);
+        const contents = owner && !external.has(path) ? null : read(path, side);
+        if (contents === null || contents === undefined) {
+          missing(path);
+          continue;
+        }
         visited.add(path);
         roots.push({caller, side, path});
         if (!path.endsWith('/Dockerfile')) pending.push(...children(path, contents, owner, revision));
