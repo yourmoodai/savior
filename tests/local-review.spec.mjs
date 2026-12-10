@@ -275,6 +275,28 @@ test('repeated historical manifests retain a failed blob read',()=>{
   assert.equal(reads,1);
   assert.equal(evidence.workflow_parse_errors.length,1);
 });
+test('repeated relative declarations from aliased jobs produce one review edge',()=>{
+  const caller='.github/workflows/pr.yml', workflow='jobs:\n  a: &job\n    steps: &steps\n      - &step {uses: ./helper}\n      - *step\n  b: *job\n  c: {steps: *steps}';
+  const result=workflow_evidence({paths:[caller],available:[caller],read:(_,side)=>side==='new'?workflow:null},assert.fail);
+  assert.equal(result.workspace_actions.length,1);
+});
+test('a required revision can recover from a historical tree or blob failure',()=>{
+  const caller='.github/workflows/pr.yml', org='yourmoodai/.github', sha='c'.repeat(40);
+  const text='runs: {steps: []}', oid=createHash('sha1').update('blob '+text.length+'\0'+text).digest('hex');
+  for (const failure of ['commits/', 'blobs/']) {
+    let first=true;
+    const source={paths:[caller],available:[caller],read:()=>'jobs: {ci: {steps: [{uses: '+org+'/actions/test@'+sha+'}]}}'};
+    const result=workflow_evidence(source,key=>{
+      if (first && key.startsWith(failure)) {first=false;throw Error('temporary');}
+      if (key.startsWith('commits/')) return {sha,tree:{sha}};
+      if (key.startsWith('trees/')) return {sha,truncated:false,tree:[{path:'actions/test/action.yml',
+        mode:'100644',type:'blob',sha:oid,size:text.length}]};
+      return {encoding:'base64',content:Buffer.from(text).toString('base64')};
+    });
+    assert.ok(result.workflow_roots.some(row=>row.side==='new'));
+    assert.equal(result.workflow_parse_errors.length,1);
+  }
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};

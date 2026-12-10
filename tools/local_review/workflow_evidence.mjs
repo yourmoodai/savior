@@ -72,8 +72,8 @@ export function workflow_evidence(source, get=github_object) {
     budget.add(prefix);
     const priority = side==='new' && !possible ? 'required' : 'optional';
     const attempt = priority + ':' + prefix;
-    if (failed.has(attempt)) throw failed.get(attempt);
     if (!revisions.has(prefix)) {
+      if (failed.has(attempt)) throw failed.get(attempt);
       try { load_tree(prefix,repository,revision); }
       catch (error) { failed.set(attempt,error); throw error; }
     }
