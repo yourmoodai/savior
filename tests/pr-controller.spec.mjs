@@ -173,6 +173,11 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
   f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('temporarily missing'),{status:404});};
   await reconcile(f);
   assert.equal(f.statuses.at(-1).state,'success');
+  f.context.payload.inputs={pr_number:'1'};
+  await reconcile(f);
+  assert.equal(f.dispatches.pop().inputs.head_sha,f.pr.head.sha);
+  f.context.payload.inputs={};
+  f.statuses.push({context:'pr readiness',state:'success',target_url:url});
   f.reviews[0]={id:2,user:{id:360859138,type:'Bot'},state:'APPROVED',commit_id:f.pr.head.sha,
     body:'<!-- savior-local-review:77:digest -->'};
   await reconcile(f);

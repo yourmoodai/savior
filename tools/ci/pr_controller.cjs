@@ -121,9 +121,10 @@ module.exports = async function reconcile({github, context, core}) {
       core.warning('could not verify readiness owner for PR '+pr.number+': '+error.message);
       // A hosted assessment binds its run and base. Local approvals require a separate native gate for that base.
       if (status.state==='success') {
-        if (!changes_requested && !status_local_id && !approval_missing(owner[1],owner[2])) return;
-        await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
-        if (!requested) return;
+        if (changes_requested || status_local_id || approval_missing(owner[1],owner[2])) {
+          await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
+          if (!requested) return;
+        } else if (!explicit_retry) return;
       }
       if (![404,410].includes(error.status) || dispatched ||
           related.some(run=>blocks_replacement(run,true))) return;
