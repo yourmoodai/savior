@@ -47,12 +47,18 @@ export function workflow_evidence(source, get=github_object) {
   const parse_errors=[];
   const revisions = new Map();
   const external = new Map();
+  const budgets = new Map();
+  const contains = source.contains || ((path,side) => source.read(path,side) !== null);
   const caller_paths = new Set(source.available);
 
-  function register(repository, revision, side) {
+  function register(repository, revision, side, possible) {
     const prefix = 'github:' + repository + '@' + revision + '/';
+    const group = side + (possible ? ':candidate' : ':declared');
+    if (!budgets.has(group)) budgets.set(group,new Set());
+    const budget = budgets.get(group);
+    if (!budget.has(prefix) && budget.size >= 12) throw Error('too many pinned workflow revisions');
+    budget.add(prefix);
     if (!revisions.has(prefix)) {
-      if (revisions.size >= 12) throw Error('too many pinned workflow revisions');
       const commit = get('commits/' + revision, repository);
       if (commit.sha !== revision || !/^[0-9a-f]{40}$/.test(commit.tree?.sha)) throw Error('invalid workflow commit');
       const tree = get('trees/' + commit.tree.sha + '?recursive=1', repository);
@@ -106,12 +112,13 @@ export function workflow_evidence(source, get=github_object) {
         const local = path.slice(prefix.length);
         if (!action_manifest.test(local) && !/(^|\/)dockerfile$/i.test(local)) continue;
 
+        if (!prefix && !contains(path,side)) continue;
         candidates.push({caller,side,path});
         if (action_manifest.test(local)) pending.push({path,owner,revision,possible:true});
       }
     }
-    function index(owner, revision) {
-      const prefix = register(owner, revision, side);
+    function index(owner, revision, possible) {
+      const prefix = register(owner, revision, side, possible);
       trees.set(prefix,{owner,revision});
       catalog(prefix,owner,revision);
       return prefix;
@@ -125,7 +132,7 @@ export function workflow_evidence(source, get=github_object) {
       for (const [key, [repo, sha]] of checkouts) {
         if (attempted_checkouts.has(key)) continue;
         attempted_checkouts.add(key);
-        try { index(repo,sha); } catch {
+        try { index(repo,sha,true); } catch {
           issue('github:'+repo+'@'+sha,'optional checkout tree unavailable');
         }
       }
@@ -152,7 +159,7 @@ export function workflow_evidence(source, get=github_object) {
           if (kind==='action' && uses.startsWith('./')) {
             // Checkout order, conditions and shell steps can change workspace contents.
             // Index declarations as possible sources without attesting runtime provenance.
-            workspace.push({caller,side,path:node.path,uses});
+            workspace.push({caller,side,path:node.path,uses,possible:node.possible});
             has_workspace_action = true;
             optional_checkouts();
             for (const [ref,tree] of trees) catalog(ref,tree.owner,tree.revision);
@@ -167,7 +174,7 @@ export function workflow_evidence(source, get=github_object) {
           if (uses.startsWith('./') && kind==='workflow') {
             file = posix.normalize(uses.slice(2));
             if (!workflow_path.test(file)) continue;
-            if (owner) prefix = index(owner,revision);
+            if (owner) prefix = index(owner,revision,node.possible);
           } else {
             const match = org_pin.exec(uses);
             if (!match) continue;
@@ -177,7 +184,7 @@ export function workflow_evidence(source, get=github_object) {
             if (kind==='action' && (owner!=='yourmoodai/.github' || !file.startsWith('actions/'))) continue;
             if (file.split('/').some(part=>!part || part==='.' || part==='..') || /[\\\x00-\x1f]/.test(file))
               throw Error('invalid workflow dependency path');
-            prefix = index(owner,revision);
+            prefix = index(owner,revision,node.possible);
           }
           let path = prefix + file;
           if (kind==='action') {
@@ -191,6 +198,7 @@ export function workflow_evidence(source, get=github_object) {
             issue(path,'dependency missing from '+side+' tree');
             continue;
           }
+          if (!node.possible) read(path,side);
           (node.possible ? candidates : roots).push({caller,side,path});
           if (!/(^|\/)dockerfile$/i.test(path)) pending.push({path,owner,revision,possible:node.possible});
         } catch (error) {

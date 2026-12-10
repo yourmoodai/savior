@@ -160,6 +160,34 @@ test('unavailable previous references and optional checkout trees do not block a
     assert.ok(calls.length<=1);
   }
 });
+test('candidate revisions and unreadable historical pins cannot displace current declarations',()=>{
+  const caller='.github/workflows/ci.yml', candidate='.github/actions/extra/action.yml';
+  const removed='.github/actions/retired/Dockerfile', org='yourmoodai/.github';
+  const current='a'.repeat(40), previous='b'.repeat(40), path='actions/check/action.yml';
+  const refs=Array.from({length:13},(_,i)=>({uses:'actions/checkout@v7',
+    with:{repository:org,ref:i.toString(16).padStart(40,'0')}}));
+  const workflow=side=>JSON.stringify({jobs:{check:{steps:[...refs,{uses:'./tool'},
+    {uses:org+'/actions/check@'+(side==='old'?previous:current)}]}}});
+  const source={paths:[caller],available:[caller,candidate,removed],read:(file,side)=>
+    file===caller?workflow(side):file===removed?(side==='old'?'FROM scratch':null):
+    'runs: {steps: [{uses: ./inner}]}'};
+  const body='runs: {steps: []}', oid=createHash('sha1').update('blob '+body.length+'\0'+body).digest('hex');
+  const evidence=workflow_evidence(source,key=>{
+    if (key.startsWith('commits/')) {const sha=key.slice(8);return {sha,tree:{sha}};}
+    if (key.startsWith('trees/')) {
+      const sha=key.slice(6,46);
+      return {sha,truncated:false,tree:[{path,type:'blob',mode:'100644',sha:oid,
+        size:sha===previous?524289:body.length}]};
+    }
+    return {encoding:'base64',content:Buffer.from(body).toString('base64')};
+  });
+  assert.ok(evidence.workflow_roots.some(row=>row.path.includes(current) && row.side==='new'));
+  assert.ok(!evidence.workflow_roots.some(row=>row.path.includes(previous)));
+  assert.ok(evidence.workflow_parse_errors.some(row=>row.side==='old' && /512 KiB/.test(row.reason)));
+  assert.ok(!evidence.workspace_candidates.some(row=>row.path===removed && row.side==='new'));
+  assert.ok(evidence.workspace_actions.some(row=>row.path===candidate && row.possible));
+  assert.ok(evidence.workspace_actions.some(row=>row.path===caller && !row.possible));
+});
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};
 const artifact={id:8,name:'',workflow_run:{id:9,repository_id:repo_id},size_in_bytes:123};
