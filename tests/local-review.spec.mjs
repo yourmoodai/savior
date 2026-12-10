@@ -360,6 +360,7 @@ test('historical request timeouts and revision limits stop assessment',()=>{
   const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?'jobs: {}':
     JSON.stringify({jobs:{ci:{steps:pins.map(pin=>({uses:org+'/actions/test@'+pin}))}}})};
   assert.throws(()=>workflow_evidence(source,()=>{throw Object.assign(Error('timeout'),{code:'ETIMEDOUT'});}),/collection timed out/);
+  assert.throws(()=>workflow_evidence(source,()=>{throw Object.assign(Error('limit'),{code:'ENOBUFS'});}),/response exceeds collection limit/);
   assert.throws(()=>workflow_evidence(source,()=>{throw Error('historical repository unavailable');}),/too many pinned/);
 });
 test('oversized optional trees publish no partial paths',()=>{
@@ -371,6 +372,16 @@ test('oversized optional trees publish no partial paths',()=>{
   const result=workflow_evidence(source,key=>key.startsWith('commits/')?{sha,tree:{sha}}:{sha,truncated:false,tree});
   assert.deepEqual(result.available,[caller]);
   assert.deepEqual(result.workflow_index_truncated,[caller]);
+});
+test('a malformed old job still exposes the other job’s declared workflow',()=>{
+  const caller='.github/workflows/pr.yml', child='.github/workflows/child.yml';
+  const source={paths:[caller],available:[caller,child],read:(path,side)=>{
+    if (side==='new') return path===caller?'jobs: {}':null;
+    return path===child?'jobs: {}':'jobs: {broken: {steps: bad}, sibling: {uses: ./'+child+'}}';
+  }};
+  const evidence=workflow_evidence(source,assert.fail);
+  assert.ok(evidence.workflow_roots.some(row=>row.side==='old' && row.path===child));
+  assert.ok(evidence.workflow_parse_errors.some(issue=>issue.reason==='invalid workflow steps'));
 });
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};

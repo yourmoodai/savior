@@ -11,7 +11,11 @@ const checkout_action = /^(?:actions\/checkout|yourmoodai\/\.github\/actions\/ch
 
 class CollectionLimit extends Error {}
 
-function declarations(document) {
+function declarations(document, on_error) {
+  function decode(operation) {
+    try { return operation(); }
+    catch (error) { on_error(error); }
+  }
   const jobs = field(document, 'jobs') ?? {};
   if (typeof jobs !== 'object' || Array.isArray(jobs)) throw Error('invalid workflow jobs');
   const references = new Map();
@@ -30,15 +34,20 @@ function declarations(document) {
     references.set(JSON.stringify(ref),ref);
   }
   const groups=new Set(Object.values(jobs));
-  for (const job of groups) add('workflow',field(job,'uses'));
-  groups.add(field(document,'runs'));
-  for (const group of groups) {
+  const seen_steps=new Set();
+  for (const job of groups) decode(()=>add('workflow',field(job,'uses')));
+  groups.add(decode(()=>field(document,'runs')));
+  for (const group of groups) decode(()=>{
     const steps=field(group,'steps') ?? [];
     if (!Array.isArray(steps)) throw Error('invalid workflow steps');
-    if (sequences.has(steps)) continue;
+    if (sequences.has(steps)) return;
     sequences.add(steps);
-    for (const step of steps) add('action',field(step,'uses'),step);
-  }
+    for (const step of steps) {
+      if (seen_steps.has(step)) continue;
+      seen_steps.add(step);
+      decode(()=>add('action',field(step,'uses'),step));
+    }
+  });
   return references.values();
 }
 
@@ -94,6 +103,7 @@ export function workflow_evidence(source, get=github_object) {
     const start=performance.now();
     try { return get(endpoint,repository,Math.max(1,Math.floor(allowance.ms))); }
     catch (error) {
+      if (error.code==='ENOBUFS') throw new CollectionLimit('review incomplete: workflow response exceeds collection limit');
       if (error.code==='ETIMEDOUT') throw new CollectionLimit('review incomplete: workflow collection timed out');
       throw error;
     } finally {
@@ -277,7 +287,10 @@ export function workflow_evidence(source, get=github_object) {
       try {
         const text = node.text ?? read(node.path,side,node.possible);
         if (text===null && node.possible) continue;
-        refs = declarations(load(text,{schema:FAILSAFE_SCHEMA}));
+        refs = declarations(load(text,{schema:FAILSAFE_SCHEMA}),error=>{
+          if (side==='new' && !node.possible) throw error;
+          issue(node.path,error.message,node.possible);
+        });
       } catch (error) {
         if (!node.possible && (side==='new' || error instanceof CollectionLimit)) throw error;
         issue(node.path, side==='old' && error.name==='YAMLException' ? 'previous workflow is invalid YAML' : error.message,node.possible);
