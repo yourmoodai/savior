@@ -46,6 +46,7 @@ export function workflow_evidence(source, get=github_object) {
   const roots = [];
   const parse_errors=[];
   const revisions = new Map();
+  const failed = new Map();
   const external = new Map();
   const budgets = new Map();
   const contains = source.contains || ((path,side) => source.read(path,side) !== null);
@@ -58,24 +59,30 @@ export function workflow_evidence(source, get=github_object) {
     const budget = budgets.get(group);
     if (!budget.has(prefix) && budget.size >= 12) throw Error('too many pinned workflow revisions');
     budget.add(prefix);
+    if (failed.has(prefix)) throw failed.get(prefix);
     if (!revisions.has(prefix)) {
-      const commit = get('commits/' + revision, repository);
-      if (commit.sha !== revision || !/^[0-9a-f]{40}$/.test(commit.tree?.sha)) throw Error('invalid workflow commit');
-      const tree = get('trees/' + commit.tree.sha + '?recursive=1', repository);
-      if (tree.truncated || tree.sha !== commit.tree.sha) throw Error('incomplete workflow dependency tree');
-      const sides = new Set();
-      const entries = new Map();
-      for (const row of tree.tree) {
-        if (!['100644','100755'].includes(row.mode) || row.type !== 'blob' || !/^[0-9a-f]{40}$/.test(row.sha)) continue;
-        const path = prefix + row.path;
-        if (caller_paths.has(path) || entries.has(path)) throw Error('ambiguous workflow dependency path');
-        entries.set(path, {repository, oid:row.sha, size:row.size, sides});
-      }
-      for (const [path,entry] of entries) external.set(path,entry);
-      revisions.set(prefix, sides);
+      try { load_tree(prefix,repository,revision); }
+      catch (error) { failed.set(prefix,error); throw error; }
     }
     revisions.get(prefix).add(side);
     return prefix;
+  }
+
+  function load_tree(prefix,repository,revision) {
+    const commit = get('commits/' + revision, repository);
+    if (commit.sha !== revision || !/^[0-9a-f]{40}$/.test(commit.tree?.sha)) throw Error('invalid workflow commit');
+    const tree = get('trees/' + commit.tree.sha + '?recursive=1', repository);
+    if (tree.truncated || tree.sha !== commit.tree.sha) throw Error('incomplete workflow dependency tree');
+    const sides = new Set();
+    const entries = new Map();
+    for (const row of tree.tree) {
+      if (!['100644','100755'].includes(row.mode) || row.type !== 'blob' || !/^[0-9a-f]{40}$/.test(row.sha)) continue;
+      const path = prefix + row.path;
+      if (caller_paths.has(path) || entries.has(path)) throw Error('ambiguous workflow dependency path');
+      entries.set(path, {repository, oid:row.sha, size:row.size, sides});
+    }
+    for (const [path,entry] of entries) external.set(path,entry);
+    revisions.set(prefix, sides);
   }
 
   function read(path, side) {

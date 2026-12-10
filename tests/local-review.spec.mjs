@@ -185,7 +185,7 @@ test('candidate revisions and unreadable historical pins cannot displace current
   assert.ok(!evidence.workflow_roots.some(row=>row.path.includes(previous)));
   assert.ok(evidence.workflow_parse_errors.some(row=>row.side==='old' && /512 KiB/.test(row.reason)));
   assert.ok(!evidence.workspace_candidates.some(row=>row.path===removed && row.side==='new'));
-  assert.ok(evidence.workspace_actions.some(row=>row.path===candidate && row.possible));
+  assert.ok(evidence.workflow_index_truncated.includes(caller));
   assert.ok(evidence.workspace_actions.some(row=>row.path===caller && !row.possible));
 });
 test('numeric checkout pins remain exact and rejected trees expose no partial index',()=>{
@@ -243,6 +243,22 @@ test('optional manifests have a shared read and diagnostic budget',()=>{
   assert.deepEqual(evidence.workflow_index_truncated,[caller]);
   assert.ok(evidence.workflow_parse_errors.every(issue=>issue.possible));
   assert.ok(Buffer.byteLength(JSON.stringify(evidence.workflow_parse_errors))<=8193);
+});
+test('relative declarations in a candidate keep their speculative provenance',()=>{
+  const caller='.github/workflows/ci.yml', local='tool/action.yml';
+  const source={paths:[caller],available:[caller,local],read:(file,side)=>side==='old'?null:
+    file===caller?'jobs: {ci: {steps: [{uses: ./tool}]}}':'runs: {steps: [{uses: ./inner}]}'};
+  const evidence=workflow_evidence(source,assert.fail);
+  assert.ok(evidence.workspace_actions.some(row=>row.path===local && row.possible && row.uses==='./inner'));
+});
+test('repeated unavailable historical pins use one lookup',()=>{
+  const caller='.github/workflows/ci.yml', pin='yourmoodai/.github/actions/check@'+'1'.repeat(40);
+  const source={paths:[caller],available:[caller],read:(_,side)=>side==='new'?'jobs: {}':
+    JSON.stringify({jobs:{ci:{steps:Array(50).fill({uses:pin})}}})};
+  let attempts=0;
+  const evidence=workflow_evidence(source,()=>{attempts++;throw Error('missing commit');});
+  assert.equal(attempts,1);
+  assert.ok(evidence.workflow_parse_errors.some(issue=>issue.reason==='missing commit'));
 });
 const review_bot = {id:360859138, login:'yourmood-ai[bot]', type:'Bot'};
 const pr={number:42,head:{sha:'a'.repeat(40),repo:{id:repo_id}},base:{sha:'b'.repeat(40),repo:{id:repo_id}}};

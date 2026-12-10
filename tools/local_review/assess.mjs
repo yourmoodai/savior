@@ -108,7 +108,7 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
     for (const issue of source.workflow_parse_errors || []) {
       if (!scope.includes(issue.caller)) continue;
       (evidence.workflow_parse_errors ||= []).push(issue);
-      if (!supplied.has(JSON.stringify([issue.caller,issue.side]))) evidence.extra.push(file(issue.caller,issue.side));
+      if (!issue.possible && !supplied.has(JSON.stringify([issue.caller,issue.side]))) evidence.extra.push(file(issue.caller,issue.side));
     }
     if (migration && scope.includes('bridge/cli.mjs')) {
       evidence.native_loader_migration = migration.contract;
