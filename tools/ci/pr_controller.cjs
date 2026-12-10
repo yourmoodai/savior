@@ -3,6 +3,7 @@ const {publish_local_readiness} = require('./pr_validation.cjs');
 const {lost_handoff} = require('./review_interrupt.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
+const dispatch_failed = 'local validation dispatch failed; retry from the local reviewer';
 
 async function continuation({github, context, pr, reviews, runs, title, retry}) {
   const review = reviews.find(row=>receipt.is_review_bot(row.user));
@@ -59,6 +60,12 @@ module.exports = async function reconcile({github, context, core}) {
     }
     const {data} = await github.rest.repos.getCombinedStatusForRef({...context.repo, ref:pr.head.sha, per_page:100});
     let status = data.statuses.find(row=>row.context === 'pr readiness');
+    async function still_current(expected) {
+      const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
+      const current=combined.statuses.find(row=>row.context === 'pr readiness');
+      return current && current.id===expected.id && current.state===expected.state &&
+        current.target_url===expected.target_url && current.description===expected.description;
+    }
     async function revoke_success(description) {
       if (status?.state !== 'success') return;
       const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
@@ -114,6 +121,17 @@ module.exports = async function reconcile({github, context, core}) {
       if (![404,410].includes(error.status) || dispatched ||
           related.some(run=>blocks_replacement(run,true))) return;
       if (changes_requested && !explicit_retry) return;
+      const pending = status.state==='pending' && /^dispatching validation for local review ([1-9]\d*)$/.exec(status.description);
+      if (pending) {
+        if (!(Date.now()-Date.parse(status.created_at)>120_000)) return;
+        if (!signal && !explicit_retry) {
+          if (!await still_current(status)) return;
+          await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
+            state:'error',description:dispatch_failed,target_url:status.target_url});
+          return;
+        }
+      }
+      if (status.description===dispatch_failed && !requested) return;
       if (signal) {
         if (changes_requested || receipt.approval_id(reviews,pr)!==signal) return;
         try {
@@ -121,7 +139,7 @@ module.exports = async function reconcile({github, context, core}) {
           if (check!==signal) return;
           const found=await github.paginate(github.rest.actions.listWorkflowRuns,
             {...context.repo,workflow_id:'pr-validation.yml',event:'workflow_dispatch',branch:'main',head_sha:pr.base.sha,per_page:100});
-          if (!found.some(run=>blocks_replacement(run,true))) await dispatch_validation(check,pr_url,undefined,false,status);
+          if (!found.some(run=>blocks_replacement(run,true))) await dispatch_validation(check,status.target_url,undefined,false,status);
         } catch (error) { core.warning('local continuation unavailable: '+error.message); }
         return;
       }
@@ -175,12 +193,12 @@ module.exports = async function reconcile({github, context, core}) {
       }
     }
     const failed = local_id && latest.status==='completed' && latest.conclusion!=='success';
-    const reservation = policy.authorized && !changes_requested && (status?.target_url===reservation_url || status?.target_url===pr_url) && status?.state==='pending' &&
+    const reservation = policy.authorized && !changes_requested && status?.target_url===reservation_url && status?.state==='pending' &&
       /^dispatching validation for local review ([1-9]\d*)$/.exec(status.description);
     const expired = reservation && Date.now()-Date.parse(status.created_at)>120_000;
     if (reservation && !(expired && signal===reservation[1])) {
       if (expired) await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
-        state:'error',description:'local validation dispatch failed; retry from the local reviewer',target_url:reservation_url});
+        state:'error',description:dispatch_failed,target_url:reservation_url});
       continue;
     }
     const awaiting_dispatch = policy.authorized && reserved && status.target_url === url;
@@ -246,23 +264,21 @@ module.exports = async function reconcile({github, context, core}) {
           !(await authorization({github, context}, fresh)).authorized) return;
       if (expected && check && (await receipt.current_verdict({github,context,pr:fresh,id:check}))?.state !== 'APPROVED') return;
       if (handoff && await receipt.current_verdict({github,context,pr:fresh})) return;
-      if (expected) {
-        const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
-        const owner=combined.statuses.find(row=>row.context==='pr readiness');
-        if (owner?.target_url!==expected.target_url || owner.id!==expected.id || owner.state!==expected.state ||
-            owner.description!==expected.description) return;
-      }
+      if (expected && !await still_current(expected)) return;
+      let reservation;
       if (check || replacement_notice) {
         // The controller is serialized; reserve the receipt before the run appears in the list API.
-        await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
-          state:'pending',description:replacement_notice || 'dispatching validation for local review '+check,target_url});
+        const pending={...context.repo,sha:pr.head.sha,context:'pr readiness',
+          state:'pending',description:replacement_notice || 'dispatching validation for local review '+check,target_url};
+        const result=await github.rest.repos.createCommitStatus(pending);
+        reservation=result?.data || pending;
       }
       try {
         await github.rest.actions.createWorkflowDispatch({...context.repo, workflow_id:'pr-validation.yml', ref:'main',
           inputs:{pr_number:String(pr.number), head_sha:pr.head.sha, base_sha:pr.base.sha,...(check ? {local_check_id:check} : {})}});
       } catch (error) {
-        if (check) await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
-          state:'error',description:'local validation dispatch failed; retry from the local reviewer',target_url});
+        if (check && await still_current(reservation)) await github.rest.repos.createCommitStatus({...context.repo,sha:pr.head.sha,context:'pr readiness',
+          state:'error',description:dispatch_failed,target_url});
         throw error;
       }
       dispatched = true;

@@ -458,8 +458,16 @@ test('a local verdict arriving before, during or after tests uses the same valid
       f.statuses.push({id:1,context:'pr readiness',state:'pending',target_url:'https://github.com/org/repo/actions/runs/15/attempts/1'});
       f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status:404});};
       f.core.warning=()=>{};
+      const owner_url=f.statuses.at(-1).target_url;
+      const dispatch=f.github.rest.actions.createWorkflowDispatch;
+      f.github.rest.actions.createWorkflowDispatch=async()=>{throw Error('temporary dispatch failure');};
+      await reconcile(f);
+      assert.equal(f.statuses.at(-1).state,'error');
+      assert.equal(f.statuses.at(-1).target_url,owner_url);
+      f.github.rest.actions.createWorkflowDispatch=dispatch;
       await reconcile(f);
       await reconcile(f);
+      assert.equal(f.statuses.at(-1).target_url,owner_url);
       assert.deepEqual(f.dispatches.map(d=>d.inputs.local_check_id),['77']);
       continue;
     }
