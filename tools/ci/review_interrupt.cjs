@@ -44,7 +44,7 @@ async function update_notice({github,context,core}) {
 }
 
 async function interrupted_by_controller({github,context,pr,run,cancelled}) {
-  const group = `hosted-code-review-${run.id}-${run.run_attempt}`;
+  const group = `hosted-code-review-${run.id}-${cancelled.run_attempt ?? run.run_attempt}`;
   const cancelled_check = /\/check-runs\/([1-9]\d*)$/.exec(cancelled.check_run_url || '');
   if (!cancelled_check) return false;
   const annotations = await github.paginate(github.rest.checks.listAnnotations,
@@ -73,10 +73,35 @@ async function interrupted_by_controller({github,context,pr,run,cancelled}) {
   return false;
 }
 
+// Selectively rerun jobs inherit earlier dependencies within the same workflow run.
+async function validation_jobs({github,context,run}) {
+  const args={...context.repo,run_id:run.id,per_page:100};
+  if (run.status!=='completed' || !(run.run_attempt>1))
+    return github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...args,attempt_number:run.run_attempt});
+  const history=await github.paginate(github.rest.actions.listJobsForWorkflowRun,{...args,filter:'all'});
+  const jobs=history.filter(job=>job.run_id===run.id && job.head_sha===run.head_sha &&
+    Number.isSafeInteger(job.run_attempt) && job.run_attempt>0 && job.run_attempt<=run.run_attempt)
+    .sort((a,b)=>b.run_attempt-a.run_attempt);
+  if (jobs[0]?.run_attempt!==run.run_attempt) return [];
+  const latest=new Map();
+  let review_attempt, checks_attempt=0;
+  for (const job of jobs) {
+    if (job.name==='review' || job.name.startsWith('review / ')) {
+      review_attempt ??= job.run_attempt;
+      if (job.run_attempt!==review_attempt) continue;
+    }
+    if (/^(?:start|admission|commits|unit_tests)(?:$| \/ )/.test(job.name))
+      checks_attempt=Math.max(checks_attempt,job.run_attempt);
+    if (!latest.has(job.name)) latest.set(job.name,job);
+  }
+  if (latest.get('required_checks')?.run_attempt<checks_attempt) latest.delete('required_checks');
+  return [...latest.values()];
+}
+
 async function lost_handoff({github,context,pr,run}) {
   if (pr.head.repo?.id !== repo_id || pr.base.repo?.id !== repo_id || run.status !== 'completed') return false;
   const args = {...context.repo,run_id:run.id};
-  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...args,attempt_number:run.run_attempt,per_page:100});
+  const jobs = await validation_jobs({github,context,run});
   const cancelled = jobs.find(job=>['review','review / scope','review / code review'].includes(job.name) && job.conclusion === 'cancelled');
   if (!jobs.some(job=>job.name === 'required_checks' && job.conclusion === 'success')) return false;
   const admitted = jobs.some(job=>job.name === 'admission' && job.conclusion === 'success' &&
@@ -90,4 +115,4 @@ async function lost_handoff({github,context,pr,run}) {
   return current.status === 'completed' && current.run_attempt === run.run_attempt;
 }
 
-module.exports = {verify,update_notice,lost_handoff};
+module.exports = {verify,update_notice,lost_handoff,validation_jobs};

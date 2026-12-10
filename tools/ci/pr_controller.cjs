@@ -1,6 +1,6 @@
 const {authorization} = require('./review_policy.cjs');
 const {publish_local_readiness} = require('./pr_validation.cjs');
-const {lost_handoff} = require('./review_interrupt.cjs');
+const {lost_handoff,validation_jobs} = require('./review_interrupt.cjs');
 
 const receipt = require('../local_review/receipt.cjs');
 
@@ -242,8 +242,7 @@ module.exports = async function reconcile({github, context, core}) {
     if (latest && (!local_id || dedicated_approval) && !changes_requested && approval_id && (!signal || signal===approval_id) &&
         pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id) {
       try {
-        const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
-          {...context.repo,run_id:latest.id,attempt_number:latest.run_attempt,per_page:100});
+        const jobs=await validation_jobs({github,context,run:latest});
         const gate=jobs.find(job=>job.name==='required_checks');
         if (gate?.conclusion==='success' && (status?.target_url===url ||
             (status?.target_url===pr_url && status.state==='pending'))) {
