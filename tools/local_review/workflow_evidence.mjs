@@ -1,6 +1,5 @@
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {posix} from 'node:path';
 import {FAILSAFE_SCHEMA, load} from 'js-yaml';
 
 const org_pin = /^(yourmoodai\/(?:artifact-store-action|code-review-action|\.github))\/(.+)@([0-9a-f]{40})$/i;
@@ -28,7 +27,8 @@ function declarations(document, kind, on_error) {
     for (const job of groups) decode(()=>add('workflow',field(job,'uses')));
   } else {
     const runs = field(document,'runs');
-    if (String(field(runs,'using') ?? '').toLowerCase() === 'composite') groups.add(runs);
+    const runtime = field(runs,'using');
+    if (typeof runtime === 'string' && runtime.toLowerCase() === 'composite') groups.add(runs);
   }
   for (const group of groups) decode(()=>{
     const steps=field(group,'steps') ?? [];
@@ -237,7 +237,7 @@ export function workflow_evidence(source, get=github_object) {
           continue;
         }
         if (uses.startsWith('./') && kind==='workflow') {
-          file = posix.normalize(uses.slice(2));
+          file = uses.slice(2);
           if (!workflow_path.test(file)) continue;
           if (owner) prefix = register(owner,revision,side);
         } else {

@@ -62,6 +62,8 @@ test('only workflow jobs and composite action steps declare dependencies',()=>{
   const uses='yourmoodai/.github/actions/tool@'+'a'.repeat(40);
   const documents={
     '.github/workflows/check.yml':{runs:{using:'composite',steps:[{uses}]}},
+    'nested/action.yml':{runs:{using:['composite'],steps:[{uses}]}},
+    '.github/workflows/local.yml':{jobs:{ci:{uses:'./other/../.github/workflows/child.yml'}}},
     'wrapper/action.yaml':{jobs:{check:{steps:[{uses}]}},runs:{using:'node24',steps:[{uses}]}},
   };
   const paths=Object.keys(documents);
