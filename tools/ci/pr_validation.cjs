@@ -17,7 +17,6 @@ function assert_approval(reviews, binding, local_marker) {
 }
 
 const tooling_paths = new Set([
-  '.github/workflows/dependabot-notice.yml', '.github/workflows/dependabot-pr-signal.yml',
   '.github/workflows/pr-controller.yml', '.github/workflows/pr-review-signal.yml', '.github/workflows/pr-validation.yml',
   'tests/dependabot-notice.spec.mjs', 'tests/pr-controller.spec.mjs', 'tests/pr-validation.spec.mjs', 'tests/workflow-policy.spec.mjs',
 ]);

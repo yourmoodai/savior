@@ -1,4 +1,6 @@
-name: prepare release
+name: Release · Prepare version
+run-name: >-
+  Prepare release ${{ inputs.version }} · Load the ark
 on:
   workflow_dispatch:
     inputs:

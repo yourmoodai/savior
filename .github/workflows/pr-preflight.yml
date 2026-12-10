@@ -1,4 +1,6 @@
 name: pr preflight
+run-name: >-
+  ${{ github.event.pull_request.number && format('Preflight PR #{0} · Check the manifest', github.event.pull_request.number) || 'PR preflight · Check the manifest' }}
 on:
   pull_request:
     branches: [main]
@@ -15,6 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   preflight:
+    name: PR preflight · Check the manifest
     if: inputs.test_sha != '' || (github.event.action != 'closed' && !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 5

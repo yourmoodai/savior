@@ -290,7 +290,7 @@ test('affected native tests fail broad for unknown files, renames and truncated 
   const {native_suite}=require('../tools/ci/pr_validation.cjs');
   for (const [paths,suite] of [
     [['docs/design.md','site/a.html'],'none'],
-    [['.github/workflows/dependabot-notice.yml','tests/workflow-policy.spec.mjs'],'none'],
+    [['.github/workflows/pr-review-signal.yml','tests/workflow-policy.spec.mjs'],'none'],
     [['.github/workflows/pr-validation.yml','tools/ci/pr_controller.cjs','tests/pr-controller.spec.mjs'],'none'],
     [['.github/workflows/pr-unit-tests.yml'],'workspace'],
     [['.github/workflows/pr-validation.yml','crates/core/src/lib.rs'],'workspace'],

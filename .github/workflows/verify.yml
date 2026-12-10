@@ -1,4 +1,6 @@
 name: verify
+run-name: >-
+  Verify ${{ inputs.test_sha || github.ref_name }} · Check the cubits
 on:
   push:
     branches: [main]

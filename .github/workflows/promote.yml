@@ -1,4 +1,6 @@
-name: promote marketplace
+name: Release · Promote to marketplace
+run-name: >-
+  Promote ${{ inputs.version }} to the marketplace · Back on dry land
 on:
   workflow_dispatch:
     inputs:

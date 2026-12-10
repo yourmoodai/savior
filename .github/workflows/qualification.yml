@@ -1,4 +1,6 @@
 name: release qualification
+run-name: >-
+  Qualify native packages on ${{ inputs.test_sha || github.ref_name }} · Look for dry ground
 on:
   push:
     branches: [main]
