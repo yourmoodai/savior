@@ -34,18 +34,27 @@ test('a lost handoff dispatches a fresh validation after native checks pass',asy
     display_title:`pr validation #1 ${pr.head.sha} ${pr.base.sha}`};
   const url='https://github.com/org/repo/actions/runs/30/attempts/1';
   const name='interrupt hosted-code-review-30-1';
-  const proof={app:{slug:'github-actions'},id:4,name,head_sha:pr.base.sha,started_at:'2026-12-09T00:00:00Z',conclusion:'success'};
+  const checks_url='https://api.github.com/repos/org/repo/check-runs/';
+  const proof={app:{slug:'github-actions'},id:4,url:checks_url+'4',details_url:'https://github.com/org/repo/actions/runs/51/job/24',
+    name,head_sha:pr.base.sha,started_at:'2026-12-09T00:00:00Z',conclusion:'success'};
   const controller={id:51,repository:{id:repo_id},head_repository:{id:repo_id},event:'workflow_dispatch',
     head_branch:'main',head_sha:pr.base.sha,path:'.github/workflows/pr-controller.yml'};
-  const jobs=[{id:10,name:'review / scope',conclusion:'success'},{id:11,name:'review / code review',conclusion:'cancelled',completed_at:'2026-12-09T00:00:10Z'},
+  const cancelled={id:11,check_run_url:checks_url+'31',name:'review / code review',conclusion:'cancelled',completed_at:'2026-12-09T00:00:10Z'};
+  const jobs=[{id:10,name:'review / scope',conclusion:'success'},cancelled,
     {id:12,name:'required_checks',conclusion:'success'}];
   const reviews=[{id:3,user:{type:'Bot',id:360859138},state:'DISMISSED',commit_id:pr.head.sha}];
   github.rest.checks={listForRef:'checks',listAnnotations:'annotations'};
-  Object.assign(github.rest.actions,{listJobsForWorkflowRunAttempt:'jobs',getJobForWorkflowRun:async()=>({data:{name,run_id:controller.id,created_at:'2026-12-09T00:00:05Z'}}),
+  Object.assign(github.rest.actions,{listJobsForWorkflowRunAttempt:'jobs',getJobForWorkflowRun:async({job_id})=>{
+    assert.equal(job_id,24);
+    return {data:{name,run_id:controller.id,check_run_url:proof.url,created_at:'2026-12-09T00:00:05Z'}};
+  },
     getWorkflowRun:async({run_id})=>({data:run_id===controller.id?controller:run})});
   const annotations=[{path:'.github',annotation_level:'failure',message:'The operation was canceled.'}];
   const proofs=[proof];
-  github.paginate=async key=>({jobs,reviews,annotations,checks:proofs,runs:[run],pulls:[pr]}[key] || []);
+  github.paginate=async(key,args)=>{
+    if (key==='annotations') assert.equal(args.check_run_id,31);
+    return {jobs,reviews,annotations,checks:proofs,runs:[run],pulls:[pr]}[key] || [];
+  };
   f.statuses.push({context:'pr readiness',state:'failure',target_url:url});
   const restore=()=>interrupt.lost_handoff({github,context,pr,run});
   const dismissed=reviews[0];
@@ -68,7 +77,7 @@ test('a lost handoff dispatches a fresh validation after native checks pass',asy
   assert.equal(await restore(),false);
   jobs.push({name:'admission',conclusion:'success',steps:[{name:'Record verified local review handoff',conclusion:'success'}]});
   assert.equal(await restore(),true);
-  jobs[1]={id:11,name:'review / code review',conclusion:'cancelled',completed_at:'2026-12-09T00:00:10Z'};
+  jobs[1]=cancelled;
   annotations.push({...annotations[0],message:'Canceling since a higher priority waiting request for hosted-code-review-30-1 exists'});
   controller.path='.github/workflows/other.yml';
   assert.equal(await restore(),false);
@@ -176,6 +185,8 @@ test('a newer readiness owner takes precedence over a stale run listing',async()
 
 test('a deleted owner on an unchanged head cannot block validation of the new base',async()=>{
   const f=fixture();
+  f.runs.push({id:10,run_attempt:1,status:'completed',head_sha:f.pr.base.sha,
+    display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha}`});
   const url='https://github.com/org/repo/actions/runs/15/attempts/1';
   f.statuses.push({context:'pr readiness',state:'success',target_url:url});
   f.core.warning=()=>{};
@@ -442,6 +453,8 @@ test('a local verdict arriving before, during or after tests uses the same valid
     const read=f.github.paginate;
     f.github.paginate=async method=>method==='jobs' ? [gate] : method==='checks' ? [check] : read(method);
     if (state==='before') {
+      f.runs.push({id:14,run_attempt:1,status:'completed',head_sha:f.pr.base.sha,
+        display_title:`pr validation #1 ${f.pr.head.sha} ${f.pr.base.sha} local 77`});
       f.statuses.push({id:1,context:'pr readiness',state:'pending',target_url:'https://github.com/org/repo/actions/runs/15/attempts/1'});
       f.github.rest.actions.getWorkflowRun=async()=>{throw Object.assign(Error('deleted'),{status:404});};
       f.core.warning=()=>{};

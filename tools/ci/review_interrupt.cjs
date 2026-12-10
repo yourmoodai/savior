@@ -45,8 +45,10 @@ async function update_notice({github,context,core}) {
 
 async function interrupted_by_controller({github,context,pr,run,cancelled}) {
   const group = `hosted-code-review-${run.id}-${run.run_attempt}`;
+  const cancelled_check = /\/check-runs\/([1-9]\d*)$/.exec(cancelled.check_run_url || '');
+  if (!cancelled_check) return false;
   const annotations = await github.paginate(github.rest.checks.listAnnotations,
-    {...context.repo,check_run_id:cancelled.id,per_page:100});
+    {...context.repo,check_run_id:Number(cancelled_check[1]),per_page:100});
   const reason = 'Canceling since a higher priority waiting request for '+group+' exists';
   if (!annotations.some(row=>row.path === '.github' && row.annotation_level === 'failure' && row.message === reason)) return false;
   const name = 'interrupt '+group;
@@ -55,7 +57,12 @@ async function interrupted_by_controller({github,context,pr,run,cancelled}) {
   for (const check of checks) {
     if (check.app?.slug !== 'github-actions' || check.name !== name || check.head_sha !== pr.base.sha ||
         !check.started_at || check.conclusion === 'skipped') continue;
-    const {data:job} = await github.rest.actions.getJobForWorkflowRun({...context.repo,job_id:check.id});
+    const run_prefix = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/`;
+    if (!check.details_url?.startsWith(run_prefix)) continue;
+    const route = /^([1-9]\d*)\/(?:attempts\/[1-9]\d*\/)?job\/([1-9]\d*)$/.exec(check.details_url.slice(run_prefix.length));
+    if (!route) continue;
+    const {data:job} = await github.rest.actions.getJobForWorkflowRun({...context.repo,job_id:Number(route[2])});
+    if (job.check_run_url !== check.url || job.run_id !== Number(route[1])) continue;
     // Acquiring the concurrency group can cancel its previous occupant before a runner starts.
     if (!(Date.parse(job.created_at) <= Date.parse(cancelled.completed_at))) continue;
     const {data:owner} = await github.rest.actions.getWorkflowRun({...context.repo,run_id:job.run_id});

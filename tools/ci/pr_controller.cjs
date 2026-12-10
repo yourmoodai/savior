@@ -83,15 +83,18 @@ module.exports = async function reconcile({github, context, core}) {
     const replacement='replacement validation for '+pr.base.sha;
     const first='requesting '+replacement, second='retrying '+replacement, stopped='maintainer retry required for '+replacement;
     const reserved=[first,second,stopped].includes(status?.description);
-    async function request_replacement(handoff=false) {
+    function blocks_replacement(run, include_owner) {
+      const id=Number(owner[1]), attempt=Number(owner[2]);
+      return current(run) && (run.status!=='completed' || run.id>id ||
+        (run.id===id && (run.run_attempt>attempt || (include_owner && run.run_attempt===attempt))));
+    }
+    async function request_replacement(handoff=false,missing_owner=false) {
       if (signal || dispatched) return;
       if (reserved && status.state==='pending' && Date.now()-Date.parse(status.created_at)<120_000) return;
       if (status.description===stopped && !explicit_retry) return;
       const found=await github.paginate(github.rest.actions.listWorkflowRuns,
         {...context.repo,workflow_id:'pr-validation.yml',event:'workflow_dispatch',branch:'main',head_sha:pr.base.sha,per_page:100});
-      const owner_id=Number(owner[1]), attempt=Number(owner[2]);
-      if (found.some(run=>current(run) && (run.status!=='completed' || run.id>owner_id ||
-          (run.id===owner_id && run.run_attempt>attempt)))) return;
+      if (found.some(run=>blocks_replacement(run,missing_owner))) return;
       const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
       const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
       if (!fresh || fresh.target_url!==status.target_url || fresh.id!==status.id) return;
@@ -109,23 +112,24 @@ module.exports = async function reconcile({github, context, core}) {
       if (changes_requested || status_local_id || approval_missing(owner[1],owner[2]))
         await revoke_success(changes_requested ? 'outstanding request for changes' : 'current approval requires verification');
       if (![404,410].includes(error.status) || dispatched ||
-          related.some(run=>current(run) && run.status !== 'completed')) return;
+          related.some(run=>blocks_replacement(run,true))) return;
+      if (changes_requested && !explicit_retry) return;
       if (signal) {
-        if (latest || changes_requested || receipt.approval_id(reviews,pr)!==signal) return;
+        if (changes_requested || receipt.approval_id(reviews,pr)!==signal) return;
         try {
-          const check=await continuation({github,context,pr,reviews,runs:related,title,retry:false});
+          const check=await continuation({github,context,pr,reviews,runs:related,title,retry:true});
           if (check!==signal) return;
           const found=await github.paginate(github.rest.actions.listWorkflowRuns,
             {...context.repo,workflow_id:'pr-validation.yml',event:'workflow_dispatch',branch:'main',head_sha:pr.base.sha,per_page:100});
-          if (!found.some(current)) await dispatch_validation(check,pr_url,undefined,false,status);
+          if (!found.some(run=>blocks_replacement(run,true))) await dispatch_validation(check,pr_url,undefined,false,status);
         } catch (error) { core.warning('local continuation unavailable: '+error.message); }
         return;
       }
-      if (reserved || explicit_retry) return request_replacement();
-      if (latest || requested) return;
+      if (reserved || explicit_retry) return request_replacement(false,true);
+      if (requested) return;
       // The list and owner endpoints can briefly disagree. Confirm the missing owner on separate polls.
       const missing='confirming missing validation owner for '+pr.base.sha;
-      if (status.description === missing && Date.now()-Date.parse(status.created_at)>=120_000) return request_replacement();
+      if (status.description === missing && Date.now()-Date.parse(status.created_at)>=120_000) return request_replacement(false,true);
       if (status.description === missing && Date.now()-Date.parse(status.created_at) < 120_000) return;
       const {data:combined}=await github.rest.repos.getCombinedStatusForRef({...context.repo,ref:pr.head.sha,per_page:100});
       const fresh=combined.statuses.find(row=>row.context === 'pr readiness');
@@ -171,7 +175,7 @@ module.exports = async function reconcile({github, context, core}) {
       }
     }
     const failed = local_id && latest.status==='completed' && latest.conclusion!=='success';
-    const reservation = policy.authorized && !changes_requested && status?.target_url===reservation_url && status?.state==='pending' &&
+    const reservation = policy.authorized && !changes_requested && (status?.target_url===reservation_url || status?.target_url===pr_url) && status?.state==='pending' &&
       /^dispatching validation for local review ([1-9]\d*)$/.exec(status.description);
     const expired = reservation && Date.now()-Date.parse(status.created_at)>120_000;
     if (reservation && !(expired && signal===reservation[1])) {
