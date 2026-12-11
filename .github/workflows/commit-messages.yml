@@ -49,7 +49,7 @@ jobs:
           exit 1
   check:
     if: (inputs.test_sha != '' && inputs.pr_number != '') || (inputs.test_sha == '' && github.ref == 'refs/heads/main')
-    uses: yourmoodai/.github/.github/workflows/pr.yml@a450624ba690c3f51252626661c8438a396bc4e8
+    uses: yourmoodai/.github/.github/workflows/pr.yml@0991f3004fa220ca35a6f090d6e4becf672ba422
     with:
       suite: commits
       revision: ${{ inputs.test_sha || github.sha }}

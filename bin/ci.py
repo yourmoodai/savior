@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 
-COMMIT_TOOL = "git+https://github.com/yourmoodai/.github.git@a450624ba690c3f51252626661c8438a396bc4e8#subdirectory=actions/check-commits"
+COMMIT_TOOL = "git+https://github.com/yourmoodai/.github.git@2a1c0b793c4256c3b436b344f70f4863d781e399#subdirectory=actions/check-commits"
 
 
 def main(args: list[str]) -> int:
