@@ -246,8 +246,8 @@ test('admission verifies merge parents and detects a concurrent head change',asy
       return [{filename:scenario==='deploy'?'deploy/main.tf.json':'crates/core/src/lib.rs',status:'modified'}];
     };
     const call=execute({github,context,core:{setOutput:(k,v)=>outputs[k]=v},phase:'admit',binding,read_changes});
-    if(scenario==='valid'||scenario==='large') {await call;assert.equal(outputs.test_sha,'merge');assert.equal(outputs.native_suite,'workspace');}
-    else if(scenario==='deploy') {await call;assert.equal(outputs.native_suite,'deploy');assert.equal(outputs.manifest_candidate,'false');}
+    if(scenario==='valid'||scenario==='large') {await call;assert.equal(outputs.test_sha,'merge');assert.equal(outputs.deploy_only,'false');}
+    else if(scenario==='deploy') {await call;assert.equal(outputs.deploy_only,'true');assert.equal(outputs.manifest_candidate,'false');}
     else {await assert.rejects(call);assert.equal(outputs.test_sha,undefined);}
   }
 });
@@ -286,22 +286,10 @@ test('metadata-only readiness requires passing preflight and current approval',a
   await assert.rejects(finish());
 });
 
-test('affected native tests fail broad for unknown files, renames and truncated listings',()=>{
-  const {native_suite}=require('../tools/ci/pr_validation.cjs');
-  for (const [paths,suite] of [
-    [['docs/design.md','site/a.html'],'none'],
-    [['.github/workflows/pr-review-signal.yml','tests/workflow-policy.spec.mjs'],'none'],
-    [['.github/workflows/pr-validation.yml','tools/ci/pr_controller.cjs','tests/pr-controller.spec.mjs'],'none'],
-    [['.github/workflows/pr-unit-tests.yml'],'workspace'],
-    [['.github/workflows/pr-validation.yml','crates/core/src/lib.rs'],'workspace'],
-    [['crates/network/src/lib.rs','docs/design.md'],'network'],
-    [['crates/network/src/lib.rs','Cargo.lock'],'workspace'],
-    [['unknown'],'workspace'],[['crates/core/src/lib.rs'],'workspace'],
-  ]) {
-    assert.equal(native_suite(paths.map(filename=>({filename})),paths.length),suite);
-  }
-  assert.equal(native_suite([{filename:'site/data',previous_filename:'build.rs'}],1),'workspace');
-  assert.equal(native_suite([{filename:'site/data'}],2),'workspace');
-  const workflow=yaml.load(readFileSync('.github/workflows/pr-validation.yml','utf8'));
-  assert.equal(workflow.jobs.unit_tests.uses,'./.github/workflows/pr-unit-tests.yml');
+test('native PR checks use a trusted path policy with a conservative default',()=>{
+  const policy = require('../tools/ci/native-suites.json');
+  assert.equal(policy.default, 'workspace');
+  assert.deepEqual(policy.suites.network, ['crates/network/*','fixtures/network/*']);
+  assert.ok(policy.neutral.includes('.github/workflows/qualification.yml'));
+  assert.ok(!policy.neutral.includes('.github/actions/release-build/action.yml'));
 });

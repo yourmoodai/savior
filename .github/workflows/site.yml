@@ -37,11 +37,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          persist-credentials: false
-          ref: ${{ inputs.test_sha || github.sha }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+          revision: ${{ inputs.test_sha || github.sha }}
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - run: python3 scripts/site.py check
@@ -49,7 +48,7 @@ jobs:
         with:
           node-version: 26.13.1
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - uses: ./.github/actions/ensure-apt-sources
+      - uses: yourmoodai/.github/actions/ensure-apt-sources@a450624ba690c3f51252626661c8438a396bc4e8
       - run: ./node_modules/.bin/playwright install --with-deps chromium
       - run: node scripts/test-site.mjs
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

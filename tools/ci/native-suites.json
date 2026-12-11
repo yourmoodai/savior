@@ -1,0 +1,44 @@
+{
+  "default": "workspace",
+  "neutral": [
+    ".github/CODEOWNERS",
+    ".github/dependabot.yml",
+    ".github/workflows/adversarial-review.yml",
+    ".github/workflows/authorize-validation.yml",
+    ".github/workflows/cancel-siblings.yml",
+    ".github/workflows/commit-messages.yml",
+    ".github/workflows/pr-controller.yml",
+    ".github/workflows/pr-preflight.yml",
+    ".github/workflows/pr-review-signal.yml",
+    ".github/workflows/pr-validation.yml",
+    ".github/workflows/qualification.yml",
+    ".github/workflows/reviewer-cpu-research.yml",
+    ".github/workflows/reviewer-model-discovery.yml",
+    ".github/workflows/site-publish.yml",
+    ".github/workflows/site.yml",
+    ".github/workflows/verify.yml",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "SECURITY.md",
+    "docs/*.md",
+    "site/*",
+    "tests/ci-cancellation.spec.mjs",
+    "tests/dependabot-notice.spec.mjs",
+    "tests/local-review.spec.mjs",
+    "tests/pr-controller.spec.mjs",
+    "tests/pr-validation.spec.mjs",
+    "tests/review-approval.spec.mjs",
+    "tests/workflow-policy.spec.mjs",
+    "tools/adversarial_reviewer/*",
+    "tools/ci/*",
+    "tools/local_review/*",
+    "tools/review_routing_research/*"
+  ],
+  "suites": {
+    "network": [
+      "crates/network/*",
+      "fixtures/network/*"
+    ]
+  }
+}

@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
           ref: main
           fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
       - name: open or reuse release pull request

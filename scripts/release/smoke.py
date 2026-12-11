@@ -139,8 +139,12 @@ def main():
     archive = next(release.glob('savior-*.zip'))
     if '--native' in sys.argv:
         from archive import validate
+        from package import install_node
         version = json.loads((release/'release-envelope.json').read_text())['version']
-        subprocess.run(['node','scripts/release/verify-release.mjs',str(release),version,os.environ['GITHUB_SHA']],check=True)
+        with tempfile.TemporaryDirectory(prefix='savior-verifier-') as tools:
+            node = install_node(native_target(), Path(tools))
+            subprocess.run([node, 'scripts/release/verify-release.mjs', str(release), version,
+                            os.environ['GITHUB_SHA']], check=True)
         validate(release,version)
     target = native_target()
     with tempfile.TemporaryDirectory(prefix='savior release ') as temporary:

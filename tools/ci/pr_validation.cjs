@@ -16,19 +16,6 @@ function assert_approval(reviews, binding, local_marker) {
       !r.body?.startsWith(marker)) throw Error('current code review approval required');
 }
 
-const tooling_paths = new Set([
-  '.github/workflows/pr-controller.yml', '.github/workflows/pr-review-signal.yml', '.github/workflows/pr-validation.yml',
-  'tests/dependabot-notice.spec.mjs', 'tests/pr-controller.spec.mjs', 'tests/pr-validation.spec.mjs', 'tests/workflow-policy.spec.mjs',
-]);
-
-function native_suite(files, count) {
-  if (!files.length || files.length!==count || files.length>=3000) return 'workspace';
-  const paths=files.flatMap(file=>[file.filename,...(file.previous_filename ? [file.previous_filename] : [])]);
-  const native=paths.filter(path=>!tooling_paths.has(path) && !(/^(?:docs\/.*\.md$|(?:README|CONTRIBUTING|SECURITY)\.md$|site\/|tools\/(?:adversarial_reviewer|review_routing_research|local_review|ci)\/)/.test(path)));
-  if (!native.length) return 'none';
-  return native.every(path=>path.startsWith('crates/network/') || path.startsWith('fixtures/network/')) ? 'network' : 'workspace';
-}
-
 // Call only after the native checks for this exact validation attempt passed.
 async function publish_review_readiness({github,context,pr,target,url,expected_url=url,run,hosted=false}) {
   const same_repo=pr.head.repo?.id===receipt.repo_id && pr.base.repo?.id===receipt.repo_id;
@@ -194,7 +181,7 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
     const paths=files.flatMap(file=>file.previous_filename ? [file.previous_filename,file.filename] : [file.filename]);
     const {mode}=classifyChangedFiles(paths);
     if (mode==='mixed') throw Error('split infrastructure and application changes into separate pull requests');
-    core.setOutput('native_suite',mode==='deploy-only' ? 'deploy' : native_suite(files,files.length));
+    core.setOutput('deploy_only',String(mode==='deploy-only'));
     core.setOutput('manifest_candidate',String(mode!=='deploy-only' && files.length>0 && files.length<3000 &&
       files.every(f=>f.status==='modified' && /\.(json|toml)$/.test(f.filename))));
     assert_target((await github.rest.pulls.get(args)).data,target);
@@ -210,4 +197,4 @@ async function execute({github,context,core,phase,binding,results,read_changes=c
     throw error;
   }
 }
-module.exports={changed_files,native_suite,execute,assert_target,assert_approval,publish_review_readiness};
+module.exports={changed_files,execute,assert_target,assert_approval,publish_review_readiness};

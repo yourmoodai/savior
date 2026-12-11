@@ -285,25 +285,16 @@ test('failed workflows preserve the reason and never publish an approval',async(
   }
 });
 
-test('workflow serializes waivers and spending, keeps trusted checkouts, and gates AWS after offline projection',()=>{
-  const workflow=yaml.load(fs.readFileSync(new URL('../.github/workflows/adversarial-review.yml',import.meta.url),'utf8'));
-  assert.equal(workflow.on.issue_comment,undefined);
-  assert.equal(workflow.concurrency,undefined);
-  assert.deepEqual(workflow.jobs.review.concurrency,{group:'bedrock-review-spending',queue:'max'});
-  assert.equal(workflow.jobs.review.env.REVIEW_COST_POLICY,'true');
-  const steps=workflow.jobs.review.steps,index=name=>steps.findIndex(s=>s.name===name);
-  assert.equal(steps[index('qualify and assess')]['timeout-minutes'],10);
-  assert.ok(index('verify explicit PR spending approval')<index('estimate and authorize spending without inference'));
-  assert.ok(index('estimate and authorize spending without inference')<index('revalidate before inference'));
-  assert.ok(index('revalidate before inference')<index('persist pilot reservation'));
-  assert.ok(index('persist pilot reservation')<index('assume bedrock review role'));
-  for (const name of ['revalidate before inference','persist pilot reservation','assume bedrock review role','qualify and assess']) {
-    assert.equal(steps[index(name)].if,"steps.preflight.outputs.spend == 'true'");
-  }
-  assert.ok(!JSON.stringify(workflow).includes('REVIEW_BUDGET_GRANT'));
-  for (const job of Object.values(workflow.jobs)) {
-    const checkout=job.steps.find(s=>s.uses?.startsWith('actions/checkout@'));
-    assert.equal(checkout.with.ref,'${{ github.event.pull_request.base.sha || github.sha }}');
-    assert.equal(checkout.with['persist-credentials'],false);
-  }
+test('both review callers bind the organization workflow and implementation to the same revision',()=>{
+  const read = name => yaml.load(fs.readFileSync(new URL('../.github/workflows/'+name+'.yml',import.meta.url),'utf8'));
+  const legacy = read('adversarial-review'), current = read('pr-validation').jobs.review;
+  assert.deepEqual(Object.keys(legacy.on), ['workflow_call']);
+  const job = legacy.jobs.review;
+  assert.equal(job.uses, current.uses);
+  assert.equal(job.permissions['id-token'], 'write');
+  for (const caller of [job,current]) assert.equal(caller.with.reviewer_ref, caller.uses.split('@')[1]);
+  for (const key of ['command_prefix','marker_prefix','pilot_prefix','review_config_dir','allowed_account_ids','local_review_bot_id'])
+    assert.equal(job.with[key], current.with[key]);
+  for (const [key, output] of Object.entries(legacy.on.workflow_call.outputs))
+    assert.equal(output.value, '${{ jobs.review.outputs.'+key+' }}');
 });

@@ -290,17 +290,11 @@
       "problemMatcher": []
     },
     {
-      "label": "test commit standards",
+      "label": "check latest commit",
       "type": "process",
-      "command": "cargo",
-      "args": [
-        "test",
-        "-p",
-        "commit_check"
-      ],
-      "problemMatcher": [
-        "$rustc"
-      ]
+      "command": "python3",
+      "args": ["bin/ci.py", "commits", "--latest"],
+      "problemMatcher": []
     }
   ],
   "inputs": [

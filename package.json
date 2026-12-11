@@ -92,7 +92,7 @@
     "test": "npm run build:test-runners && cargo test --locked --workspace && node --test tests/*.spec.mjs",
     "test:plugin": "claude plugin test .",
     "validate": "claude plugin validate --strict . && claude plugin validate --strict .claude-plugin/plugin.json",
-    "model:fetch": "node scripts/fetch-model.mjs",
+    "model:fetch": "python3 bin/detector.py",
     "models:sync": "node scripts/sync-model-notice.mjs",
     "models:verify": "node scripts/verify-models.mjs",
     "eval:local": "node scripts/evaluate.mjs",

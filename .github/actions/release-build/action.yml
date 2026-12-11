@@ -1,6 +1,12 @@
 name: release native build
 description: Build, qualify, and stage one native release target.
 inputs:
+  detector_id:
+    description: Detector artifact-id from the producing job
+    required: true
+  detector_digest:
+    description: Detector artifact-digest from the producing job
+    required: true
   target:
     description: Packaged runtime target
     required: true
@@ -26,18 +32,14 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 26.13.1
-    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+    - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
       with:
         python-version: '3.12.16'
-        version: '0.13.9'
-        enable-cache: false
-        activate-environment: true
-        venv-path: ${{ runner.temp }}/savior-python
     - name: install node dependencies
       run: python scripts/release/measure.py run install_dependencies npm ci --prefer-offline --no-audit --no-fund
       shell: bash
     - if: runner.os == 'Linux'
-      uses: ./.github/actions/ensure-apt-sources
+      uses: yourmoodai/.github/actions/ensure-apt-sources@a450624ba690c3f51252626661c8438a396bc4e8
     - if: runner.os == 'Linux'
       name: enable mold fast linker
       shell: bash
@@ -87,7 +89,12 @@ runs:
     - name: start detector cache measurement
       run: python scripts/release/measure.py begin detector_cache
       shell: bash
-    - uses: ./.github/actions/model-cache
+    - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
+      with:
+        input-name: detector
+        path: .cache/models/mudes-en-base
+        artifact-id: ${{ inputs.detector_id }}
+        digest: ${{ inputs.detector_digest }}
     - name: finish detector cache measurement
       run: python scripts/release/measure.py end detector_cache
       shell: bash

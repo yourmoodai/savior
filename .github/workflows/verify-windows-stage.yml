@@ -30,14 +30,13 @@ jobs:
       record_sha256: ${{ steps.verify.outputs.record_sha256 }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
       - if: inputs.fixture
         run: git merge-base --is-ancestor HEAD origin/main
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.14.10'
       - name: build harmless handoff fixture

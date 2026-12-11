@@ -13,11 +13,10 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: yourmoodai/.github/actions/cancel-siblings@04d936ce58af92a7bb3dde375f581058c48caefd
         with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            await require('./tools/ci/cancel_siblings.cjs')({github, context, core});
+          workflows: >-
+            {".github/workflows/verify.yml":"verify", ".github/workflows/commit-messages.yml":"commit messages",
+             ".github/workflows/qualification.yml":"release qualification", ".github/workflows/adversarial-review.yml":"adversarial code review"}
+          branches: '["main", "develop"]'
+          dispatch-prefix: release/v

@@ -68,7 +68,9 @@ test('qualification requires the parallel Windows checks before packaging', () =
   const read = path => load(readFileSync(new URL('../.github/' + path, import.meta.url), 'utf8'));
   const {jobs} = read('workflows/qualification.yml');
   const lint = jobs['windows-lint'];
-  assert.equal(lint.needs, jobs.build.needs);
+  assert.equal(lint.needs, 'gate');
+  assert.equal(jobs.detector.needs, 'gate');
+  assert.deepEqual(jobs.build.needs, ['gate', 'detector']);
   assert.equal(lint.if, jobs.build.if);
   assert.equal(lint['runs-on'], 'windows-2022');
   assert.deepEqual(jobs.package.needs, ['build', 'windows-lint']);
@@ -109,7 +111,7 @@ test('review dispatch controls reach the pinned reviewer and Linux linker setup 
   for (const input of ['pr_number','pr_budget_usd','review_model','review_plan','qualify_routing'])
     assert.equal(review.with[input], '${{ inputs.'+input+' }}');
   const steps=read('actions/release-build/action.yml').runs.steps;
-  const sources=steps.findIndex(step=>step.uses==='./.github/actions/ensure-apt-sources');
+  const sources=steps.findIndex(step=>/^yourmoodai\/\.github\/actions\/ensure-apt-sources@[a-f0-9]{40}$/.test(step.uses || ''));
   const linker=steps.findIndex(step=>step.name==='enable mold fast linker');
   assert.ok(sources>=0 && sources<linker);
   assert.equal(steps[sources].if,"runner.os == 'Linux'");
@@ -177,4 +179,20 @@ test('workflow and job queues preserve pending reviews under the spending lock',
     assert.throws(()=>policy.validate(docs,dependabot,'1.99.1'),/invalid concurrency queue/);
     delete section.concurrency;
   }
+});
+
+
+test('every protected release job depends on the shared version gate', () => {
+  const {jobs} = load(readFileSync(new URL('../.github/workflows/release.yml',import.meta.url),'utf8'));
+  assert.match(jobs.gate.uses, /^yourmoodai\/\.github\/\.github\/workflows\/release\.yml@[a-f0-9]{40}$/);
+  assert.equal(jobs.gate.with.suite, 'gate');
+  const gated = new Set(['gate']);
+  for (let pass = 0; pass < Object.keys(jobs).length; pass++) {
+    for (const [name, job] of Object.entries(jobs)) {
+      if ([].concat(job.needs || []).some(dep => gated.has(dep))) gated.add(name);
+    }
+  }
+  const protectedJobs = Object.entries(jobs).filter(([,job]) => job.environment === 'release');
+  assert.ok(protectedJobs.length);
+  for (const [name] of protectedJobs) assert.ok(gated.has(name), name);
 });
