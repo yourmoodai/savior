@@ -157,10 +157,14 @@ See [inspection](docs/inspection.md).
 
 Use lowercase Conventional Commit subjects, optionally preceded by a ticket
 such as `[PROJ-123]`. Subjects must fit within 50 characters and have no trailing
-period; wrap bodies at 72 characters. Do not add generated attribution,
+period. Wrap bodies at 72 characters. Dependency update subjects and PR
+titles starting with `chore: bump `, `chore(deps): bump `, or
+`chore(deps-dev): bump ` may exceed 50 characters and preserve upstream
+casing. Body lines in those commits may exceed 72 characters when they
+contain an HTTP(S) URL or a full Git commit SHA. Do not add generated attribution,
 co-author footers, or tool signatures.
 
-The [organization commit checker](https://github.com/yourmoodai/.github/tree/a450624ba690c3f51252626661c8438a396bc4e8/actions/check-commits) runs in CI and is
+The [organization commit checker](https://github.com/yourmoodai/.github/tree/2a1c0b793c4256c3b436b344f70f4863d781e399/actions/check-commits) runs in CI and is
 available through `.githooks/commit-msg`. Install uv and make sure Git can find
 `uvx` on its PATH. The first run downloads the checker at its pinned revision.
 Before configuring hooks, inspect the existing path:
