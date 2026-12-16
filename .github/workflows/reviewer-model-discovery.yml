@@ -10,7 +10,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: yourmoodai/code-review-action/.github/workflows/discover-models.yml@7e1e6608698bdd66b8f20aeb118595b25b961038
+    uses: yourmoodai/code-review-action/.github/workflows/discover-models.yml@fe24c877b3be575a80e218591252002eeb38dbe5
     with:
       role_to_assume: ${{ vars.BEDROCK_DISCOVERY_ROLE_ARN }}
       allowed_account_ids: '463509296941'
