@@ -1,4 +1,5 @@
 """The offline gate must refuse developer hosts and restore CI networking on failure."""
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -7,11 +8,22 @@ from contextlib import contextmanager
 import json
 from pathlib import Path
 from unittest.mock import patch
-from native_acceptance import acceptance, offline_macos
+from native_acceptance import acceptance, apple_identity, offline_macos
 from windows_identity import profile_eku
 
 
 class OfflineGateTests(unittest.TestCase):
+    def test_codesign_takes_the_certificate_prefix_as_an_attached_option(self):
+        def command(*args):
+            if '--display' in args:
+                self.assertEqual(len(args), 4)
+                self.assertTrue(args[2].startswith('--extract-certificates='))
+                Path(args[2].split('=', 1)[1]+'0').write_bytes(b'leaf')
+        with patch('native_acceptance.run', side_effect=command):
+            apple_identity(Path('node'), hashlib.sha256(b'leaf').hexdigest())
+            with self.assertRaisesRegex(ValueError, 'identity_mismatch'):
+                apple_identity(Path('node'), 'a'*64)
+
     def test_profile_certificate_and_signed_leaf_are_required_for_savior_only(self):
         eku = '1.3.6.1.4.1.311.97.123.456.789.101'
         config = {'windows': {'storetype':'TRUSTEDSIGNING'}, 'identities':{

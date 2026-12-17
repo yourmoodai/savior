@@ -44,9 +44,26 @@ def apple_identity(path, expected):
     run('/usr/bin/codesign','--verify','--strict',str(path))
     with tempfile.TemporaryDirectory() as directory:
         prefix = str(Path(directory)/'certificate')
-        run('/usr/bin/codesign','--display','--extract-certificates',prefix,str(path))
+        run('/usr/bin/codesign','--display','--extract-certificates='+prefix,str(path))
         if hashlib.sha256(Path(prefix+'0').read_bytes()).hexdigest() != expected:
             raise ValueError('native_apple_identity_mismatch')
+
+
+@contextmanager
+def macos_acceptance(root, identities):
+    bundle = root/BUNDLE
+    quarantine = f'0083;{int(time.time()):x};SaviorReleaseQualification;{uuid.uuid4()}'
+    run('/usr/bin/xattr','-r','-w','com.apple.quarantine',quarantine,str(bundle))
+    with offline_macos():
+        # Launch before policy assessment can populate the notarization cache.
+        yield
+        run('/usr/bin/codesign','--verify','--deep','--strict',str(bundle))
+        run('/usr/bin/xcrun','stapler','validate',str(bundle))
+        run('/usr/sbin/spctl','--assess','--type','execute',str(bundle))
+        for name in ('savior','savior-review','savior.node'):
+            apple_identity(root/RUNTIME/name,identities['apple'])
+        apple_identity(root/LAUNCHER,identities['apple'])
+        apple_identity(root/NODE,identities['node_apple'])
 
 
 @contextmanager
@@ -64,19 +81,8 @@ def acceptance(root, release, target, enabled):
            for key in pinned):
         raise ValueError('native_expected_identities_required')
     if target == 'darwin-arm64':
-        bundle = root/BUNDLE
-        quarantine = f'0083;{int(time.time()):x};SaviorReleaseQualification;{uuid.uuid4()}'
-        run('/usr/bin/xattr','-r','-w','com.apple.quarantine',quarantine,str(bundle))
-        with offline_macos():
-            # Launch before policy assessment can populate the notarization cache.
+        with macos_acceptance(root, identities):
             yield
-            run('/usr/bin/codesign','--verify','--deep','--strict',str(bundle))
-            run('/usr/bin/xcrun','stapler','validate',str(bundle))
-            run('/usr/sbin/spctl','--assess','--type','execute',str(bundle))
-            for name in ('savior','savior-review','savior.node'):
-                apple_identity(root/RUNTIME/name,identities['apple'])
-            apple_identity(root/LAUNCHER,identities['apple'])
-            apple_identity(root/NODE,identities['node_apple'])
     else:
         if target == 'win32-x64':
             manifest = json.loads((release/'runtime-manifest.json').read_text())
