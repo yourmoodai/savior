@@ -8,7 +8,12 @@ test('adapter selection is exact and follows the qualified native client pin', (
   const version=JSON.parse(readFileSync(new URL('../tools/host/package.json',import.meta.url))).dependencies['@anthropic-ai/claude-code'];
   const lock = JSON.parse(readFileSync(new URL('../tools/host/package-lock.json', import.meta.url)));
   assert.equal(lock.packages['node_modules/@anthropic-ai/claude-code'].version, version);
-  assert.ok(select_adapter(version), 'the pinned host requires an exact adapter mapping');
+  assert.ok(select_adapter(version), `Claude ${version} requires an exact adapter in hooks/compatibility-catalog.js and a verified type snapshot`);
+  const pinned = select_adapter('2.1.348');
+  assert.equal(pinned?.id, 'composer_2_1_348');
+  assert.equal(pinned.send_once, 'unqualified');
+  assert.notEqual(pinned.types_sha256, select_adapter('2.1.337').types_sha256);
+  assert.notEqual(pinned.typecheck, select_adapter('2.1.337').typecheck);
   assert.equal(select_adapter('2.1.337')?.id, 'composer_2_1_337');
   const current = select_adapter('2.1.334');
   const previous = select_adapter('2.1.330');
@@ -41,7 +46,7 @@ test('client probe failure refuses and a session retains one API contract', asyn
 
 test('send-once remains unavailable until actual host qualification is recorded', async () => {
   const client = new ClientCompatibility();
-  for (const version of ['2.1.322', '2.1.330', '2.1.334', '2.1.337', '9.9.9']) {
+  for (const version of ['2.1.322', '2.1.330', '2.1.334', '2.1.337', '2.1.348', '9.9.9']) {
     assert.equal(await client.authorize_send_once(async () => ({version})), 'unqualified');
   }
   assert.equal(await client.authorize_send_once(async () => {throw Error('probe failed');}), 'unqualified');
