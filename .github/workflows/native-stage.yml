@@ -4,6 +4,7 @@ on:
     inputs:
       detector_id: {type: string, required: true}
       detector_digest: {type: string, required: true}
+      detector_attempt: {type: string, required: true}
       revision:
         required: true
         type: string
@@ -58,6 +59,7 @@ jobs:
         with:
           detector_id: ${{ inputs.detector_id }}
           detector_digest: ${{ inputs.detector_digest }}
+          detector_attempt: ${{ inputs.detector_attempt }}
           target: ${{ inputs.target }}
           runner_label: ${{ inputs.runner_label }}
           run_training: ${{ inputs.run_training }}

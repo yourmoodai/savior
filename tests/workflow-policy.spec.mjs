@@ -240,12 +240,43 @@ test('checks precede every online rehearsal and beta tags cannot publish', () =>
     assert.equal(jobs.checks.uses,'./.github/workflows/beta-checks.yml');
   }
   const beta = workflow('beta-checks');
+  assert.equal(beta['cache-mode'],'none');
   assert.deepEqual(beta.on.push.tags,['v*-beta.*']);
   assert.deepEqual(beta.permissions,{contents:'read'});
   assert.deepEqual(beta.on.pull_request.branches,['main']);
   assert.equal(beta.jobs.samples.if, "github.event_name != 'pull_request'");
   assert.doesNotMatch(JSON.stringify(beta.jobs),/secrets\.|environment|id-token|actions\/handoff|upload-artifact|artifact-store-action|publish\.py/);
   assert.ok(workflow('release').on.push.tags.includes('!v*-beta.*'));
+});
+
+test('Windows verification stays within both caller permission grants', () => {
+  const jobs = file => load(readFileSync('.github/workflows/'+file+'.yml','utf8')).jobs;
+  const verify = jobs('verify-windows-stage').verify;
+  for (const caller of ['release','windows-handoff-rehearsal']) {
+    const {permissions} = jobs(caller).windows;
+    for (const [scope, access] of Object.entries(verify.permissions)) assert.equal(permissions[scope],access);
+  }
+});
+
+test('downstream retries retain the producing attempt together with each archive digest', () => {
+  const workflow = file => load(readFileSync('.github/workflows/'+file+'.yml','utf8'));
+  for (const file of ['detector','release','qualification','development-release']) {
+    const job=workflow(file).jobs[file==='detector' ? 'detector' : 'package'];
+    assert.equal(job.outputs['artifact-attempt'],'${{ github.run_attempt }}');
+  }
+  for (const file of ['verify','benchmarks','qualification','release','development-release','compatibility']) {
+    for (const job of Object.values(workflow(file).jobs)) {
+      for (const step of job.steps || []) {
+        if (step.uses!=='./.github/actions/handoff' || step.with.operation!=='get') continue;
+        const {name,digest,'source-attempt':attempt}=step.with;
+        if (!['detector','release','development-release','compatibility-inventory'].includes(name)) continue;
+        assert.ok(attempt && digest, file+' '+name);
+        if (file!=='compatibility') assert.equal(attempt,digest.replace('digest','attempt'));
+      }
+      if (job.with?.detector_digest) assert.equal(job.with.detector_attempt,'${{ needs.detector.outputs.artifact-attempt }}');
+      if (job.with?.release_digest) assert.equal(job.with.release_attempt,'${{ needs.package.outputs.artifact-attempt }}');
+    }
+  }
 });
 
 test('composite steps cannot move intermediate files back into GitHub storage', () => {

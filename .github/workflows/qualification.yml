@@ -141,6 +141,7 @@ jobs:
     with:
       detector_id: ${{ needs.detector.outputs.artifact-id }}
       detector_digest: ${{ needs.detector.outputs.artifact-digest }}
+      detector_attempt: ${{ needs.detector.outputs.artifact-attempt }}
       revision: ${{ inputs.test_sha || github.sha }}
       base: ${{ inputs.base_sha }}
       head: ${{ inputs.head_sha }}
@@ -158,6 +159,7 @@ jobs:
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+      artifact-attempt: ${{ github.run_attempt }}
     timeout-minutes: 15
     needs: [build, windows-lint]
     runs-on: ubuntu-24.04
@@ -212,6 +214,7 @@ jobs:
           operation: get
           name: release
           digest: ${{ needs.package.outputs.artifact-digest }}
+          source-attempt: ${{ needs.package.outputs.artifact-attempt }}
           path: .cache/release
       - shell: bash
         run: python3 bin/ci.py release installed
@@ -224,8 +227,10 @@ jobs:
     uses: ./.github/workflows/compatibility.yml
     with:
       release_digest: ${{ needs.package.outputs.artifact-digest }}
+      release_attempt: ${{ needs.package.outputs.artifact-attempt }}
       detector_id: ${{ needs.detector.outputs.artifact-id }}
       detector_digest: ${{ needs.detector.outputs.artifact-digest }}
+      detector_attempt: ${{ needs.detector.outputs.artifact-attempt }}
       test_sha: ${{ inputs.test_sha || github.sha }}
   qualification:
     if: ${{ !cancelled() }}

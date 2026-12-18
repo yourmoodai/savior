@@ -32,7 +32,7 @@ def prefix(env):
         or re.fullmatch(r'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-dev\.[1-9][0-9]*)?', ref)
     ):
         raise ValueError('unsupported_handoff_ref')
-    if (run, attempt) != (env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT']):
+    if run != env['GITHUB_RUN_ID']:
         if not (
             env['HANDOFF_OPERATION'] == 'get'
             and env['HANDOFF_NAME'] == 'release'
@@ -41,6 +41,17 @@ def prefix(env):
             and env.get('SOURCE_ATTEMPT')
         ):
             raise ValueError('cross_run_handoff_denied')
+    elif attempt != env['GITHUB_RUN_ATTEMPT']:
+        # A failed-job retry retains successful producer outputs. Signing inputs
+        # and matrix evidence must still come from one complete attempt.
+        if not (
+            int(attempt) < int(env['GITHUB_RUN_ATTEMPT'])
+            and env['HANDOFF_OPERATION'] == 'get'
+            and not env['HANDOFF_GROUP']
+            and env['HANDOFF_NAME'] in ('detector', 'release', 'development-release', 'compatibility-inventory')
+            and re.fullmatch('[a-f0-9]{64}', env['HANDOFF_DIGEST'])
+        ):
+            raise ValueError('invalid_producer_attempt')
     return f'savior@{repo}/handoff/v1/{sha}/{run}/{attempt}/'
 
 
@@ -234,7 +245,7 @@ def transfer(env, folder):
             or op == 'archive'
             or name.startswith('verified-windows-')
             or name in ('development-release', 'apple-stapled-bundle', 'detector')
-            or (name == 'release' and not env.get('SOURCE_RUN'))
+            or (name == 'release' and (env.get('SOURCE_RUN') or env['GITHUB_RUN_ID']) == env['GITHUB_RUN_ID'])
         ):
             if sha.hex() != env['HANDOFF_DIGEST']:
                 raise ValueError('archive_digest_mismatch')

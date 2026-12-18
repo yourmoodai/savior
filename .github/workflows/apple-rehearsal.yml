@@ -39,6 +39,7 @@ jobs:
     with:
       detector_id: ${{ needs.detector.outputs.artifact-id }}
       detector_digest: ${{ needs.detector.outputs.artifact-digest }}
+      detector_attempt: ${{ needs.detector.outputs.artifact-attempt }}
       revision: ${{ github.sha }}
       target: darwin-arm64
       runner_label: macos-15

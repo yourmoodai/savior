@@ -186,6 +186,7 @@ jobs:
           name: detector
           path: .cache/models/mudes-en-base
           digest: ${{ needs.detector.outputs.artifact-digest }}
+          source-attempt: ${{ needs.detector.outputs.artifact-attempt }}
       - shell: bash
         run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
       - run: |

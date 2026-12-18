@@ -54,6 +54,7 @@ jobs:
           name: detector
           path: .cache/models/mudes-en-base
           digest: ${{ needs.detector.outputs.artifact-digest }}
+          source-attempt: ${{ needs.detector.outputs.artifact-attempt }}
       - shell: bash
         run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
       - uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8

@@ -203,3 +203,11 @@ compatibility can read a successful qualification for the same revision.
 Keep its retention long enough for those checks. Review claims owned by
 the external review workflow and final Pages publication have separate
 storage contracts. Do not use either for release inputs.
+
+For a failed detector consumer, installed-package check or compatibility
+assessment, **Re-run failed jobs** can reuse an earlier producer's archive
+within the same run. The producer's attempt and SHA-256 must travel together.
+For native measurements, signing inputs and matrix aggregation, use **Re-run
+all jobs** to produce a complete set of evidence in one attempt. Never combine
+partial matrices. Rehearsal signing is first-attempt only. Reconcile a prior
+submission before dispatching a fresh run.

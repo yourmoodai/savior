@@ -21,7 +21,6 @@ jobs:
   verify:
     permissions:
       contents: read
-      actions: read
       id-token: write
     if: >-
       (inputs.fixture && github.event_name == 'workflow_dispatch' &&

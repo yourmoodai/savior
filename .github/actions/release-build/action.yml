@@ -7,6 +7,9 @@ inputs:
   detector_digest:
     description: Detector artifact-digest from the producing job
     required: true
+  detector_attempt:
+    description: Attempt that produced the detector archive
+    required: true
   target:
     description: Packaged runtime target
     required: true
@@ -99,6 +102,7 @@ runs:
         name: detector
         path: .cache/models/mudes-en-base
         digest: ${{ inputs.detector_digest }}
+        source-attempt: ${{ inputs.detector_attempt }}
     - shell: bash
       run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
     - name: finish detector cache measurement

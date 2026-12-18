@@ -9,6 +9,8 @@ on:
         value: ${{ jobs.detector.outputs.artifact-id }}
       artifact-digest:
         value: ${{ jobs.detector.outputs.artifact-digest }}
+      artifact-attempt:
+        value: ${{ jobs.detector.outputs.artifact-attempt }}
 permissions:
   contents: read
 jobs:
@@ -23,6 +25,7 @@ jobs:
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+      artifact-attempt: ${{ github.run_attempt }}
     steps:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:

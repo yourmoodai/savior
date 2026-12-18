@@ -74,6 +74,24 @@ class HandoffTests(unittest.TestCase):
         self.invoke(**options, HANDOFF_DIGEST=base64.b64decode(encoded).hex())
         self.assertEqual(Path('out/demo').read_text(), 'abc')
 
+    def test_retry_reads_only_the_retained_producers_digest_and_attempt(self):
+        Path('stage').mkdir()
+        for name in ('detector', 'release', 'development-release', 'compatibility-inventory'):
+            with self.subTest(name=name):
+                Path('stage/demo').write_text(name)
+                self.invoke(HANDOFF_NAME=name)
+                digest = hashlib.sha256(list(self.objects.values())[-1][0]).hexdigest()
+                options = dict(HANDOFF_OPERATION='get', HANDOFF_NAME=name, HANDOFF_PATH='out/' + name,
+                               GITHUB_RUN_ATTEMPT='3', SOURCE_ATTEMPT='2', HANDOFF_DIGEST=digest)
+                for change in ({'HANDOFF_DIGEST': ''}, {'HANDOFF_DIGEST': '0' * 64},
+                               {'SOURCE_ATTEMPT': '4'}, {'SOURCE_RUN': '9', 'HANDOFF_NAME': 'detector'},
+                               {'HANDOFF_OPERATION': 'put'}, {'HANDOFF_OPERATION': 'stage'},
+                               {'HANDOFF_NAME': 'apple-stapled-bundle'}, {'HANDOFF_GROUP': 'targets'}):
+                    with self.assertRaises(ValueError):
+                        self.invoke(**(options | change))
+                self.invoke(**options)
+                self.assertEqual(Path('out', name, 'demo').read_text(), name)
+
     def test_no_auth_and_unsafe_paths(self):
         with patch.object(store, 'aws', side_effect=PermissionError):
             with self.assertRaises(PermissionError):

@@ -64,6 +64,7 @@ jobs:
         with:
           detector_id: ${{ needs.detector.outputs.artifact-id }}
           detector_digest: ${{ needs.detector.outputs.artifact-digest }}
+          detector_attempt: ${{ needs.detector.outputs.artifact-attempt }}
           target: ${{ matrix.target }}
           runner_label: ${{ matrix.os }}
   package:
@@ -77,6 +78,7 @@ jobs:
     outputs:
       key_sha256: ${{ steps.identity.outputs.key_sha256 }}
       artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+      artifact-attempt: ${{ github.run_attempt }}
     steps:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
@@ -102,6 +104,7 @@ jobs:
           name: detector
           path: .cache/models/mudes-en-base
           digest: ${{ needs.detector.outputs.artifact-digest }}
+          source-attempt: ${{ needs.detector.outputs.artifact-attempt }}
       - shell: bash
         run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
       - id: identity
@@ -151,6 +154,7 @@ jobs:
           operation: get
           name: development-release
           digest: ${{ needs.package.outputs.artifact-digest }}
+          source-attempt: ${{ needs.package.outputs.artifact-attempt }}
           path: .cache/release
       - run: python3 scripts/release/development.py verify
       - run: python3 scripts/release/smoke.py .cache/release
@@ -161,6 +165,7 @@ jobs:
           name: detector
           path: .cache/models/mudes-en-base
           digest: ${{ needs.detector.outputs.artifact-digest }}
+          source-attempt: ${{ needs.detector.outputs.artifact-attempt }}
       - shell: bash
         run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
       - run: python3 scripts/release/host_gate.py
@@ -197,6 +202,7 @@ jobs:
           operation: get
           name: development-release
           digest: ${{ needs.package.outputs.artifact-digest }}
+          source-attempt: ${{ needs.package.outputs.artifact-attempt }}
           path: .cache/release
       - run: python3 scripts/release/development.py publish
   public-install:
@@ -229,6 +235,7 @@ jobs:
           operation: get
           name: development-release
           digest: ${{ needs.package.outputs.artifact-digest }}
+          source-attempt: ${{ needs.package.outputs.artifact-attempt }}
           path: .cache/release
       - run: npm ci --prefix tools/host --no-audit --no-fund
       - run: python3 scripts/release/public_install.py

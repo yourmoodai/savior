@@ -18,7 +18,7 @@ inputs:
   source-run:
     description: Qualified main run for scheduled compatibility
   source-attempt:
-    description: Attempt of the qualified main run
+    description: Producer attempt paired with the archive digest or qualified main run
 outputs:
   artifact-id:
     description: Numeric content identifier for existing inventory consumers

@@ -1,9 +1,16 @@
 name: claude compatibility
 on:
   workflow_call:
+    outputs:
+      inventory_digest:
+        value: ${{ jobs.inventory.outputs.inventory_digest }}
+      inventory_attempt:
+        value: ${{ jobs.inventory.outputs.inventory_attempt }}
     inputs:
       detector_id: {type: string}
       detector_digest: {type: string}
+      detector_attempt: {type: string}
+      release_attempt: {type: string}
       release_digest: {type: string}
       test_sha:
         required: false
@@ -27,6 +34,8 @@ jobs:
     timeout-minutes: 15
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      inventory_digest: ${{ steps.inventory.outputs.artifact-digest }}
+      inventory_attempt: ${{ github.run_attempt }}
       candidate_run: ${{ steps.plan.outputs.candidate_run }}
       candidate_attempt: ${{ steps.plan.outputs.candidate_attempt }}
     steps:
@@ -45,7 +54,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           COMPATIBILITY_STANDALONE: ${{ github.workflow == 'claude compatibility' }}
         run: python3 scripts/release/compatibility-ci.py plan
-      - uses: ./.github/actions/handoff
+      - id: inventory
+        uses: ./.github/actions/handoff
         with:
           operation: put
           name: compatibility-inventory
@@ -90,6 +100,8 @@ jobs:
         with:
           operation: get
           name: compatibility-inventory
+          digest: ${{ needs.inventory.outputs.inventory_digest }}
+          source-attempt: ${{ needs.inventory.outputs.inventory_attempt }}
           path: .cache/compatibility
       - uses: ./.github/actions/handoff
         with:
@@ -98,7 +110,7 @@ jobs:
           digest: ${{ inputs.release_digest }}
           path: .cache/release
           source-run: ${{ github.workflow == 'claude compatibility' && needs.inventory.outputs.candidate_run || '' }}
-          source-attempt: ${{ needs.inventory.outputs.candidate_attempt }}
+          source-attempt: ${{ inputs.release_attempt || needs.inventory.outputs.candidate_attempt }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - if: runner.os == 'Windows'
         run: >-
@@ -110,6 +122,7 @@ jobs:
           name: detector
           path: .cache/models/mudes-en-base
           digest: ${{ inputs.detector_digest || needs.detector.outputs.artifact-digest }}
+          source-attempt: ${{ inputs.detector_attempt || needs.detector.outputs.artifact-attempt }}
       - shell: bash
         run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
       - name: assess frozen native clients
@@ -148,6 +161,8 @@ jobs:
         with:
           operation: get
           name: compatibility-inventory
+          digest: ${{ needs.inventory.outputs.inventory_digest }}
+          source-attempt: ${{ needs.inventory.outputs.inventory_attempt }}
           path: .cache/compatibility
       - uses: ./.github/actions/handoff
         with:
@@ -161,7 +176,7 @@ jobs:
           digest: ${{ inputs.release_digest }}
           path: .cache/release
           source-run: ${{ github.workflow == 'claude compatibility' && needs.inventory.outputs.candidate_run || '' }}
-          source-attempt: ${{ needs.inventory.outputs.candidate_attempt }}
+          source-attempt: ${{ inputs.release_attempt || needs.inventory.outputs.candidate_attempt }}
       - run: python3 scripts/release/compatibility-ci.py report
       - if: always()
         uses: ./.github/actions/handoff
