@@ -125,25 +125,25 @@ class Release:
         return files | {f'runtime/{target}/NODE-LICENSE', f'native/savior.{addon}.node',
                         'native/index.cjs', 'native/index.d.ts'}
 
+    def verify_stage(self, target, revision):
+        directory = self.parts/target
+        actual = inventory(directory)
+        require(set(actual) == self.expected_files(target) | {'stage.json'}, 'invalid_stage_inventory')
+        metadata = read_json(directory/'stage.json')
+        require(metadata.get('schema') == 1 and metadata.get('target') == target, 'invalid_stage_provenance')
+        require(metadata.get('version') == self.version, 'stage_version_mismatch')
+        require(re.fullmatch(r'[0-9a-f]{40}', metadata.get('revision', '')), 'missing_stage_revision')
+        require(metadata['revision'] == revision, 'stage_revision_mismatch')
+        require(metadata.get('files') == {k: v for k, v in actual.items() if k != 'stage.json'}, 'stage_digest_mismatch')
+        return actual
+
     def input_manifest(self):
         require(self.parts.is_dir(), 'missing_platform_artifacts')
         require(set(p.name for p in self.parts.iterdir()) == set(packaging.TARGETS), 'invalid_target_inventory')
-        revision = None
+        revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
         manifests = {}
         for target in packaging.TARGETS:
-            directory = self.parts/target
-            actual = inventory(directory)
-            require(set(actual) == self.expected_files(target) | {'stage.json'}, 'invalid_stage_inventory')
-            metadata = read_json(directory/'stage.json')
-            require(metadata.get('schema') == 1 and metadata.get('target') == target, 'invalid_stage_provenance')
-            require(metadata.get('version') == self.version, 'stage_version_mismatch')
-            require(re.fullmatch(r'[0-9a-f]{40}', metadata.get('revision', '')), 'missing_stage_revision')
-            revision = revision or metadata['revision']
-            require(metadata['revision'] == revision, 'stage_revision_mismatch')
-            require(metadata.get('files') == {k: v for k, v in actual.items() if k != 'stage.json'}, 'stage_digest_mismatch')
-            manifests[target] = actual
-        head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-        require(revision == head, 'source_revision_mismatch')
+            manifests[target] = self.verify_stage(target, revision)
         shared = [manifests[t]['native/index.cjs'] for t in manifests]
         require(len(set(shared)) == 1, 'native_wrapper_mismatch')
         shared = [manifests[t]['native/index.d.ts'] for t in manifests]
@@ -217,6 +217,9 @@ class Release:
     def verify_credentials(self):
         self.command('node', ROOT/'scripts/release/check-key.mjs', self.secret('manifest_public'),
                      data=self.secret('manifest_private').read_bytes())
+        self.verify_apple_certificate()
+
+    def verify_apple_certificate(self):
         certificate = self.read_apple_certificate()
         der = self.command('openssl', 'x509', '-outform', 'DER', data=certificate)
         require(hashlib.sha256(der).hexdigest() == self.fingerprint('apple'), 'apple_signer_mismatch')
@@ -300,10 +303,13 @@ class Release:
         require(re.search(r'^Timestamp Server Signature verification: ok\s*$', result, re.MULTILINE),
                 'missing_verified_windows_timestamp')
 
-    def verify_platforms(self):
+    def verify_apple_bundle(self):
         for path in self.signed_paths('darwin-arm64'):
             self.verify_apple(path, self.fingerprint('apple'))
         self.verify_apple(self.work_parts/'darwin-arm64'/NODE, self.fingerprint('node_apple'))
+
+    def verify_platforms(self):
+        self.verify_apple_bundle()
         if self.windows_record is not None:
             return self.verified_windows_signers(self.work_parts/'win32-x64')
         eku = profile_eku(self.config)
@@ -329,13 +335,8 @@ class Release:
         return {('savior.node' if p.endswith('.node') else Path(p).name): signatures[p]['signer_sha256']
                 for p in BINARIES}
 
-    def sign(self):
-        # Retrying a failed signing stage starts from unsigned inputs, not partial signatures.
+    def sign_apple_bundle(self):
         bundle = create_bundle(self.work_parts/'darwin-arm64', self.version)
-        for target in ('win32-x64',):
-            for path in self.signed_paths(target):
-                original = self.parts/target/path.relative_to(self.work_parts/target)
-                shutil.copy2(original, path)
         for path in self.signed_paths('darwin-arm64')[:-1]:
             self.command('rcodesign', 'sign', '--for-notarization', '--p12-file', self.secret('apple_p12'),
                          '--p12-password-file', self.secret('apple_password'), path, timeout=300)
@@ -343,6 +344,14 @@ class Release:
                      '--exclude', 'Contents/Frameworks/node', '--exclude', 'Contents/Helpers/*',
                      '--p12-file', self.secret('apple_p12'), '--p12-password-file',
                      self.secret('apple_password'), bundle, timeout=300)
+
+    def sign(self):
+        # Retrying a failed signing stage starts from unsigned inputs, not partial signatures.
+        self.sign_apple_bundle()
+        for target in ('win32-x64',):
+            for path in self.signed_paths(target):
+                original = self.parts/target/path.relative_to(self.work_parts/target)
+                shutil.copy2(original, path)
         if self.windows_record is None:
             self.sign_windows()
         signers = self.verify_platforms()
@@ -370,9 +379,8 @@ class Release:
                     if path.is_file(): archive.write(path, path.relative_to(bundle.parent))
             # rcodesign emits the submission ID to stderr, not structured stdout.
             # The wrapper returns only the ID even when the upload fails after creation.
-            submission = self.submit(payload)
-            self.state['submission'] = submission
             self.state['payload_sha256'] = packaging.digest(payload)
+            self.state['submission'] = self.submit(payload)
             self.save()
         require(packaging.digest(payload) == self.state['payload_sha256'], 'notary_payload_changed')
         timeout = self.config.get('notary_timeout_seconds', 1800)
@@ -396,17 +404,21 @@ class Release:
         try:
             env = {k:v for k,v in os.environ.items() if not k.startswith('APPLE_CODESIGN_')}
             result = subprocess.run(argv, capture_output=True, timeout=600, env=env)
-        except (OSError, subprocess.TimeoutExpired):
-            self.state['submission_unknown'] = True
-            self.save()
-            raise ReleaseError('notary_submission_unknown_check_apple_history') from None
-        matches = re.findall('created submission ID: ('+UUID+')', result.stderr.decode(errors='replace'))
-        if result.returncode != 0 or len(matches) != 1:
+            stderr = result.stderr
+            uploaded = result.returncode == 0
+        except subprocess.TimeoutExpired as error:
+            stderr = error.stderr or b''
+            uploaded = False
+        except OSError:
+            stderr = b''
+            uploaded = False
+        matches = re.findall('created submission ID: ('+UUID+')', stderr.decode(errors='replace'))
+        if not uploaded or len(matches) != 1:
             self.state['submission_unknown'] = True
             if len(matches) == 1:
                 self.state['submission'] = matches[0]
             self.save()
-        require(result.returncode == 0 and len(matches) == 1, 'notary_submission_unknown_check_apple_history')
+            raise ReleaseError('notary_submission_unknown_check_apple_history')
         return matches[0]
 
     def package(self):

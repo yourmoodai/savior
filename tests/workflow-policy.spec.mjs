@@ -196,3 +196,26 @@ test('every protected release job depends on the shared version gate', () => {
   assert.ok(protectedJobs.length);
   for (const [name] of protectedJobs) assert.ok(gated.has(name), name);
 });
+
+test('Apple rehearsal signs only a new main dispatch and isolates offline acceptance', () => {
+  const source = readFileSync(new URL('../.github/workflows/apple-rehearsal.yml', import.meta.url), 'utf8');
+  const {on, permissions, jobs} = load(source);
+  assert.equal(on, 'workflow_dispatch');
+  assert.deepEqual(permissions, {contents: 'read', actions: 'read'});
+  assert.doesNotMatch(source, /contents: write|publish\.py|SAVIOR_(RELEASE|WINDOWS|AZURE)/);
+  assert.equal(jobs.sign.if, "github.ref == 'refs/heads/main' && github.run_attempt == 1");
+  assert.equal(jobs.sign.environment, 'apple-rehearsal');
+  assert.equal(jobs.sign.needs, 'build');
+  assert.equal(jobs.build.uses, './.github/workflows/native-stage.yml');
+  assert.equal(jobs.build.with.revision, '${{ github.sha }}');
+  assert.equal(jobs.build.with.target, 'darwin-arm64');
+  assert.equal(jobs.verify.needs, 'sign');
+  assert.equal(jobs.verify['runs-on'], 'macos-15');
+  assert.equal(jobs.verify.environment, undefined);
+  const sensitive = Object.values(jobs).flatMap(job => job.steps || [])
+    .filter(step => JSON.stringify(step).includes('secrets.'));
+  assert.equal(sensitive.length, 1);
+  assert.ok(jobs.sign.steps.includes(sensitive[0]));
+  assert.deepEqual(Object.keys(sensitive[0].env).filter(key => key.endsWith('_BASE64')).sort(),
+    ['SAVIOR_APPLE_API_BASE64', 'SAVIOR_APPLE_P12_BASE64', 'SAVIOR_APPLE_PASSWORD_BASE64']);
+});

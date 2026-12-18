@@ -197,6 +197,42 @@ is permitted for this single-maintainer workflow unless an existing policy
 forbids it. The separate promotion approval is still mandatory. Do not tag
 production releases before these controls and credentials are configured.
 
+## Apple notarization rehearsal
+
+The **Apple notarization rehearsal** workflow submits the full arm64
+`SaviorRuntime.app` to Apple. A fresh macOS runner launches the quarantined
+bundle offline and checks the stapled ticket, Gatekeeper and signing identities.
+The workflow creates no tag or GitHub release. The signed bundle is a
+downloadable Actions artifact in this public repository for one day.
+
+Before the first dispatch, complete [Apple onboarding](signing-onboarding.md#2-apple-developer-id).
+In repository settings, create the `apple-rehearsal` environment, require a
+reviewer, disable administrator bypass and allow deployments only from the
+`main` branch. Add these values at environment scope using approved private
+storage. Leave the production `release` environment unchanged.
+
+| Setting | Value |
+| --- | --- |
+| Secret `SAVIOR_APPLE_P12_BASE64` | Base64 of the Developer ID Application certificate and private key in PKCS#12 format |
+| Secret `SAVIOR_APPLE_PASSWORD_BASE64` | Base64 of the password file |
+| Secret `SAVIOR_APPLE_API_BASE64` | Base64 of the unified App Store Connect key JSON from [notarization onboarding](signing-onboarding.md#3-apple-notarization-access) |
+| Variable `SAVIOR_APPLE_SHA256` | Independently verified Developer ID leaf certificate fingerprint |
+| Variable `SAVIOR_NODE_APPLE_SHA256` | Independently verified leaf fingerprint for the pinned macOS Node executable |
+
+Use lowercase SHA-256 hex over each certificate's DER bytes. After merge, run
+`gh workflow run apple-rehearsal.yml --ref main`. Confirm the reviewed commit
+and check for unresolved submissions before approving the signing job.
+
+Match the revision and bundle digest in `apple-signing-evidence` and
+`apple-acceptance-evidence`. Require Apple's accepted submission ID, validated
+stapling, successful offline first launch and Gatekeeper acceptance. A skipped
+job supplies no evidence. Production still requires the full release sequence.
+
+A workflow rerun cannot submit again. After a timeout, cancellation or uncertain
+upload, check Apple's submission history using the recorded ID and payload
+digest when available. Resolve the previous attempt before starting a new
+dispatch. Keep credentials and raw tool diagnostics out of reports.
+
 ## Local preparation
 
 Install CMake 3.25+, Ninja, and Python 3.12+. Planning reports prerequisites without

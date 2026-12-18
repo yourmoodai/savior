@@ -1,0 +1,124 @@
+name: Apple notarization rehearsal
+on: workflow_dispatch
+concurrency:
+  group: apple-rehearsal
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  detector:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/detector.yml
+    with:
+      slot: apple-rehearsal
+      revision: ${{ github.sha }}
+  build:
+    needs: detector
+    uses: ./.github/workflows/native-stage.yml
+    with:
+      detector_id: ${{ needs.detector.outputs.artifact-id }}
+      detector_digest: ${{ needs.detector.outputs.artifact-digest }}
+      revision: ${{ github.sha }}
+      target: darwin-arm64
+      runner_label: macos-15
+  sign:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    needs: build
+    environment: apple-rehearsal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      bundle_id: ${{ steps.bundle.outputs.artifact-id }}
+      evidence_sha256: ${{ steps.report.outputs.sha256 }}
+    steps:
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
+        with:
+          revision: ${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: native-evidence-darwin-arm64-${{ github.run_attempt }}
+          path: .cache/apple
+      - name: fetch the measured stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_SHA256: ${{ needs.build.outputs.darwin-arm64 }}
+        working-directory: .cache/apple
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ $NATIVE_SHA256 =~ ^[a-f0-9]{64}$ ]]
+          echo "$NATIVE_SHA256  native-evidence.json" | sha256sum --check
+          id=$(jq -er .artifact_id native-evidence.json)
+          [[ $id =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > stage.zip
+      - run: docker build -f scripts/release/Dockerfile -t savior-release-tools .
+      - name: sign, submit once and staple
+        env:
+          SAVIOR_APPLE_P12_BASE64: ${{ secrets.SAVIOR_APPLE_P12_BASE64 }}
+          SAVIOR_APPLE_PASSWORD_BASE64: ${{ secrets.SAVIOR_APPLE_PASSWORD_BASE64 }}
+          SAVIOR_APPLE_API_BASE64: ${{ secrets.SAVIOR_APPLE_API_BASE64 }}
+          SAVIOR_APPLE_SHA256: ${{ vars.SAVIOR_APPLE_SHA256 }}
+          SAVIOR_NODE_APPLE_SHA256: ${{ vars.SAVIOR_NODE_APPLE_SHA256 }}
+          NATIVE_SHA256: ${{ needs.build.outputs.darwin-arm64 }}
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --volume "$PWD:/workspace:ro" --volume "$PWD/.cache/apple:/workspace/.cache/apple" \
+            --env GITHUB_REPOSITORY --env GITHUB_REPOSITORY_ID --env GITHUB_WORKFLOW_REF \
+            --env GITHUB_SHA --env GITHUB_RUN_ID --env GITHUB_RUN_ATTEMPT --env NATIVE_SHA256 \
+            --env SAVIOR_APPLE_P12_BASE64 --env SAVIOR_APPLE_PASSWORD_BASE64 --env SAVIOR_APPLE_API_BASE64 \
+            --env SAVIOR_APPLE_SHA256 --env SAVIOR_NODE_APPLE_SHA256 \
+            --entrypoint python3 savior-release-tools scripts/release/rehearse_apple.py sign
+      - id: report
+        if: always() && hashFiles('.cache/apple/signing.json') != ''
+        run: |
+          echo "sha256=$(sha256sum .cache/apple/signing.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          {
+            echo '```json'
+            cat .cache/apple/signing.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: always() && steps.report.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: apple-signing-evidence
+          path: .cache/apple/signing.json
+          if-no-files-found: error
+      - id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: apple-stapled-bundle
+          path: |
+            .cache/apple/signing.json
+            .cache/apple/bundle.tar
+          retention-days: 1
+          if-no-files-found: error
+  verify:
+    needs: sign
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
+        with:
+          revision: ${{ github.sha }}
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
+        with:
+          python-version: '3.12.16'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.sign.outputs.bundle_id }}
+          merge-multiple: true
+          path: .cache/apple
+      - name: verify quarantined first launch offline
+        env:
+          SIGNING_SHA256: ${{ needs.sign.outputs.evidence_sha256 }}
+        run: python scripts/release/rehearse_apple.py verify
+      - if: always() && hashFiles('.cache/apple/acceptance.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: apple-acceptance-evidence
+          path: .cache/apple/acceptance.json
+          if-no-files-found: error

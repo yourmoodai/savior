@@ -117,6 +117,11 @@ def verify_producer(run, artifact, env):
     release = workflow == repo + '/.github/workflows/release.yml'
     if release:
         allowed = ref.startswith('refs/tags/v') and run['event'] == 'push'
+    elif workflow == repo + '/.github/workflows/apple-rehearsal.yml':
+        allowed = (ref == 'refs/heads/main' and run['event'] == 'workflow_dispatch'
+                   and run['head_sha'] == env['GITHUB_WORKFLOW_SHA'] and run['run_attempt'] == 1
+                   and env['STAGE_TARGET'] == 'darwin-arm64' and not env.get('STAGE_BASE')
+                   and not env.get('STAGE_HEAD'))
     else:
         allowed = (workflow in {repo + '/.github/workflows/pr-validation.yml',
                                 repo + '/.github/workflows/qualification.yml'}

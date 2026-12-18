@@ -125,6 +125,20 @@ class NativeStageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unexpected_native_workflow'):
             evidence.verify_producer(run, artifact, {**env, 'GITHUB_WORKFLOW_REF': f'{repo}/{workflow}@refs/heads/pr'})
 
+        workflow = '.github/workflows/apple-rehearsal.yml'
+        rehearsal = {**env, 'GITHUB_WORKFLOW_REF': f'{repo}/{workflow}@refs/heads/main',
+                     'GITHUB_RUN_ATTEMPT': '1', 'STAGE_TARGET': 'darwin-arm64'}
+        dispatch = {**run, 'path': workflow, 'run_attempt': 1}
+        stage = {**artifact, 'name': 'darwin-arm64'}
+        self.assertEqual(evidence.verify_producer(dispatch, stage, rehearsal), workflow)
+        for changes in ({'event': 'push'}, {'run_attempt': 2}, {'head_sha': 'f'*40}):
+            with self.assertRaisesRegex(ValueError, 'unexpected_native_workflow'):
+                evidence.verify_producer({**dispatch, **changes}, stage, rehearsal)
+        for changes in ({'GITHUB_WORKFLOW_REF': f'{repo}/{workflow}@refs/tags/v1'},
+                        {'STAGE_HEAD': 'a'*40}, {'STAGE_TARGET': 'linux-arm64'}):
+            with self.assertRaisesRegex(ValueError, 'unexpected_native_workflow'):
+                evidence.verify_producer(dispatch, stage, {**rehearsal, **changes})
+
     def test_measured_versions_match_the_recipe(self):
         versions = {'rustc': 'rustc example\nrelease: 1.100.0', 'node': 'v26.13.1', 'node_api': '10'}
         rust = b'[toolchain]\nchannel = "1.100.0"'
