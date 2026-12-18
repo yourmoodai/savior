@@ -4,6 +4,7 @@ updates:
     directories:
       - /
       - /.github/actions/release-build
+      - /.github/actions/handoff
     schedule:
       interval: weekly
     groups:

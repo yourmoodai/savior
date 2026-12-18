@@ -7,7 +7,7 @@ on:
       suite: {required: true, type: string}
 permissions:
   contents: read
-cache-mode: read
+cache-mode: none
 jobs:
   deploy:
     if: inputs.suite == 'deploy'
@@ -67,10 +67,6 @@ jobs:
         with:
           toolchain: 1.100.0
           components: rustfmt,clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: ${{ runner.os == 'Linux' && inputs.suite != 'network' && format('pr-workspace-ubuntu-24.04-{0}', runner.arch) || format('native-{0}-{1}', matrix.os, runner.arch) }}
-          save-if: false
       - if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - if: inputs.suite == 'network'

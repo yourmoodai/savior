@@ -6,7 +6,7 @@
 01afabfafb08de6f694b7d764f4cfa965e6adabba05afca0b8efd1b6f9b4cd85 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/alpine-baselayout-data-3.7.2-r1.apk
 883cfeda387f655cfc2c466995036b82abd77f8f78e1b23dc70e5154bcf9cc0b https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/alpine-keys-2.6-r0.apk
 566daa7df56f29ea69ad1be4de6f7b5c615192c5d5f679987ec7765c51bff458 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/alpine-release-3.24.4-r0.apk
-34a96e07b1ff16b06ccf60859e22f910c85584ed89f0271a567541d04520cad2 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/apk-tools-3.0.11-r0.apk
+f0eb4e34d3aefa356430d8b2c15e6b77eb9c9d903e713d64a067af1d8448cd68 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/apk-tools-3.0.12-r0.apk
 bac4a00e73296dfebf5f587c2b304b7d110e7de658cd2b05491f87c2b228420c https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/binutils-2.45.1-r1.apk
 9ed511ac8d0820524dfb69ebbb3280535202cbd548d5ff2bbce6e581ac24c6f9 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/brotli-1.2.1-r0.apk
 14ac69348ec7b6d546d3aa3afa5fd30482f44e9ccc2c41992b6b648c2dd45b36 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/brotli-dev-1.2.1-r0.apk
@@ -26,14 +26,14 @@ bad50eb26533e2f58e014fbcd3c1744f2fdb79954af6e3c188ccd059251c7790 https://dl-cdn.
 4dab6e86b850fe1b5bc0cf2fac17efa4d7f648bea44f3d9019694cc1e1cb12b7 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/gmp-6.3.0-r4.apk
 c195ea26929ada2bb9e66b7bc6d64b340123591b8f4c8ed158693e4dac0923d8 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/isl26-0.26-r2.apk
 a13822f5ca1772cced4bb7d3d178ec5dee770d8accba5b4816b2ddc413e6f055 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/jansson-2.15.0-r0.apk
-b114f495ab8724ca2262df69242ac8ea6435eb51b3f260dd2cea87d72f0e6d29 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libapk-3.0.11-r0.apk
+6f1f19fa2b9a46ebf0e5c172ddd9330da800c315b2003d7478a3bbc7ef8b9ea0 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libapk-3.0.12-r0.apk
 53055311fb396780b3bfd08475367ce52088825bb0db6c7e3ded8465316a6d28 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libarchive-3.8.11-r0.apk
 31a45fec053c43a006370f83238f16f959838a9a703fbf26bfd1a36da4f538b2 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libatomic-15.2.0-r5.apk
 28cb76bb6d11d2a55c3061b5fcb2ab84996412a248b2c9fe52bb710d0a2a84e7 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libbz2-1.0.8-r6.apk
 98038bb712e8e3e9c89e892760c509c4ae2f48a8052d5a5d10973b69c0379ee2 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libcrypto3-3.5.10-r0.apk
 64ae89f6e5d318ed5209778232191806ce49644ce9e09540b7d7830a5330d127 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libcurl-8.23.0-r0.apk
 cf19455af9c5c9dcd3915294d299f743553855519431bba38577b8c4a23c4373 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libexpat-2.11.0-r0.apk
-231d78957b26072bee17deab6cfc26c6ad3336ab52435f479ad63a2af1e6d1d4 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libffi-3.8.2-r0.apk
+14553e261afcc113fef929b8bc18daa00b6e3291feec774e8503843068ebe3fd https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libffi-3.8.3-r0.apk
 369aaa6e9d099a737bad6dd3e6c2fe7bb1547ca26d22b94ee0411228f709b403 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libgcc-15.2.0-r5.apk
 2ec3dc4be953d842cc51193248367d86829ed699a1ed094fb5149b1b3fc62919 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libgcc-static-15.2.0-r5.apk
 90576a8899c560d3983b8ac8442b5b75957a917bc1c4e950e005945080f8682f https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libgomp-15.2.0-r5.apk

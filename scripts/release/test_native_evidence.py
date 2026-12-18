@@ -110,34 +110,30 @@ class NativeStageTests(unittest.TestCase):
                    STAGE_SHA256='b'*64)
         run = {'repository': {'id': 42, 'full_name': repo}, 'id': 10, 'run_attempt': 2, 'path': workflow,
                'head_sha': 'c'*40, 'run_started_at': '2026-11-15T15:00:00Z', 'event': 'workflow_dispatch'}
-        binding = dict(id=10, repository_id=42, head_repository_id=42, head_sha=run['head_sha'])
-        artifact = dict(id=50, workflow_run=binding, expired=False, name='linux-arm64',
-                        created_at='2026-11-15T15:05:00Z', digest='sha256:'+'b'*64)
+        run['head_repository'] = {'id': 42}
+        env['GITHUB_SHA'] = run['head_sha']
         for path in (workflow, workflow+'@main', workflow+'@refs/heads/main', workflow+'@'+'c'*40):
-            self.assertEqual(evidence.verify_producer({**run, 'path': path}, artifact, env), workflow)
+            self.assertEqual(evidence.verify_producer({**run, 'path': path}, env), workflow)
         with self.assertRaisesRegex(ValueError, 'producer_mismatch'):
-            evidence.verify_producer({**run, 'path': workflow+'@other'}, artifact, env)
-        for change in ({'id': 51}, {'name': 'darwin-arm64'}, {'expired': True}, {'digest': 'sha256:'+'a'*64},
-                       {'workflow_run': {**binding, 'head_repository_id': 43}},
-                       {'workflow_run': {**binding, 'id': 11}}, {'created_at': '2026-11-14T15:00:00Z'}):
+            evidence.verify_producer({**run, 'path': workflow+'@other'}, env)
+        for change in ({'id': 51}, {'run_attempt': 1}, {'head_repository': {'id': 43}}, {'head_sha': 'f'*40}):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'producer_mismatch'):
-                evidence.verify_producer(run, {**artifact, **change}, env)
+                evidence.verify_producer({**run, **change}, env)
         with self.assertRaisesRegex(ValueError, 'unexpected_native_workflow'):
-            evidence.verify_producer(run, artifact, {**env, 'GITHUB_WORKFLOW_REF': f'{repo}/{workflow}@refs/heads/pr'})
+            evidence.verify_producer(run, {**env, 'GITHUB_WORKFLOW_REF': f'{repo}/{workflow}@refs/heads/pr'})
 
         workflow = '.github/workflows/apple-rehearsal.yml'
         rehearsal = {**env, 'GITHUB_WORKFLOW_REF': f'{repo}/{workflow}@refs/heads/main',
                      'GITHUB_RUN_ATTEMPT': '1', 'STAGE_TARGET': 'darwin-arm64'}
         dispatch = {**run, 'path': workflow, 'run_attempt': 1}
-        stage = {**artifact, 'name': 'darwin-arm64'}
-        self.assertEqual(evidence.verify_producer(dispatch, stage, rehearsal), workflow)
+        self.assertEqual(evidence.verify_producer(dispatch, rehearsal), workflow)
         for changes in ({'event': 'push'}, {'run_attempt': 2}, {'head_sha': 'f'*40}):
             with self.assertRaisesRegex(ValueError, 'unexpected_native_workflow'):
-                evidence.verify_producer({**dispatch, **changes}, stage, rehearsal)
+                evidence.verify_producer({**dispatch, **changes}, rehearsal)
         for changes in ({'GITHUB_WORKFLOW_REF': f'{repo}/{workflow}@refs/tags/v1'},
                         {'STAGE_HEAD': 'a'*40}, {'STAGE_TARGET': 'linux-arm64'}):
             with self.assertRaisesRegex(ValueError, 'unexpected_native_workflow'):
-                evidence.verify_producer(dispatch, stage, {**rehearsal, **changes})
+                evidence.verify_producer(dispatch, {**rehearsal, **changes})
 
     def test_measured_versions_match_the_recipe(self):
         versions = {'rustc': 'rustc example\nrelease: 1.100.0', 'node': 'v26.13.1', 'node_api': '10'}

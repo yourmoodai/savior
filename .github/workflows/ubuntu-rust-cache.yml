@@ -14,9 +14,13 @@ on:
     - cron: '37 6 * * 1'
 permissions:
   contents: read
-cache-mode: write
+cache-mode: none
 jobs:
   warm_ubuntu:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     name: warm Ubuntu workspace dependencies
     if: github.repository == 'yourmoodai/savior' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -32,9 +36,22 @@ jobs:
         with:
           toolchain: 1.100.0
           components: rustfmt,clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
         with:
-          shared-key: pr-workspace-ubuntu-24.04-${{ runner.arch }}
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+          scope: repo
+          key: rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          path: ~/.cargo/registry/cache
       - run: |
           cargo clippy --locked --workspace --all-targets --features savior-review/judge,savior-review/inspector -- -D warnings
           cargo test --locked --workspace --lib --bins --features savior-review/judge,savior-review/inspector
+      - uses: yourmoodai/artifact-store-action/save@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
+        with:
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+          scope: repo
+          key: rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          path: ~/.cargo/registry/cache

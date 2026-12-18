@@ -10,6 +10,11 @@
     "binaryDir": "${sourceDir}/.cache/cmake-release-container"
   }],
   "buildPresets": [
+    {"name": "beta_plan", "configurePreset": "release", "targets": ["beta_plan"]},
+    {"name": "beta_check", "configurePreset": "release", "targets": ["beta_check"]},
+    {"name": "beta_rehearse", "configurePreset": "release", "targets": ["beta_rehearse"]},
+    {"name": "beta_verify", "configurePreset": "release", "targets": ["beta_verify"]},
+
     {"name": "release_plan", "configurePreset": "release", "targets": ["release_plan"]},
     {"name": "release_candidate", "configurePreset": "release", "targets": ["release_candidate"]},
     {"name": "release_test", "configurePreset": "release", "targets": ["release_test"]},

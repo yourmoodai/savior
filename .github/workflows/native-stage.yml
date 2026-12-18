@@ -4,6 +4,7 @@ on:
     inputs:
       detector_id: {type: string, required: true}
       detector_digest: {type: string, required: true}
+      detector_attempt: {type: string, required: true}
       revision:
         required: true
         type: string
@@ -37,6 +38,11 @@ permissions:
   actions: read
 jobs:
   build:
+    if: inputs.revision == github.sha
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     runs-on: ${{ inputs.runner_label }}
     timeout-minutes: 90
     env:
@@ -44,6 +50,7 @@ jobs:
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
       artifact_sha256: ${{ steps.upload.outputs.artifact-digest }}
+      artifact_attempt: ${{ github.run_attempt }}
       toolchain: ${{ steps.toolchain.outputs.versions }}
     steps:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
@@ -53,6 +60,7 @@ jobs:
         with:
           detector_id: ${{ inputs.detector_id }}
           detector_digest: ${{ inputs.detector_digest }}
+          detector_attempt: ${{ inputs.detector_attempt }}
           target: ${{ inputs.target }}
           runner_label: ${{ inputs.runner_label }}
           run_training: ${{ inputs.run_training }}
@@ -69,13 +77,16 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               print('versions=' + json.dumps(versions), file=output)
       - id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/handoff
         with:
+          operation: put
           name: ${{ inputs.target }}
           path: .cache/part
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 30 || 7 }}
-          if-no-files-found: error
   measure:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -89,8 +100,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.workflow_sha }}
-          path: policy
-          sparse-checkout: scripts/release
+          sparse-checkout: |
+            scripts/release
+            .github/actions/handoff
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -101,6 +113,13 @@ jobs:
             .github/actions/release-build
             crates/node
             scripts/release
+      - uses: ./.github/actions/handoff
+        with:
+          operation: archive
+          name: ${{ inputs.target }}
+          digest: ${{ needs.build.outputs.artifact_sha256 }}
+          source-attempt: ${{ needs.build.outputs.artifact_attempt }}
+          path: stage.zip
       - name: measure immutable native stage
         id: measure
         working-directory: source
@@ -115,10 +134,9 @@ jobs:
           STAGE_TOOLCHAIN: ${{ needs.build.outputs.toolchain }}
           STAGE_BASE: ${{ inputs.base }}
           STAGE_HEAD: ${{ inputs.head }}
-        run: python3 -I ../policy/scripts/release/native_evidence.py ../native-evidence.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        run: python3 -I ../scripts/release/native_evidence.py ../native-evidence.json
+      - uses: ./.github/actions/handoff
         with:
+          operation: put
           name: native-evidence-${{ inputs.target }}-${{ github.run_attempt }}
           path: native-evidence.json
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 30 || 7 }}
-          if-no-files-found: error

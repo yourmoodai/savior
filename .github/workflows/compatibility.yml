@@ -1,9 +1,17 @@
 name: claude compatibility
 on:
   workflow_call:
+    outputs:
+      inventory_digest:
+        value: ${{ jobs.inventory.outputs.inventory_digest }}
+      inventory_attempt:
+        value: ${{ jobs.inventory.outputs.inventory_attempt }}
     inputs:
       detector_id: {type: string}
       detector_digest: {type: string}
+      detector_attempt: {type: string}
+      release_attempt: {type: string}
+      release_digest: {type: string}
       test_sha:
         required: false
         type: string
@@ -17,16 +25,25 @@ env:
   VALIDATION_TEST: ${{ inputs.test_sha }}
 jobs:
   inventory:
+    if: >-
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
+      (inputs.test_sha == '' || inputs.test_sha == github.sha)
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      inventory_digest: ${{ steps.inventory.outputs.artifact-digest }}
+      inventory_attempt: ${{ github.run_attempt }}
       candidate_run: ${{ steps.plan.outputs.candidate_run }}
-      assessment_run: ${{ steps.plan.outputs.assessment_run }}
+      candidate_attempt: ${{ steps.plan.outputs.candidate_attempt }}
     steps:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          revision: ${{ inputs.test_sha || github.sha }}
+          revision: ${{ github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
@@ -39,12 +56,12 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           COMPATIBILITY_STANDALONE: ${{ github.workflow == 'claude compatibility' }}
         run: python3 scripts/release/compatibility-ci.py plan
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: inventory
+        uses: ./.github/actions/handoff
         with:
+          operation: put
           name: compatibility-inventory
           path: .cache/compatibility/inventory.json
-          if-no-files-found: error
-          retention-days: 90
   detector:
     needs: inventory
     if: inputs.detector_id == ''
@@ -55,8 +72,12 @@ jobs:
     uses: ./.github/workflows/detector.yml
     with:
       slot: compatibility
-      revision: ${{ inputs.test_sha || github.sha }}
+      revision: ${{ github.sha }}
   assess:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     if: >-
       !cancelled() && needs.inventory.result == 'success' &&
       (needs.detector.result == 'success' || inputs.detector_id != '')
@@ -70,44 +91,42 @@ jobs:
     steps:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          revision: ${{ inputs.test_sha || github.sha }}
+          revision: ${{ github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
       - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/handoff
         with:
+          operation: get
           name: compatibility-inventory
+          digest: ${{ needs.inventory.outputs.inventory_digest }}
+          source-attempt: ${{ needs.inventory.outputs.inventory_attempt }}
           path: .cache/compatibility
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/handoff
         with:
+          operation: get
           name: release
+          digest: ${{ inputs.release_digest }}
           path: .cache/release
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.inventory.outputs.candidate_run }}
+          source-run: ${{ github.workflow == 'claude compatibility' && needs.inventory.outputs.candidate_run || '' }}
+          source-attempt: ${{ inputs.release_attempt || needs.inventory.outputs.candidate_attempt }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - if: runner.os == 'Windows'
         run: >-
           python -m pip install --require-hashes --only-binary=:all:
           -r tools/host/requirements-windows.txt
-      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
+      - uses: ./.github/actions/handoff
         with:
-          input-name: detector
+          operation: get
+          name: detector
           path: .cache/models/mudes-en-base
-          artifact-id: ${{ inputs.detector_id || needs.detector.outputs.artifact-id }}
           digest: ${{ inputs.detector_digest || needs.detector.outputs.artifact-digest }}
-      - name: restore assessments from the qualified candidate
-        id: prior_assessments
-        if: needs.inventory.outputs.assessment_run != ''
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: compatibility-assessments-${{ matrix.target }}-*
-          path: .cache/compatibility/previous
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.inventory.outputs.assessment_run }}
+          source-attempt: ${{ inputs.detector_attempt || needs.detector.outputs.artifact-attempt }}
+      - shell: bash
+        run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
       - name: assess frozen native clients
         env:
           CLIENT_VERSIONS: ${{ matrix.versions }}
@@ -115,15 +134,17 @@ jobs:
         run: >-
           python scripts/release/compatibility-run.py .cache/compatibility/inventory.json
           .cache/compatibility/assessments --versions "$CLIENT_VERSIONS"
-          ${{ steps.prior_assessments.outcome == 'success' && '--previous .cache/compatibility/previous' || '' }}
       - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/handoff
         with:
+          operation: put
           name: compatibility-assessments-${{ matrix.target }}-${{ matrix.batch }}
           path: .cache/compatibility/assessments
-          if-no-files-found: warn
-          retention-days: 90
   report:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     if: "!cancelled() && needs.inventory.result == 'success'"
     needs: [inventory, assess]
     runs-on: ubuntu-24.04
@@ -131,32 +152,37 @@ jobs:
     steps:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
-          revision: ${{ inputs.test_sha || github.sha }}
+          revision: ${{ github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
       - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/handoff
         with:
+          operation: get
           name: compatibility-inventory
+          digest: ${{ needs.inventory.outputs.inventory_digest }}
+          source-attempt: ${{ needs.inventory.outputs.inventory_attempt }}
           path: .cache/compatibility
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/handoff
         with:
-          pattern: compatibility-assessments-*
+          operation: get
+          group: assessments
           path: .cache/compatibility/assessments
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/handoff
         with:
+          operation: get
           name: release
+          digest: ${{ inputs.release_digest }}
           path: .cache/release
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.inventory.outputs.candidate_run }}
+          source-run: ${{ github.workflow == 'claude compatibility' && needs.inventory.outputs.candidate_run || '' }}
+          source-attempt: ${{ inputs.release_attempt || needs.inventory.outputs.candidate_attempt }}
       - run: python3 scripts/release/compatibility-ci.py report
       - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/handoff
         with:
+          operation: put
           name: compatibility-report
           path: .cache/compatibility/compatibility.*
-          if-no-files-found: warn
-          retention-days: 90

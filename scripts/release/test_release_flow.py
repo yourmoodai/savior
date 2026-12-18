@@ -5,6 +5,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,32 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class MainQualificationTests(unittest.TestCase):
+    def test_retry_rebuilds_the_complete_chain_for_the_exact_failed_attempt(self):
+        command = runpy.run_path(str(ROOT / 'bin/ci.py'))['main']
+        repo = {'full_name': 'yourmoodai/savior'}
+        run = dict(id=8, run_attempt=2, head_sha='a' * 40, head_branch='main', repository=repo,
+                   head_repository=repo, status='completed', conclusion='failure', event='push',
+                   path='.github/workflows/qualification.yml')
+        with patch.object(subprocess, 'check_output') as read, patch.object(subprocess, 'call') as post:
+            for change in ({'run_attempt': 3}, {'head_sha': 'b' * 40}, {'conclusion': 'success'},
+                           {'head_repository': {'full_name': 'other/fork'}}, {'event': 'pull_request'},
+                           {'path': '.github/workflows/apple-rehearsal.yml'}, {'head_branch': 'other'},
+                           {'path': '.github/workflows/release.yml', 'head_branch': 'v1.0.0-beta.1'},
+                           {'path': '.github/workflows/release.yml', 'head_branch': 'v1.0.0-dev.1'},
+                           {'path': '.github/workflows/development-release.yml', 'head_branch': 'v1.0.0-rc.1'}):
+                read.side_effect = [run['head_sha'], json.dumps(run | change)]
+                with self.assertRaises(SystemExit):
+                    command(['release', 'rerun-all', '8', '2'])
+            post.assert_not_called()
+            for workflow in ('qualification', 'compatibility', 'development-release', 'release'):
+                ref = {'development-release': 'v1.0.0-dev.1', 'release': 'v1.0.0-rc.1'}.get(workflow, 'main')
+                read.side_effect = [run['head_sha'], json.dumps(run | {
+                    'path': f'.github/workflows/{workflow}.yml', 'head_branch': ref})]
+                command(['release', 'rerun-all', '8', '2'])
+                post.assert_called_once_with(['gh', 'api', '--method', 'POST',
+                                              'repos/yourmoodai/savior/actions/runs/8/rerun'])
+                post.reset_mock()
+
     def test_release_requires_completed_builds_for_its_exact_main_revision(self):
         revision = 'a' * 40
         run = dict(head_sha=revision, head_branch='main', event='push', repository={'full_name': 'org/repo'},
@@ -241,7 +268,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
     def test_only_tag_events_can_enter_production_workflow(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         triggers = workflow.split("on:\n", 1)[1].split("concurrency:", 1)[0]
-        self.assertEqual(triggers, "  push:\n    tags: ['v*', '!v*-dev.*']\n")
+        self.assertEqual(triggers, "  push:\n    tags: ['v*', '!v*-dev.*', '!v*-beta.*']\n")
 
     def test_qualification_cannot_publish_or_receive_production_credentials(self):
         workflow = (ROOT / ".github/workflows/qualification.yml").read_text()

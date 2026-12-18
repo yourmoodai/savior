@@ -21,7 +21,7 @@ jobs:
     if: inputs.test_sha != '' || (github.event.action != 'closed' && !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    cache-mode: read
+    cache-mode: none
     steps:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:

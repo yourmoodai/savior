@@ -85,7 +85,25 @@ head, so a stale promotion cannot overwrite a newer decision.
 - Signing establishes scoped integrity and publisher evidence, not replacement
   correctness, provider approval, model quality, or universal OS acceptance.
 
+### Offline beta rehearsals
+
+A local operator can verify one target without access to the other signing
+identities. Bind the report to the revision, public identity and measured
+files. Simulated service responses must leave distribution blocked.
+Signing requires a separate protected run. Reuse the release checks for
+platform identity and inventory so a rehearsal cannot relax them.
+
+Keep replaceable dependency caches separate from immutable signing inputs.
+Before signing, verify the archive against the digest from its independent
+measurement job. Missing evidence or a different run attempt stops the handoff.
+The [operator guide](../beta-releases.md) describes the storage and approval
+requirements.
+
 ## Consequences
+
+Independent checks reduce credential exposure. They leave provider access
+and native execution unproven until a protected run verifies them. Trusted CI
+also depends on the private object store and its access policy.
 
 Users receive one verified macOS bundle supporting an offline first launch
 after setup. The larger ZIP still must fit the host's archive size limit.

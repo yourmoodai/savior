@@ -9,6 +9,10 @@ function validate(documents, dependabot, toolchain) {
   function check_steps(steps, composite, file) {
     for (const step of steps || []) {
       if (step.uses) {
+        if (/^(?:actions\/(?:upload-artifact|download-artifact|cache)|Swatinem\/rust-cache|yourmoodai\/\.github\/actions\/(?:download-artifact|verified-input))[@/]/.test(step.uses) ||
+            (step.uses.startsWith('actions/setup-node@') && step.with?.cache)) {
+          throw Error('github intermediate storage forbidden: '+file);
+        }
         if (step.uses.startsWith('./')) {
           const directory = step.uses.slice(2);
           if (![directory+'/action.yml', directory+'/action.yaml'].some(name => documents[name])) {

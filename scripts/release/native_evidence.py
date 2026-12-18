@@ -6,8 +6,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
-import time
 import tomllib
 import zipfile
 
@@ -110,7 +108,7 @@ def verify_collector(workflows, name, ref, sha):
     raise ValueError('native_collector_identity_mismatch')
 
 
-def verify_producer(run, artifact, env):
+def verify_producer(run, env):
     repo = env['GITHUB_REPOSITORY']
     workflow = env['GITHUB_WORKFLOW_REF'].partition('@')[0]
     ref = env['GITHUB_WORKFLOW_REF'].partition('@')[2]
@@ -128,18 +126,14 @@ def verify_producer(run, artifact, env):
                    and ref == 'refs/heads/main')
     if not allowed:
         raise ValueError('unexpected_native_workflow')
-    binding = artifact['workflow_run']
     caller = workflow.removeprefix(repo + '/')
     path, qualified, revision = run['path'].partition('@')
     if (run['repository']['full_name'] != repo or str(run['repository']['id']) != env['GITHUB_REPOSITORY_ID']
             or path != caller or (qualified and revision not in (ref, ref.split('/', 2)[-1], env['GITHUB_WORKFLOW_SHA']))
             or str(run['id']) != env['GITHUB_RUN_ID']
             or str(run['run_attempt']) != env['GITHUB_RUN_ATTEMPT']
-            or binding['id'] != run['id'] or binding['repository_id'] != run['repository']['id']
-            or binding['head_repository_id'] != binding['repository_id'] or binding['head_sha'] != run['head_sha']
-            or artifact['created_at'] < run['run_started_at'] or artifact['expired']
-            or str(artifact['id']) != env['STAGE_ID'] or artifact['name'] != env['STAGE_TARGET']
-            or artifact['digest'] != 'sha256:' + env['STAGE_SHA256']):
+            or run['head_repository']['id'] != run['repository']['id']
+            or run['head_sha'] != env['GITHUB_SHA']):
         raise ValueError('native_stage_producer_mismatch')
     return caller
 
@@ -199,9 +193,7 @@ def main():
     collector = env['GITHUB_REPOSITORY'] + '/.github/workflows/native-stage.yml'
     verify_collector(run.get('referenced_workflows', []), collector,
                      env['GITHUB_WORKFLOW_REF'].partition('@')[2], workflow_sha)
-    artifact_path = f"{repo}/actions/artifacts/{env['STAGE_ID']}"
-    artifact = api(artifact_path)
-    caller = verify_producer(run, artifact, env)
+    caller = verify_producer(run, env)
     parents = commit_parents(revision)
     base, head = env.get('STAGE_BASE'), env.get('STAGE_HEAD')
     if base or head:
@@ -215,19 +207,9 @@ def main():
     recipe = {name: hashlib.sha256(data).hexdigest() for name, data in sources.items()}
     toolchain = json.loads(env['STAGE_TOOLCHAIN'])
     verify_toolchain(toolchain, sources['rust-toolchain.toml'], sources['.github/actions/release-build/action.yml'])
-    with tempfile.TemporaryFile() as archive:
-        for delay in (1, 3, 0):
-            archive.seek(0)
-            archive.truncate()
-            download = subprocess.run(['gh', 'api', artifact_path + '/zip'], stdout=archive, timeout=150)
-            if download.returncode == 0:
-                break
-            if not delay:
-                raise ValueError('native_stage_download_failed')
-            time.sleep(delay)
-        archive.seek(0)
+    with Path('../stage.zip').open('rb') as archive:
         snapshot = measure(archive)
-        if snapshot != {'bytes': artifact['size_in_bytes'], 'sha256': env['STAGE_SHA256']}:
+        if snapshot['sha256'] != env['STAGE_SHA256']:
             raise ValueError('native_stage_archive_changed')
         addon = measure_stage(archive, target, revision, declaration)
     record = {
@@ -236,7 +218,7 @@ def main():
         'run_id': run['id'], 'attempt': run['run_attempt'], 'base': base or None, 'head': head or revision,
         'revision': revision, 'tree': git('rev-parse', revision + '^{tree}').decode().strip(),
         'target': target, 'runner': env['STAGE_RUNNER'], 'recipe_sha256': recipe, 'toolchain': toolchain,
-        'artifact_id': artifact['id'], 'archive': snapshot, 'addon': addon,
+        'artifact_id': int(env['STAGE_ID']), 'archive': snapshot, 'addon': addon,
         'declarations_sha256': hashlib.sha256(declaration).hexdigest(),
     }
     output = Path(sys.argv[1])

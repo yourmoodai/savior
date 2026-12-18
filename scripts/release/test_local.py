@@ -567,7 +567,7 @@ class WindowsFixtureTests(unittest.TestCase):
     def test_real_self_signed_addon_is_rejected_without_timestamp(self):
         image = self.pe_image()
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = Path(temporary).resolve()
             payload = root/'fixture.node'
             payload.write_bytes(image)
             password, key, cert, store = [root/name for name in ('password', 'key.pem', 'cert.pem', 'fixture.p12')]

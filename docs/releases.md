@@ -11,6 +11,8 @@ native stages → signed candidate → native checks → published assets
 marketplace entry ← approved promotion ← public-download checks
 ```
 
+For a run without uploads, start with the [offline beta rehearsal](beta-releases.md).
+
 This guide is for maintainers. Users should start with [installation](usage.md#installation).
 It describes the current plugin pipeline. [ADR 18](adr/0018-separate-installation-channels.md)
 records the planned standalone channel and its shared core prerequisite.
@@ -139,8 +141,8 @@ account/profile alias, RFC 3161 URL, expected profile EKU and the pinned
 upstream Node signer in the public release configuration. The job verifies
 each signature and timestamp with Windows before uploading the stage.
 
-The Linux package job downloads the artifact ID from the Windows job output
-and checks the verification record against a separate SHA-256 job output.
+The Linux package job retrieves the Windows archive from the same run attempt.
+It verifies the archive and the record against separate SHA-256 job outputs.
 The record binds the revision, workflow, run, attempt and every staged file.
 A rerun must include the Windows producer and Linux consumer in the same
 attempt. To audit a shipped ZIP, verify the signed release envelope, open
@@ -199,11 +201,12 @@ production releases before these controls and credentials are configured.
 
 ## Apple notarization rehearsal
 
-The **Apple notarization rehearsal** workflow submits the full arm64
-`SaviorRuntime.app` to Apple. A fresh macOS runner launches the quarantined
-bundle offline and checks the stapled ticket, Gatekeeper and signing identities.
-The workflow creates no tag or GitHub release. The signed bundle is a
-downloadable Actions artifact in this public repository for one day.
+The **Apple notarization rehearsal** workflow defaults to `checks`. It runs
+the [offline beta checks](beta-releases.md) without signing credentials or
+artifact transfers. The separately approved `sign-and-submit` operation sends
+the full arm64 `SaviorRuntime.app` to Apple. A fresh macOS runner checks the
+stapled ticket, Gatekeeper and quarantined first launch offline. The signed
+bundle stays in private CI storage. Neither operation creates a release.
 
 Before the first dispatch, complete [Apple onboarding](signing-onboarding.md#2-apple-developer-id).
 In repository settings, create the `apple-rehearsal` environment, require a
@@ -219,9 +222,13 @@ storage. Leave the production `release` environment unchanged.
 | Variable `SAVIOR_APPLE_SHA256` | Independently verified Developer ID leaf certificate fingerprint |
 | Variable `SAVIOR_NODE_APPLE_SHA256` | Independently verified leaf fingerprint for the pinned macOS Node executable |
 
-Use lowercase SHA-256 hex over each certificate's DER bytes. After merge, run
-`gh workflow run apple-rehearsal.yml --ref main`. Confirm the reviewed commit
-and check for unresolved submissions before approving the signing job.
+Use lowercase SHA-256 hex over each certificate's DER bytes. After merge,
+`gh workflow run apple-rehearsal.yml --ref main` selects checks only.
+
+For a live rehearsal, reconcile any unresolved submission first. Select
+`sign-and-submit` on `main`. The workflow builds the commit selected at
+dispatch and transfers the inputs through [private storage](beta-releases.md#prepare-private-ci-storage).
+Check that commit before approving the `apple-rehearsal` signing job.
 
 Match the revision and bundle digest in `apple-signing-evidence` and
 `apple-acceptance-evidence`. Require Apple's accepted submission ID, validated
@@ -418,10 +425,9 @@ candidate artifact. Missing or expired artifacts require fresh qualification;
 the workflow does not silently rebuild a different candidate. Each native job has
 room for twelve client probes. A client with a reviewed adapter uses six slots
 because it also runs the installed harness. Up to four jobs run concurrently.
-Standalone runs can reuse matching assessments from a successful default-branch
-push for the same candidate. Artifacts retain inventories,
-failed attempts, partial events, and JSON/Markdown compatibility tables for 90
-days. Publication revalidates raw evidence and includes the table, inventory,
+Standalone runs collect fresh assessments. Private storage retains inventories,
+failed attempts, partial events and JSON and Markdown compatibility tables
+according to the bucket lifecycle. Publication revalidates raw evidence and includes the table, inventory,
 and evidence archive beside the release assets.
 
 The support catalog is changed through review. When a version ages out, its
@@ -561,7 +567,7 @@ Run `npm run build`, `npm run verify`, release Python tests, and
 runs optional training/reload checks on macOS and Linux; generated release PR
 dispatches omit that experiment. Neither changes model-promotion requirements.
 
-Qualification artifacts expire after seven days; production staging artifacts
-expire after 30 days. Published assets have their own immutable lifecycle.
+Verify the [storage lifecycle](beta-releases.md#prepare-private-ci-storage)
+before qualification. Published assets have their own immutable lifecycle.
 The [reviewer guide](https://github.com/yourmoodai/savior/blob/main/tools/adversarial_reviewer/README.md)
 owns the advisory verdict and its limits; human review remains required.

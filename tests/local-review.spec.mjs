@@ -8,6 +8,7 @@ import {snapshot} from '../tools/local_review/source.mjs';
 import {createHash} from 'node:crypto';
 import {workflow_evidence} from '../tools/local_review/workflow_evidence.mjs';
 import {assess} from '../tools/local_review/assess.mjs';
+import {opening_target,packet_limit} from '../tools/local_review/limits.mjs';
 import {agy_assessment, agy_session} from '../tools/local_review/agent.mjs';
 import {complete} from '../tools/local_review/run.mjs';
 import {cancelled_before_inference,outstanding_findings,report_findings,review_evidence} from '../tools/local_review/evidence.mjs';
@@ -617,6 +618,115 @@ test('oversize source copies require a plan, and an oversize diff stops before i
   assert.equal(calls,3);
   await assert.rejects(assess(tree,[],()=>clean),/grouped plan required/);
   await assert.rejects(assess({...tree,patch:'x'.repeat(600_000)},[],()=>assert.fail('unexpected inference')),/packet limit/);
+});
+
+function checked(scope) {
+  return {...clean,coverage:scope.map(path=>({path,reason:'checked complete source'})),prior:[]};
+}
+
+test('serialized UTF-8 bytes govern the opening target and single-file limit',async()=>{
+  assert.equal(packet_limit-opening_target,128*1024); // 128 KiB for additional context.
+  for (const paths of [['left','right'],['left']]) {
+    const tree={...source,paths,available:paths,read:()=> 'é',patch_for:()=>''};
+    const limit=paths.length>1 ? opening_target : packet_limit;
+    const first=await assess(tree,[],()=>checked(paths));
+    const patch=tree.patch+'x'.repeat(limit-first.usage.input_bytes);
+    const exact=await assess({...tree,patch},[],input=>{
+      assert.equal(Buffer.byteLength(input),limit);
+      assert.equal(JSON.parse(input.split('\n').at(-1)).planning_only,false);
+      return checked(paths);
+    });
+    assert.equal(exact.usage.sessions,1);
+    const over={...tree,patch:patch+'x'};
+    if (paths.length===1) {
+      await assert.rejects(assess(over,[],()=>assert.fail('oversize request')),/packet limit/);
+    } else {
+      await assess(over,[],input=>{
+        const p=JSON.parse(input.split('\n').at(-1));
+        if (!p.grouping_allowed) return checked(p.scope);
+        assert.equal(p.planning_only,true);
+        assert.equal(p.patch,over.patch);
+        return {groups:paths.map(path=>[path])};
+      });
+    }
+  }
+});
+
+test('large proposed groups split between related source and test files before dispatch',async()=>{
+  const paths=['src/send.py','large','tests/test_send.py','other'];
+  const tree={...source,paths,available:paths,patch_for:scope=>scope.join(' '),
+    read:path=>'x'.repeat(path==='large' ? 245_000 : 125_000)};
+  const assigned=[];
+  await assess(tree,[],input=>{
+    const p=JSON.parse(input.split('\n').at(-1));
+    if (p.planning_only) return {groups:[paths.slice(0,3),['other']]};
+    assert.ok(Buffer.byteLength(input)<=opening_target);
+    assigned.push(p.scope);
+    assert.equal(p.patch,p.scope.join(' '));
+    return checked(p.scope);
+  });
+  assert.deepEqual(assigned,[[paths[0],paths[2]],['large'],['other']]);
+  let calls=0;
+  await assert.rejects(assess({...tree,read:path=>path==='other'?'x'.repeat(packet_limit):tree.read(path)},[],()=>{
+    calls++;
+    return {groups:[paths.slice(0,3),['other']]};
+  }),/packet limit/);
+  assert.equal(calls,1);
+});
+
+test('follow-up overflow retains completed findings, requested evidence and the shared deadline',async()=>{
+  const paths=['add.js','left','right'];
+  const tree={...source,paths,available:[...paths,'dep','more'],patch_for:()=>'',read:path=>
+    path==='add.js' ? source.read() : 'x'.repeat(path==='dep' ? 210_000 : path==='more' ? 5 : 165_000)};
+  let ms=0;
+  const seen=[];
+  const report=await assess(tree,[claim,{id:2,path:'right'}],(input,directive,timeout,conversation)=>{
+    assert.equal(timeout,600_000-ms);
+    ms+=100;
+    const p=JSON.parse(input.slice(directive.length+1));
+    if (p.grouping_allowed) return {groups:[['add.js'],['left','right']]};
+    if (p.scope[0]==='add.js') return defect;
+    if (p.scope.length===2) return {request:[{path:'dep',side:'new'}]};
+    if (!p.continued) {
+      seen.push(p.scope[0]);
+      assert.deepEqual(p.extra.map(row=>row.path),['dep']);
+      assert.equal(p.remaining_context_rounds,5);
+      assert.deepEqual(p.prior.map(row=>row.id),p.scope[0]==='right' ? [2] : []);
+      conversation.id='child';
+      return {request:[{path:'more',side:'new'}]};
+    }
+    assert.equal(p.remaining_context_rounds,4);
+    assert.deepEqual(p.extra.map(row=>row.path),['more']);
+    return {...checked(p.scope),receipt:conversation.receipt,
+      prior:p.scope[0]==='right' ? [{...clean.prior[0],id:2}] : []};
+  },()=>{},{resume:true,now:()=>ms});
+  assert.deepEqual(seen,['left','right']);
+  assert.deepEqual(report.findings,defect.findings);
+  assert.deepEqual(report.coverage.map(row=>row.path),paths);
+  assert.deepEqual(report.prior.map(row=>row.id),[1,2]);
+  assert.equal(report.usage.turns,7);
+  assert.equal(report.verdict,'changes_requested');
+});
+
+test('preflight reserves a first follow-up for each group across multipart transports',async()=>{
+  const paths=['left','right'];
+  const tree={...source,paths,available:paths,patch_for:()=>''};
+  for (const cost of [10,11]) {
+    let calls=0;
+    const attempt=assess(tree,[],input=>{
+      calls++;
+      const p=JSON.parse(input.split('\n').at(-1));
+      if (p.grouping_allowed) return {groups:paths.map(path=>[path])};
+      return checked(p.scope);
+    },()=>{},{turns:input=>JSON.parse(input.split('\n').at(-1)).grouping_allowed ? cost : 10});
+    if (cost===10) {
+      assert.equal((await attempt).usage.turns,30);
+      assert.equal(calls,3);
+    } else {
+      await assert.rejects(attempt,/32 provider turns/);
+      assert.equal(calls,1);
+    }
+  }
 });
 
 test('optional history preserves the provider turn budget for every planned group',async()=>{
