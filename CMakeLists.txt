@@ -14,6 +14,24 @@ foreach(stage plan preflight sign notarize package validate candidate)
     VERBATIM)
 endforeach()
 
+set(SAVIOR_BETA_TARGET "all" CACHE STRING "Platform target or all")
+set(SAVIOR_BETA_ROUTE "direct" CACHE STRING "direct or store")
+set(SAVIOR_BETA_SOURCE "files" CACHE STRING "files or pass")
+set(SAVIOR_BETA_SAMPLES "${CMAKE_SOURCE_DIR}/.cache/samples" CACHE PATH "Store sample builds")
+if(SAVIOR_BETA_ROUTE STREQUAL "store")
+  set(beta_parts "${SAVIOR_BETA_SAMPLES}")
+else()
+  set(beta_parts "${SAVIOR_RELEASE_PARTS}")
+endif()
+foreach(operation plan check rehearse verify)
+  add_custom_target(beta_${operation}
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/release/beta.py" "${operation}"
+      --target "${SAVIOR_BETA_TARGET}" --route "${SAVIOR_BETA_ROUTE}"
+      --config "${SAVIOR_RELEASE_CONFIG}" --parts "${beta_parts}" --source "${SAVIOR_BETA_SOURCE}"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    VERBATIM)
+endforeach()
+
 enable_testing()
 add_test(NAME release_tooling COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s scripts/release
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

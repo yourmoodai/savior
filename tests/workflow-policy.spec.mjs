@@ -13,7 +13,8 @@ test('Dependabot notifications use trusted main and serialize all writes for eac
   const workflow = read('pr-controller.yml');
   assert.deepEqual(workflow.on.push, {branches:['main']});
   const signal = read('pr-review-signal.yml');
-  assert.deepEqual(signal.on.pull_request_target.types, ['opened','reopened','synchronize','ready_for_review','converted_to_draft','edited','closed']);
+  assert.equal(signal.on.pull_request_target, undefined);
+  assert.deepEqual(signal.on.pull_request.types, ['opened','reopened','synchronize','ready_for_review','converted_to_draft','edited','closed']);
   assert.deepEqual(signal.permissions, {});
   assert.deepEqual(Object.keys(signal.jobs.signal.steps[0]), ['run']);
   assert.match(signal['run-name'], /pull_request\.user\.login == 'dependabot\[bot\]' && format\('dependabot pr signal #\{0\}', github\.event\.pull_request\.number\) \|\| 'pull request update'/);
@@ -21,7 +22,8 @@ test('Dependabot notifications use trusted main and serialize all writes for eac
   assert.ok(workflow.on.workflow_run.workflows.includes(signal.name));
   assert.deepEqual(signal.on.pull_request_review.types, ['submitted','dismissed','edited']);
   assert.match(workflow.jobs.reconcile.if, /!inputs.notice_pr/);
-  assert.match(workflow.jobs.reconcile.if, /workflow_run.event != 'pull_request_target'/);
+  assert.match(workflow.jobs.reconcile.if, /!\(github.event.workflow_run.name == 'pr review signal' &&\s+github.event.workflow_run.event == 'pull_request'\)/);
+  assert.match(workflow.jobs.enqueue.if, /workflow_run.head_repository.full_name == github.repository/);
   assert.match(workflow.jobs.reconcile.if, /schedule != '43 3 \* \* \*'/);
   assert.match(workflow.jobs.enqueue.if, /schedule == '43 3 \* \* \*'/);
   assert.equal(workflow.on.pull_request_target, undefined);
@@ -200,10 +202,15 @@ test('every protected release job depends on the shared version gate', () => {
 test('Apple rehearsal signs only a new main dispatch and isolates offline acceptance', () => {
   const source = readFileSync(new URL('../.github/workflows/apple-rehearsal.yml', import.meta.url), 'utf8');
   const {on, permissions, jobs} = load(source);
-  assert.equal(on, 'workflow_dispatch');
+  assert.deepEqual(Object.keys(on), ['workflow_dispatch']);
+  assert.deepEqual(on.workflow_dispatch.inputs.operation.options, ['checks', 'sign-and-submit']);
+  assert.doesNotMatch(source, /SAVIOR_REHEARSAL_REVISION/);
   assert.deepEqual(permissions, {contents: 'read', actions: 'read'});
   assert.doesNotMatch(source, /contents: write|publish\.py|SAVIOR_(RELEASE|WINDOWS|AZURE)/);
-  assert.equal(jobs.sign.if, "github.ref == 'refs/heads/main' && github.run_attempt == 1");
+  assert.equal(jobs.sign.if, jobs.detector.if);
+  assert.equal(jobs.detector.if, "github.ref == 'refs/heads/main' && inputs.operation == 'sign-and-submit' && github.run_attempt == 1");
+  assert.equal(jobs.detector.with.revision, '${{ github.sha }}');
+  assert.equal(jobs.build.needs, 'detector');
   assert.equal(jobs.sign.environment, 'apple-rehearsal');
   assert.equal(jobs.sign.needs, 'build');
   assert.equal(jobs.build.uses, './.github/workflows/native-stage.yml');
@@ -218,4 +225,95 @@ test('Apple rehearsal signs only a new main dispatch and isolates offline accept
   assert.ok(jobs.sign.steps.includes(sensitive[0]));
   assert.deepEqual(Object.keys(sensitive[0].env).filter(key => key.endsWith('_BASE64')).sort(),
     ['SAVIOR_APPLE_API_BASE64', 'SAVIOR_APPLE_P12_BASE64', 'SAVIOR_APPLE_PASSWORD_BASE64']);
+});
+
+test('checks precede every online rehearsal and beta tags cannot publish', () => {
+  const workflow = name => load(readFileSync('.github/workflows/'+name+'.yml','utf8'));
+  for (const [file,entry] of [['apple-rehearsal','detector'],['windows-handoff-rehearsal','windows'],['windows-signing-canary','sign']]) {
+    const {on,jobs} = workflow(file);
+    assert.equal(on.workflow_dispatch.inputs.operation.default,'checks');
+    assert.equal(jobs[entry].needs,'checks');
+    assert.match(jobs[entry].if,/inputs.operation == '/);
+    if (file.startsWith('windows-')) {
+      assert.match(jobs[entry].if, /github\.sha == vars\.SAVIOR_REHEARSAL_REVISION/);
+    }
+    assert.equal(jobs.checks.uses,'./.github/workflows/beta-checks.yml');
+  }
+  const beta = workflow('beta-checks');
+  assert.equal(beta['cache-mode'],'none');
+  assert.deepEqual(beta.on.push.tags,['v*-beta.*']);
+  assert.deepEqual(beta.permissions,{contents:'read'});
+  assert.deepEqual(beta.on.pull_request.branches,['main']);
+  assert.equal(beta.jobs.samples.if, "github.event_name != 'pull_request'");
+  assert.doesNotMatch(JSON.stringify(beta.jobs),/secrets\.|environment|id-token|actions\/handoff|upload-artifact|artifact-store-action|publish\.py/);
+  assert.ok(workflow('release').on.push.tags.includes('!v*-beta.*'));
+});
+
+test('manual evidence producers stay on the authorized main ref', () => {
+  for (const [file,job] of [['benchmarks','detector'],['reviewer-cpu-research','benchmark'],
+    ['security','audit'],['compatibility','inventory']]) {
+    const {jobs}=load(readFileSync('.github/workflows/'+file+'.yml','utf8'));
+    assert.match(jobs[job].if,/github\.ref == 'refs\/heads\/main'/,file);
+  }
+});
+
+test('Windows verification stays within both caller permission grants', () => {
+  const jobs = file => load(readFileSync('.github/workflows/'+file+'.yml','utf8')).jobs;
+  const verify = jobs('verify-windows-stage').verify;
+  for (const caller of ['release','windows-handoff-rehearsal']) {
+    const {permissions} = jobs(caller).windows;
+    for (const [scope, access] of Object.entries(verify.permissions)) assert.equal(permissions[scope],access);
+  }
+});
+
+test('downstream retries retain the producing attempt together with each archive digest', () => {
+  const workflow = file => load(readFileSync('.github/workflows/'+file+'.yml','utf8'));
+  for (const file of ['detector','release','qualification','development-release']) {
+    const job=workflow(file).jobs[file==='detector' ? 'detector' : 'package'];
+    assert.equal(job.outputs['artifact-attempt'],'${{ github.run_attempt }}');
+  }
+  for (const file of ['verify','benchmarks','qualification','release','development-release','compatibility']) {
+    for (const job of Object.values(workflow(file).jobs)) {
+      for (const step of job.steps || []) {
+        if (step.uses!=='./.github/actions/handoff' || step.with.operation!=='get') continue;
+        const {name,digest,'source-attempt':attempt}=step.with;
+        if (!['detector','release','development-release','compatibility-inventory'].includes(name)) continue;
+        assert.ok(attempt && digest, file+' '+name);
+        if (file!=='compatibility') assert.equal(attempt,digest.replace('digest','attempt'));
+      }
+      if (job.with?.detector_digest) assert.equal(job.with.detector_attempt,'${{ needs.detector.outputs.artifact-attempt }}');
+      if (job.with?.release_digest) assert.equal(job.with.release_attempt,'${{ needs.package.outputs.artifact-attempt }}');
+    }
+  }
+});
+
+test('composite steps cannot move intermediate files back into GitHub storage', () => {
+  for (const action of ['actions/cache', 'actions/cache/save', 'actions/download-artifact',
+    'actions/upload-artifact', 'Swatinem/rust-cache', 'yourmoodai/.github/actions/verified-input']) {
+    const docs = documents();
+    docs['.github/actions/example/action.yml'].runs.steps = [{uses:action+'@'+'a'.repeat(40)}];
+    assert.throws(() => policy.validate(docs,dependabot,'1.99.1'), /intermediate storage forbidden/);
+  }
+});
+
+test('release signing and publishing consume the exact measured archives', () => {
+  const jobs = file => load(readFileSync('.github/workflows/'+file+'.yml','utf8')).jobs;
+  const transfers = job => job.steps.filter(s => s.uses === './.github/actions/handoff').map(s => s.with);
+  const native = jobs('native-stage');
+  assert.equal(native.build.outputs.artifact_attempt, '${{ github.run_attempt }}');
+  assert.equal(transfers(native.measure).find(s => s.operation === 'archive')['source-attempt'],
+    '${{ needs.build.outputs.artifact_attempt }}');
+  const release = jobs('release');
+  for (const name of ['linux-x64','linux-arm64','darwin-arm64']) {
+    const input = transfers(release.package).find(s => s.name === name);
+    assert.equal(input.operation, 'stage');
+    assert.equal(input.digest, '${{ needs.build.outputs.'+name+' }}');
+    assert.ok(input.evidence.includes('native-evidence-'+name));
+  }
+  const windows = transfers(jobs('verify-windows-stage').verify).find(s => s.name === 'win32-x64');
+  assert.equal(windows.operation, 'stage');
+  assert.equal(windows.digest, '${{ inputs.native_evidence_sha256 }}');
+  for (const job of [release.installed,release.publish]) {
+    assert.equal(transfers(job).find(s => s.name === 'release').digest, '${{ needs.package.outputs.artifact-digest }}');
+  }
 });

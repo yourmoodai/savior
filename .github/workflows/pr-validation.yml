@@ -36,7 +36,7 @@ on:
         default: false
 permissions:
   contents: read
-cache-mode: read
+cache-mode: none
 concurrency:
   group: pr-validation-${{ inputs.pr_number }}
   cancel-in-progress: true

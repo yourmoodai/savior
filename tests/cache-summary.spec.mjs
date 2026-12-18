@@ -11,20 +11,17 @@ test('the Ubuntu cache writer builds the same workspace checks as the read-only 
   const {rust}=workflow.jobs;
   const writer=load(readFileSync('.github/workflows/ubuntu-rust-cache.yml','utf8'));
   const {warm_ubuntu}=writer.jobs;
-  const cache=job=>job.steps.find(step=>step.uses?.startsWith('Swatinem/rust-cache@'));
-  assert.equal(workflow['cache-mode'],'read');
-  assert.equal(cache(rust).with['save-if'],false);
-  assert.equal(writer['cache-mode'],'write');
-  assert.equal(Object.hasOwn(writer.on,'workflow_call'),false);
+  assert.equal(workflow['cache-mode'],'none');
+  assert.equal(workflow.permissions['id-token'],undefined);
+  assert.equal(rust.steps.some(step=>step.uses?.includes('cache') || step.uses?.includes('artifact-store')),false);
+  assert.equal(writer['cache-mode'],'none');
+  assert.equal(warm_ubuntu.permissions['id-token'],'write');
   assert.equal(warm_ubuntu.if,"github.repository == 'yourmoodai/savior' && github.ref == 'refs/heads/main'");
-  assert.equal(Object.values(workflow.jobs).every(job=>job['cache-mode']===undefined || job['cache-mode']==='read'),true);
-  assert.equal(warm_ubuntu.steps[0].with.revision,'${{ github.sha }}');
-  assert.equal(cache(rust).uses,cache(warm_ubuntu).uses);
-  assert.deepEqual(rust.steps.find(step=>step.uses?.startsWith('dtolnay/')),warm_ubuntu.steps.find(step=>step.uses?.startsWith('dtolnay/')));
-  assert.match(cache(rust).with['shared-key'],/pr-workspace-ubuntu-24\.04/);
-  assert.equal(cache(warm_ubuntu).with['shared-key'],'pr-workspace-ubuntu-24.04-${{ runner.arch }}');
+  const stores=warm_ubuntu.steps.filter(step=>step.uses?.startsWith('yourmoodai/artifact-store-action/'));
+  assert.deepEqual(stores.map(step=>step.uses.split('/').at(-1).split('@')[0]),['restore','save']);
+  assert.equal(stores[0].with.key,stores[1].with.key);
   const checks=rust.steps.find(step=>step.run?.includes('savior-review/inspector')).run;
-  assert.equal(warm_ubuntu.steps.at(-1).run,checks);
+  assert.equal(warm_ubuntu.steps.find(step=>step.run?.includes("savior-review/inspector")).run,checks);
 });
 
 test('cache measurements use this job and namespace and preserve unavailable timings',async()=>{
@@ -47,7 +44,7 @@ test('cache measurements use this job and namespace and preserve unavailable tim
     const values=Object.fromEntries(rows);
     assert.equal(values['Restore seconds'],'3');
     assert.equal(values['Build seconds'],'unavailable');
-    assert.equal(values['Existing cache bytes for this ref and namespace'],'100');
+    assert.equal(values['Backend'],'S3');
   } finally {
     rmSync(directory,{recursive:true,force:true});
     for(const key of ['RUNNER_TEMP','CACHE_JOB','CACHE_GROUP','CACHE_HIT','GITHUB_RUN_ATTEMPT','GITHUB_REF']) {

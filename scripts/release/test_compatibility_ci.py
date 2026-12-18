@@ -1,13 +1,28 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 class CompatibilityScopeTests(unittest.TestCase):
+    def test_qualified_package_uses_the_successful_producer_attempt(self):
+        package_attempt = runpy.run_path(str(Path(__file__).with_name('compatibility-ci.py')))['package_attempt']
+        run = dict(id=42, head_sha='a' * 40, run_attempt=3)
+        job = dict(name='package', run_id=42, head_sha=run['head_sha'], run_attempt=1, conclusion='success')
+        with patch.object(subprocess, 'check_output') as api:
+            api.return_value = json.dumps([{'jobs': []}, {'jobs': [job]}])
+            self.assertEqual(package_attempt('yourmoodai/savior', run), '1')
+            for jobs in ([], [job, job], [job | {'conclusion': 'failure'}], [job | {'run_id': 8}],
+                         [job | {'run_attempt': 4}], [job | {'head_sha': 'b' * 40}]):
+                api.return_value = json.dumps([{'jobs': jobs}])
+                with self.assertRaises(SystemExit):
+                    package_attempt('yourmoodai/savior', run)
+
     def test_inventory_must_match_the_event_that_called_qualification(self):
         script = Path(__file__).with_name('compatibility-ci.py').resolve()
         with tempfile.TemporaryDirectory() as directory:

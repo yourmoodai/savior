@@ -11,6 +11,7 @@ permissions:
   actions: read
 jobs:
   detector:
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       actions: read
@@ -20,6 +21,10 @@ jobs:
       slot: benchmarks
       revision: ${{ github.sha }}
   benchmark:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: detector
     timeout-minutes: 180
     runs-on: ubuntu-24.04
@@ -33,32 +38,50 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-          cache: npm
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
         with:
-          shared-key: native-ubuntu-24.04-${{ runner.arch }}
-          cache-on-failure: true
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+          scope: repo
+          key: rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          path: ~/.cargo/registry/cache
       - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npm run bench:build
       - run: npm run bench:test
-      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
+      - uses: ./.github/actions/handoff
         with:
-          input-name: detector
+          operation: get
+          name: detector
           path: .cache/models/mudes-en-base
-          artifact-id: ${{ needs.detector.outputs.artifact-id }}
           digest: ${{ needs.detector.outputs.artifact-digest }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          source-attempt: ${{ needs.detector.outputs.artifact-attempt }}
+      - shell: bash
+        run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
+      - uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
         with:
-          path: .cache/bench-corpus
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+          scope: repo
           key: benchmark-corpus-v1-${{ runner.os }}-${{ hashFiles('benchmarks/sources.json', 'scripts/bench/corpus.mjs') }}
+          path: .cache/bench-corpus
       - run: npm run corpus:fetch
       - name: measure quality and implementation boundaries
         env:
           BENCH_LIMIT: ${{ inputs.limit }}
         run: npm run bench:all -- --output .cache/battle-ci --limit "$BENCH_LIMIT" --host no
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/handoff
         if: always()
         with:
+          operation: put
           name: benchmark-evidence
           path: .cache/battle-ci
-          if-no-files-found: warn
+      - uses: yourmoodai/artifact-store-action/save@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
+        with:
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+          scope: repo
+          key: benchmark-corpus-v1-${{ runner.os }}-${{ hashFiles('benchmarks/sources.json', 'scripts/bench/corpus.mjs') }}
+          path: .cache/bench-corpus

@@ -22,6 +22,10 @@ def development_version(value):
     return re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-dev\.[1-9][0-9]*", value) is not None
 
 
+def beta_version(value):
+    return re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.[1-9][0-9]*', value) is not None
+
+
 def parse_version(value):
     match = SEMVER.fullmatch(value)
     if match is None:
@@ -36,6 +40,22 @@ def parse_version(value):
         else:
             identifiers.append((1, part))
     return tuple(int(match[i]) for i in (1, 2, 3)), prerelease is None, tuple(identifiers)
+
+
+def release_workflow(tag):
+    """Match the release workflow filters after validating the full SemVer tag."""
+    if not tag.startswith('v'):
+        return None
+    version = tag[1:]
+    try:
+        parse_version(version)
+    except ValueError:
+        return None
+    if development_version(version):
+        return '.github/workflows/development-release.yml'
+    if '-beta.' in version or '-dev.' in version:
+        return None
+    return '.github/workflows/release.yml'
 
 
 def release_version(root):

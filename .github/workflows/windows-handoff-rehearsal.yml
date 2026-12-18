@@ -1,9 +1,22 @@
 name: windows handoff rehearsal
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        description: Run offline checks or request protected signing
+        default: checks
+        options: [checks, signed-handoff]
 permissions:
   contents: read
 jobs:
+  checks:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/beta-checks.yml
   windows:
+    needs: checks
+    if: inputs.operation == 'signed-handoff' && github.sha == vars.SAVIOR_REHEARSAL_REVISION && github.run_attempt == 1
     uses: ./.github/workflows/verify-windows-stage.yml
     with:
       fixture: true
@@ -11,6 +24,10 @@ jobs:
       contents: read
       id-token: write
   linux:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: windows
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -23,10 +40,11 @@ jobs:
           ARTIFACT_ID: ${{ needs.windows.outputs.artifact_id }}
           RECORD: ${{ needs.windows.outputs.record_sha256 }}
         run: '[[ $ARTIFACT_ID =~ ^[1-9][0-9]*$ && $RECORD =~ ^[a-f0-9]{64}$ ]]'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
-          artifact-ids: ${{ needs.windows.outputs.artifact_id }}
-          merge-multiple: true
+          operation: get
+          name: verified-windows-${{ github.run_attempt }}
+          digest: ${{ needs.windows.outputs.archive_sha256 }}
           path: windows-handoff
       - name: exercise acceptance and substitution checks
         env:

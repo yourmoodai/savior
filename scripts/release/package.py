@@ -11,7 +11,7 @@ import tarfile
 import urllib.request
 import zipfile
 from macos_bundle import BUNDLE, RUNTIME, create as create_bundle
-from version_gate import development_version
+from version_gate import beta_version, development_version
 
 ROOT = Path(__file__).resolve().parents[2]
 NODE = '26.13.1'
@@ -264,6 +264,8 @@ def assemble(parts, destination, node='node', npm='npm', require_signed=False, d
     marketplace=json.loads((ROOT/'.claude-plugin/marketplace.json').read_text())
     if development_version(version):
         marketplace['name']='yourmood.ai-dev'
+    elif beta_version(version):
+        marketplace['name']='yourmood.ai-beta'
     marketplace['plugins'][0]['source']={'source':'archive','url':f'https://github.com/yourmoodai/savior/releases/download/v{version}/{output.name}','sha256':digest(output)}
     (destination.parent/'marketplace.json').write_text(json.dumps(marketplace,indent=2)+'\n')
     (destination.parent/'SHA256SUMS').write_text(f'{digest(output)}  {output.name}\n')

@@ -1,10 +1,10 @@
 name: pr review signal
 run-name: >-
-  ${{ github.event_name == 'pull_request_target' &&
+  ${{ github.event_name == 'pull_request' &&
       (github.event.pull_request.user.login == 'dependabot[bot]' && format('dependabot pr signal #{0}', github.event.pull_request.number) || 'pull request update') ||
       (github.event.pull_request.user.login == 'dependabot[bot]' && format('dependabot review signal #{0}', github.event.pull_request.number) || format('pr review signal #{0}', github.event.pull_request.number)) }}
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited, closed]
   pull_request_review:
     types: [submitted, dismissed, edited]

@@ -10,6 +10,7 @@ mod model;
 #[cfg(feature = "training")]
 pub use model::window_ranges;
 pub mod model_catalog;
+mod render;
 mod runtime;
 pub use artifact::{ModelManifest, Policy, artifact_digest};
 pub use coreml::ComputeUnits;
@@ -242,15 +243,11 @@ pub fn apply_replacements(
         markers.push(marker);
     }
     // Validated, nonoverlapping spans and bounded markers determine the allocation.
-    let mut output = String::with_capacity(output_bytes);
-    let mut cursor = 0;
-    for (span, marker) in spans.iter().zip(markers) {
-        output.push_str(&text[cursor..span.start]);
-        output.push_str(&marker);
-        cursor = span.end;
-    }
-    output.push_str(&text[cursor..]);
-    debug_assert_eq!(output.len(), output_bytes);
+    let edits = spans
+        .iter()
+        .zip(&markers)
+        .map(|(span, marker)| (span.start..span.end, marker.as_str()));
+    let output = render::render(text, edits, output_bytes);
     Ok(RewriteResult {
         text: output,
         replacement_count: spans.len(),

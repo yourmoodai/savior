@@ -1,6 +1,5 @@
 name: Prepare the delivery detector
 on:
-  workflow_dispatch:
   workflow_call:
     inputs:
       revision: {type: string, required: true}
@@ -10,6 +9,8 @@ on:
         value: ${{ jobs.detector.outputs.artifact-id }}
       artifact-digest:
         value: ${{ jobs.detector.outputs.artifact-digest }}
+      artifact-attempt:
+        value: ${{ jobs.detector.outputs.artifact-attempt }}
 permissions:
   contents: read
 jobs:
@@ -18,9 +19,42 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: yourmoodai/.github/.github/workflows/verified-input.yml@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
-    with:
-      input-name: detector
-      key-file: models/catalog.json
-      revision: ${{ inputs.revision || github.sha }}
-      slot: ${{ inputs.slot || 'detector-rehearsal' }}
+    if: inputs.revision == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+      artifact-attempt: ${{ github.run_attempt }}
+    steps:
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
+        with:
+          revision: ${{ github.sha }}
+      - id: restore
+        if: github.ref == 'refs/heads/main'
+        uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
+        with:
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+          scope: repo
+          key: detector-v2-${{ hashFiles('models/catalog.json') }}
+          path: .cache/models/mudes-en-base
+      - if: steps.restore.outputs.cache-hit != 'true'
+        run: python3 bin/ci.py cache fill detector .cache/models/mudes-en-base
+      - run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
+      - if: github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'
+        uses: yourmoodai/artifact-store-action/save@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
+        with:
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+          scope: repo
+          key: detector-v2-${{ hashFiles('models/catalog.json') }}
+          path: .cache/models/mudes-en-base
+      - id: upload
+        uses: ./.github/actions/handoff
+        with:
+          operation: put
+          name: detector
+          path: .cache/models/mudes-en-base

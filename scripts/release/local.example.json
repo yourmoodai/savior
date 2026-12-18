@@ -13,6 +13,10 @@
     "apple_p12": "SAVIOR_APPLE_P12_FILE",
     "apple_password": "SAVIOR_APPLE_PASSWORD_FILE",
     "apple_api": "SAVIOR_APPLE_API_FILE",
+    "distribution_p12": "SAVIOR_DISTRIBUTION_P12_FILE",
+    "distribution_password": "SAVIOR_DISTRIBUTION_PASSWORD_FILE",
+    "macos_profile": "SAVIOR_MACOS_PROFILE_FILE",
+    "ios_profile": "SAVIOR_IOS_PROFILE_FILE",
     "windows_keystore": "SAVIOR_WINDOWS_KEYSTORE_FILE",
     "windows_password": "SAVIOR_WINDOWS_PASSWORD_FILE",
     "windows_ca": "SAVIOR_WINDOWS_CA_FILE",
@@ -21,11 +25,13 @@
     "manifest_public": "SAVIOR_MANIFEST_PUBLIC_FILE"
   },
   "identities": {
+    "distribution": "replace_with_apple_distribution_certificate_sha256",
     "apple": "replace_with_sha256_of_signer_certificate_der",
     "windows": "replace_with_sha256_of_signer_certificate_der",
     "node_apple": "replace_with_sha256_of_upstream_certificate_der",
     "node_windows": "replace_with_sha256_of_upstream_certificate_der"
   },
+  "store": {"name": "", "publisher": ""},
   "windows": {
     "storetype": "PKCS12",
     "alias": "replace_with_certificate_alias",

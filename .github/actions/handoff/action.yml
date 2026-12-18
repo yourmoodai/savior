@@ -1,0 +1,62 @@
+name: Savior S3 handoff
+description: Transfer an immutable archive scoped to one run attempt
+inputs:
+  operation:
+    description: put, get, stage or archive
+    required: true
+  name:
+    description: Exact logical name for one object
+  group:
+    description: Native targets, evidence, acceptance or assessments
+  path:
+    description: Relative input paths or destination
+    required: true
+  digest:
+    description: Expected SHA-256 from the producer
+  evidence:
+    description: Relative path to the measured native record for a stage
+  source-run:
+    description: Qualified main run for scheduled compatibility
+  source-attempt:
+    description: Producer attempt paired with the archive digest or qualified main run
+outputs:
+  artifact-id:
+    description: Numeric content identifier for existing inventory consumers
+    value: ${{ steps.transfer.outputs.id }}
+  artifact-digest:
+    description: Full archive SHA-256
+    value: ${{ steps.transfer.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - id: transfer
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+      env:
+        HANDOFF_OPERATION: ${{ inputs.operation }}
+        HANDOFF_NAME: ${{ inputs.name }}
+        HANDOFF_GROUP: ${{ inputs.group }}
+        HANDOFF_EVIDENCE: ${{ inputs.evidence }}
+        HANDOFF_PATH: ${{ inputs.path }}
+        HANDOFF_DIGEST: ${{ inputs.digest }}
+        SOURCE_RUN: ${{ inputs.source-run }}
+        SOURCE_ATTEMPT: ${{ inputs.source-attempt }}
+        HANDOFF_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+        HANDOFF_ROLE: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
+        AWS_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const {HANDOFF_ROLE, HANDOFF_BUCKET, AWS_REGION, RUNNER_TEMP, GITHUB_WORKSPACE} = process.env;
+          if (!HANDOFF_ROLE || !HANDOFF_BUCKET || !AWS_REGION) throw Error('missing handoff configuration');
+          const dir = fs.mkdtempSync(path.join(RUNNER_TEMP, 'savior-oidc-'));
+          try {
+            const file = path.join(dir, 'token');
+            fs.writeFileSync(file, await core.getIDToken('sts.amazonaws.com'), {mode:0o600});
+            const env = {...process.env, AWS_WEB_IDENTITY_TOKEN_FILE:file, AWS_ROLE_ARN:HANDOFF_ROLE,
+              AWS_ROLE_SESSION_NAME:'savior-'+context.runId, AWS_EC2_METADATA_DISABLED:'true'};
+            for (const key of ['AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN','AWS_PROFILE']) delete env[key];
+            await exec.exec('python3', ['-I', path.join(GITHUB_WORKSPACE, 'scripts', 'release', 'handoff.py')], {env});
+          } finally {
+            fs.rmSync(dir, {recursive:true,force:true});
+          }
