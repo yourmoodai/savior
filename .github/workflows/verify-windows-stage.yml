@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
   id-token: write
+env:
+  ARTIFACT_STORE_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+  ARTIFACT_STORE_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+  SAVIOR_HANDOFF_ROLE_ARN: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
 jobs:
   verify:
     permissions:

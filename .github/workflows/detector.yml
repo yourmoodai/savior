@@ -13,6 +13,10 @@ on:
         value: ${{ jobs.detector.outputs.artifact-attempt }}
 permissions:
   contents: read
+env:
+  ARTIFACT_STORE_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+  ARTIFACT_STORE_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+  SAVIOR_HANDOFF_ROLE_ARN: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
 jobs:
   detector:
     permissions:
@@ -37,7 +41,8 @@ jobs:
           bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
           aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
           role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
-          scope: repo
+          scope: custom
+          key-prefix: savior@${{ github.repository_id }}/v1/shared
           key: detector-v2-${{ hashFiles('models/catalog.json') }}
           path: .cache/models/mudes-en-base
       - if: steps.restore.outputs.cache-hit != 'true'
@@ -49,7 +54,8 @@ jobs:
           bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
           aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
           role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
-          scope: repo
+          scope: custom
+          key-prefix: savior@${{ github.repository_id }}/v1/shared
           key: detector-v2-${{ hashFiles('models/catalog.json') }}
           path: .cache/models/mudes-en-base
       - id: upload

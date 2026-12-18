@@ -9,6 +9,10 @@ on:
         options: [checks, signed-handoff]
 permissions:
   contents: read
+env:
+  ARTIFACT_STORE_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+  ARTIFACT_STORE_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+  SAVIOR_HANDOFF_ROLE_ARN: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
 jobs:
   checks:
     permissions:

@@ -40,9 +40,9 @@ runs:
         HANDOFF_DIGEST: ${{ inputs.digest }}
         SOURCE_RUN: ${{ inputs.source-run }}
         SOURCE_ATTEMPT: ${{ inputs.source-attempt }}
-        HANDOFF_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
-        HANDOFF_ROLE: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
-        AWS_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+        HANDOFF_BUCKET: ${{ env.ARTIFACT_STORE_BUCKET }}
+        HANDOFF_ROLE: ${{ env.SAVIOR_HANDOFF_ROLE_ARN }}
+        AWS_REGION: ${{ env.ARTIFACT_STORE_REGION }}
       with:
         script: |
           const fs = require('node:fs');

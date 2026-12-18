@@ -69,10 +69,11 @@ runs:
       id: rust_cache
       uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
       with:
-        bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
-        aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
-        role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
-        scope: repo
+        bucket: ${{ env.ARTIFACT_STORE_BUCKET }}
+        aws-region: ${{ env.ARTIFACT_STORE_REGION }}
+        role-to-assume: ${{ env.ARTIFACT_STORE_ROLE_ARN }}
+        scope: custom
+        key-prefix: savior@${{ github.repository_id }}/v1/shared
         key: rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
         path: ~/.cargo/registry/cache
     - name: finish rust cache measurement
@@ -129,10 +130,11 @@ runs:
       id: node_archive
       uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
       with:
-        bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
-        aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
-        role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
-        scope: repo
+        bucket: ${{ env.ARTIFACT_STORE_BUCKET }}
+        aws-region: ${{ env.ARTIFACT_STORE_REGION }}
+        role-to-assume: ${{ env.ARTIFACT_STORE_ROLE_ARN }}
+        scope: custom
+        key-prefix: savior@${{ github.repository_id }}/v1/shared
         key: release-node-v1-${{ inputs.target }}-${{ hashFiles('scripts/release/package.py') }}
         path: |
           .cache/node-v*.tar.gz
@@ -164,10 +166,11 @@ runs:
       if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && env.VALIDATION_TEST == '' && steps.node_archive.outputs.cache-hit != 'true'
       uses: yourmoodai/artifact-store-action/save@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
       with:
-        bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
-        aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
-        role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
-        scope: repo
+        bucket: ${{ env.ARTIFACT_STORE_BUCKET }}
+        aws-region: ${{ env.ARTIFACT_STORE_REGION }}
+        role-to-assume: ${{ env.ARTIFACT_STORE_ROLE_ARN }}
+        scope: custom
+        key-prefix: savior@${{ github.repository_id }}/v1/shared
         key: release-node-v1-${{ inputs.target }}-${{ hashFiles('scripts/release/package.py') }}
         path: |
           .cache/node-v*.tar.gz
