@@ -263,19 +263,22 @@ test('lifecycle and review signals route GitHub PR metadata to the serialized pu
   f.github.rest.pulls.get=async args=>{reads.push(args.pull_number);return get(args);};
   f.context.payload={workflow_run:run};
   await notice.enqueue(f);
-  run.event='pull_request_target';
-  run.display_title='dependabot pr signal #7';
-  run.pull_requests=[{number:9}];
+  run.event='pull_request';
+  run.head_repository.full_name='org/repo';
+  run.head_sha=f.pr.head.sha;
+  run.display_title='dependabot pr signal #99';
   await notice.enqueue(f);
-  run.pull_requests=[{number:8},{number:9}];
-  await notice.enqueue(f);
-  run.display_title='dependabot pr signal #7';
+  for (const change of [{pull_requests:[]},{pull_requests:[{number:7},{number:9}]},
+    {head_repository:{id:123,full_name:'other/fork'}},{event:'pull_request_target'},
+    {head_sha:'c'.repeat(40)},{head_branch:'unrelated'},{head_repository:{id:999,full_name:'org/repo'}}]) {
+    f.context.payload.workflow_run={...run,...change};
+    await notice.enqueue(f);
+  }
+  f.context.payload.workflow_run=run;
   f.pr.user=actions;
   await notice.enqueue(f);
-  run.display_title='not a review signal';
-  await notice.enqueue(f);
-  assert.deepEqual(reads,[]);
-  assert.deepEqual(f.dispatches,['7','7','7','7']);
+  assert.deepEqual(reads,[7,7,7,7,7]);
+  assert.deepEqual(f.dispatches,['7','7']);
   await f.publish();
   assert.deepEqual(f.comments,[]);
 });

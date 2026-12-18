@@ -117,12 +117,19 @@ async function enqueue({github, context}) {
     ref:'main', inputs:{notice_pr:String(number)}});
   if (context.eventName === 'workflow_run') {
     const run = context.payload.workflow_run;
-    if (!['pull_request_target','pull_request_review'].includes(run.event)) return;
+    if (!['pull_request','pull_request_review'].includes(run.event)) return;
     const associations = run.pull_requests || [];
     let hint;
-    if (run.event === 'pull_request_target')
-      hint = Number(/^dependabot pr signal #([1-9]\d*)$/.exec(run.display_title || '')?.[1]);
-    else if (associations.length === 1) hint = associations[0].number;
+    if (run.event === 'pull_request') {
+      // A contributor controls the run title. Require a GitHub association and a matching live bot PR.
+      if (run.head_repository?.full_name !== context.repo.owner+'/'+context.repo.repo ||
+          !run.head_repository.id || !run.head_branch || associations.length !== 1) return;
+      hint = associations[0].number;
+      if (!Number.isSafeInteger(hint) || hint < 1) return;
+      const {data:pr} = await github.rest.pulls.get({...context.repo, pull_number:hint});
+      if (!is_dependabot(pr) || pr.head.repo?.id !== run.head_repository.id ||
+          pr.head.ref !== run.head_branch || pr.head.sha !== run.head_sha) return;
+    } else if (associations.length === 1) hint = associations[0].number;
     else {
       hint = await main_pr_for_review(github, context, run);
       if (associations.length && !associations.some(pr=>pr.number === hint)) return;

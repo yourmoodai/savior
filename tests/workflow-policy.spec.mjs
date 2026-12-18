@@ -13,7 +13,8 @@ test('Dependabot notifications use trusted main and serialize all writes for eac
   const workflow = read('pr-controller.yml');
   assert.deepEqual(workflow.on.push, {branches:['main']});
   const signal = read('pr-review-signal.yml');
-  assert.deepEqual(signal.on.pull_request_target.types, ['opened','reopened','synchronize','ready_for_review','converted_to_draft','edited','closed']);
+  assert.equal(signal.on.pull_request_target, undefined);
+  assert.deepEqual(signal.on.pull_request.types, ['opened','reopened','synchronize','ready_for_review','converted_to_draft','edited','closed']);
   assert.deepEqual(signal.permissions, {});
   assert.deepEqual(Object.keys(signal.jobs.signal.steps[0]), ['run']);
   assert.match(signal['run-name'], /pull_request\.user\.login == 'dependabot\[bot\]' && format\('dependabot pr signal #\{0\}', github\.event\.pull_request\.number\) \|\| 'pull request update'/);
@@ -21,7 +22,8 @@ test('Dependabot notifications use trusted main and serialize all writes for eac
   assert.ok(workflow.on.workflow_run.workflows.includes(signal.name));
   assert.deepEqual(signal.on.pull_request_review.types, ['submitted','dismissed','edited']);
   assert.match(workflow.jobs.reconcile.if, /!inputs.notice_pr/);
-  assert.match(workflow.jobs.reconcile.if, /workflow_run.event != 'pull_request_target'/);
+  assert.match(workflow.jobs.reconcile.if, /!\(github.event.workflow_run.name == 'pr review signal' &&\s+github.event.workflow_run.event == 'pull_request'\)/);
+  assert.match(workflow.jobs.enqueue.if, /workflow_run.head_repository.full_name == github.repository/);
   assert.match(workflow.jobs.reconcile.if, /schedule != '43 3 \* \* \*'/);
   assert.match(workflow.jobs.enqueue.if, /schedule == '43 3 \* \* \*'/);
   assert.equal(workflow.on.pull_request_target, undefined);
