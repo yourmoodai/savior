@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {packet_limit, review_budget} from './limits.mjs';
+import {opening_target, packet_limit, review_budget} from './limits.mjs';
 import {fit_history} from './history.mjs';
 
 export const context_request_limit = 20;
@@ -14,6 +14,7 @@ The first request includes the full patch. Review the whole change together when
 If the packet has a conversation_receipt, retain it for subsequent requests about this assignment.
 When grouping_allowed is true, you may instead return {"groups":[["path", "..."],["other path"]]}.
 Group related files together and assign every scope path exactly once. Planning produces no verdict or findings.
+Order related paths together within groups, including callers, implementations and tests. Large groups may be subdivided to leave room for context.
 When planning_only is true you must supply groups. Group reviews can request related files from the revision index.
 Return a single JSON object. For additional repository evidence return {"request":[{"path":"...","side":"new","reason":"specific unresolved question about an assigned change or prior finding that this file will answer"}]}.
 Request at most ${context_request_limit} path and side pairs per round. The supplied index lists pairs already in files or extra. Read those copies before requesting another pair.
@@ -67,6 +68,28 @@ export function validate(result,scope,prior,source) {
   return {...result,findings};
 }
 
+// Try cuts between implementation/test families in the reviewer's proposed order.
+// A family can itself be split when it cannot fit in one opening request.
+function partition(scope, measure) {
+  const families=new Map();
+  for (const path of scope) {
+    const stem=path.split('/').at(-1).replace(/^test_/, '').replace(/(?:\.(?:test|spec))?\.[^.]+$/, '');
+    if (!families.has(stem)) families.set(stem,[]);
+    families.get(stem).push(path);
+  }
+  const units=families.size>1 ? [...families.values()] : scope.map(path=>[path]);
+  let best, peak=Infinity;
+  for (let i=1;i<units.length;i++) {
+    const split=[units.slice(0,i).flat(),units.slice(i).flat()];
+    const largest=Math.max(...split.map(measure));
+    if (largest<peak) {
+      best=split;
+      peak=largest;
+    }
+  }
+  return best;
+}
+
 export async function assess(source,claims,infer,progress=()=>{},options={}) {
   const budget = review_budget(progress, options.now);
   const turns = options.turns ?? (()=>1);
@@ -77,7 +100,8 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
   const paths = [...new Set([...source.paths,...claims.map(c=>c.path)])];
   const added = source.paths.filter(path=>source.read(path,'old')===null);
   const removed = source.paths.filter(path=>source.read(path,'new')===null);
-  function packet(scope, whole) {
+  function packet(scope, mode, requested=[], rounds=0) {
+    const whole=mode==='whole';
     const prior = claims.filter(c=>scope.includes(c.path));
     const conversation = options.resume ? {receipt:randomUUID(),turns:0} : undefined;
     const supplied = new Map();
@@ -115,11 +139,15 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
         if (!supplied.has(JSON.stringify([path,side]))) evidence.extra.push(file(path,side));
       }
     }
+    for (const [path,side] of requested) {
+      if (!supplied.has(JSON.stringify([path,side]))) evidence.extra.push(file(path,side));
+    }
     function input(round) {
-      const data = {conversation_receipt:conversation?.receipt,remaining_context_rounds:context_rounds-round,
+      const data = {conversation_receipt:conversation?.receipt,remaining_context_rounds:context_rounds-rounds-round,
         supplied:[...supplied.values()],...evidence,grouping_allowed:evidence.grouping_allowed && round===0};
       let prompt = instructions+'\n'+JSON.stringify(data);
-      if (source.caller_available && Buffer.byteLength(prompt)>packet_limit) {
+      const target=round || evidence.planning_only ? packet_limit : opening_target;
+      if (source.caller_available && Buffer.byteLength(prompt)>target) {
         // On-demand lookup still accepts exact paths. Optional indexes must leave room for the diff.
         data.available = [...new Set([...source.caller_available,...(source.workflow_roots || [])
           .filter(row=>scope.includes(row.caller)).map(row=>row.path),...data.supplied.map(pair=>pair[0])])];
@@ -127,7 +155,7 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
         prompt=instructions+'\n'+JSON.stringify(data);
       }
       const field=',"review_history":';
-      const history=fit_history(options.history || [],packet_limit-Buffer.byteLength(prompt)-field.length);
+      const history=fit_history(options.history || [],target-Buffer.byteLength(prompt)-field.length);
       if (!history) return prompt;
       const required_turns=turns(prompt,instructions);
       while (history.newest_first.length) {
@@ -137,36 +165,73 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
       }
       return prompt;
     }
-    if (whole && Buffer.byteLength(input(0))>packet_limit && evidence.grouping_allowed) {
+    if (whole && Buffer.byteLength(input(0))>opening_target && evidence.grouping_allowed) {
       evidence.planning_only=true;
       evidence.files=[];
       evidence.extra=[];
       supplied.clear();
     }
-    return {scope, prior, evidence, supplied, file, input, conversation};
+    return {scope, prior, evidence, supplied, file, input, conversation,requested:[...requested],rounds};
   }
   function cost(input,directive=instructions) {
-    if (Buffer.byteLength(input)>packet_limit) throw Error('review incomplete: evidence exceeds packet limit');
+    if (Buffer.byteLength(input)>packet_limit) {
+      progress(`review stopped: ${Buffer.byteLength(input)} bytes exceeds ${packet_limit} byte packet limit`);
+      throw Error('review incomplete: evidence exceeds packet limit');
+    }
     return turns(input,directive);
   }
-  const queue = [packet(paths,true)];
+  const queue = [packet(paths,'whole')];
+  function schedule(plan,requested=[],rounds=0) {
+    const pending=queue.reduce((total,p)=>total+p.reserved,0);
+    const packets=[];
+    let reserved=pending;
+    function add(scope) {
+      budget.remaining();
+      const group=packet(scope,'group',requested,rounds);
+      const opening=group.input(0);
+      const bytes=Buffer.byteLength(opening);
+      if (bytes>opening_target && scope.length>1) {
+        const children=partition(scope,part=>{
+          budget.remaining();
+          return Buffer.byteLength(packet(part,'group',requested,rounds).input(0));
+        });
+        for (const child of children) add(child);
+        return;
+      }
+      // Keep one turn free for each pending group's first question. Charge
+      // the actual transport cost only when its request is ready to send.
+      group.reserved=cost(opening)+(rounds<context_rounds ? 1 : 0);
+      reserved+=group.reserved;
+      budget.admit(reserved);
+      packets.push(group);
+      progress(`planned ${scope.length} paths, ${bytes} bytes, ${packet_limit-bytes} free, ${group.reserved} turns reserved`);
+    }
+    for (const scope of plan) add(scope);
+    queue.unshift(...packets);
+  }
   while (queue.length) {
-    const {scope,prior,evidence,supplied,file,input,conversation} = queue.shift();
-    const pending_turns=queue.reduce((total,p)=>total+cost(p.input(0)),0);
+    const {scope,prior,evidence,supplied,file,input,conversation,requested,rounds} = queue.shift();
+    const pending_turns=queue.reduce((total,p)=>total+p.reserved,0);
     progress('reviewing '+scope.length+' of '+paths.length+' paths');
     let extra_offset=0;
     for (let round=0; ; round++) {
       let prompt=input(round);
       let directive=instructions;
+      if (round && Buffer.byteLength(prompt)>packet_limit && scope.length>1) {
+        progress(`replanning ${scope.length} paths after ${Buffer.byteLength(prompt)} bytes of evidence`);
+        schedule([scope],requested,rounds+round);
+        break;
+      }
       if (round && conversation) {
         if (!conversation.id) throw Error('review incomplete: missing review conversation');
         cost(prompt);
         directive+='\nContinue the same review. Include the exact conversation_receipt from the first evidence packet in the top-level "receipt" field of EVERY response, including {"request":[...],"receipt":"..."}. Return incomplete if you cannot recover it.';
-        prompt=directive+'\n'+JSON.stringify({continued:true,scope,remaining_context_rounds:context_rounds-round,
+        prompt=directive+'\n'+JSON.stringify({continued:true,scope,remaining_context_rounds:context_rounds-rounds-round,
           supplied:[...supplied.values()],extra:evidence.extra.slice(extra_offset),grouping_allowed:false});
       }
       const count=cost(prompt,directive);
-      budget.admit(count+pending_turns);
+      const followup=round===0 && !evidence.planning_only && rounds<context_rounds ? 1 : 0;
+      budget.admit(count+pending_turns+followup);
       const timeout=budget.reserve(count,Buffer.byteLength(prompt));
       const result=await infer(prompt,directive,timeout,conversation);
       budget.remaining();
@@ -182,10 +247,8 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
         const assigned=plan.flat();
         if (assigned.length!==scope.length || new Set(assigned).size!==scope.length || assigned.some(path=>!scope.includes(path)))
           throw Error('incomplete review groups');
-        budget.admit(plan.length);
-        const packets=plan.map(group=>packet(group,false));
-        budget.admit(packets.reduce((total,p)=>total+cost(p.input(0)),0));
-        queue.push(...packets);
+        budget.admit(plan.length*2);
+        schedule(plan);
         break;
       }
       if (evidence.planning_only) throw Error('review incomplete: grouped plan required');
@@ -193,12 +256,13 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
         groups.push(validate(result,scope,prior,source));
         break;
       }
-      if (round>=context_rounds || !Array.isArray(result.request) || !result.request.length || result.request.length>context_request_limit)
+      if (rounds+round>=context_rounds || !Array.isArray(result.request) || !result.request.length || result.request.length>context_request_limit)
         throw Error('review context unresolved');
       const before=supplied.size;
       extra_offset=evidence.extra.length;
       for (const {path,side} of result.request) {
         if (!source.available.includes(path) || !['old','new'].includes(side)) throw Error('unknown context');
+        if (!requested.some(([p,s])=>p===path && s===side)) requested.push([path,side]);
         if (!supplied.has(JSON.stringify([path,side]))) evidence.extra.push(file(path,side));
       }
       if (supplied.size===before) throw Error('requested context already supplied');
