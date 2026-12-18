@@ -50,6 +50,9 @@ jobs:
           tests/pr-validation.spec.mjs tests/review-approval.spec.mjs tests/review-author-gate.spec.mjs
           tests/review-pilot.spec.mjs tests/review-status.spec.mjs tests/workflow-policy.spec.mjs
       - run: npm ci --prefix tools/host --no-audit --no-fund
+      - run: node --test tests/plugin-send-once.spec.mjs
+        env:
+          SAVIOR_CLAUDE_BINARY: ${{ github.workspace }}/tools/host/node_modules/@anthropic-ai/claude-code/bin/claude.exe
       - run: tools/host/node_modules/.bin/claude plugin test .
   rust:
     if: inputs.suite != 'none' && inputs.suite != 'deploy'

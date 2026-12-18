@@ -9,8 +9,9 @@ export function select_adapter(version: unknown, adapters = catalog.adapters) {
 export class ClientCompatibility {
   status = 'client compatibility unverified; supported submissions are blocked';
   private pending: Promise<boolean> | undefined;
+  send_once: typeof catalog.adapters[number]['send_once'] | 'unknown' = 'unknown';
 
-  reset() { this.pending = undefined; }
+  reset() { this.pending = undefined; this.send_once = 'unknown'; }
 
   async authorize_send_once(version: () => Promise<{version: string}>): Promise<'qualified' | 'unqualified'> {
     try {
@@ -29,6 +30,7 @@ export class ClientCompatibility {
       try {
         const adapter = select_adapter((await version()).version);
         if (adapter?.entry === 'hooks/register.tsx' && adapter.draft_recovery === 'host') {
+          this.send_once = adapter.send_once;
           this.status = 'claude client version matched';
           return true;
         }

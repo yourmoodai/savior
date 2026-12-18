@@ -52,6 +52,21 @@ test('native qualification builds and install-tests the same hosted platforms', 
   ]));
 });
 
+test('PR and native JavaScript tests run the send-once fixture with the pinned host', () => {
+  const read = path => load(readFileSync(new URL('../.github/' + path, import.meta.url), 'utf8'));
+  const native = read('actions/release-build/action.yml').runs.steps;
+  const tooling = read('workflows/pr-unit-tests.yml').jobs.tooling.steps;
+  for (const steps of [native, tooling]) {
+    const install = steps.findIndex(step => step.run?.startsWith('npm ci --prefix tools/host '));
+    const fixture = steps.findIndex(step => step.run?.includes('node --test') &&
+      (step.run.includes('tests/*.spec.mjs') || step.run.includes('tests/plugin-send-once.spec.mjs')));
+    assert.ok(install >= 0 && install < fixture, 'install the pinned host before the send-once test');
+    assert.equal(steps[install].if, undefined);
+    assert.equal(steps[fixture].env.SAVIOR_CLAUDE_BINARY,
+      '${{ github.workspace }}/tools/host/node_modules/@anthropic-ai/claude-code/bin/claude.exe');
+  }
+});
+
 test('native measurement checks out every recipe input before reading it offline', () => {
   const workflow = new URL('../.github/workflows/native-stage.yml', import.meta.url);
   const {steps} = load(readFileSync(workflow, 'utf8')).jobs.measure;

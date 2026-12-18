@@ -43,6 +43,8 @@ for (const draft of ['synthetic original', '', 'newer draft']) {
   });
 }
 `);
-  const result = spawnSync('claude', ['plugin', 'test', root], {encoding:'utf8', timeout:60000});
-  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const binary = process.env.SAVIOR_CLAUDE_BINARY || 'claude';
+  const result = spawnSync(binary, ['plugin', 'test', root], {encoding:'utf8', timeout:60000});
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 });
