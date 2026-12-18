@@ -22,6 +22,9 @@ permissions:
   contents: read
   actions: read
 env:
+  ARTIFACT_STORE_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+  ARTIFACT_STORE_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+  SAVIOR_HANDOFF_ROLE_ARN: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
   VALIDATION_TEST: ${{ inputs.test_sha }}
 jobs:
   inventory:

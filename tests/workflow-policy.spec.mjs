@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import {load} from 'js-yaml';
 import policy from '../scripts/release/workflow-policy.cjs';
 
@@ -315,5 +315,50 @@ test('release signing and publishing consume the exact measured archives', () =>
   assert.equal(windows.digest, '${{ inputs.native_evidence_sha256 }}');
   for (const job of [release.installed,release.publish]) {
     assert.equal(transfers(job).find(s => s.name === 'release').digest, '${{ needs.package.outputs.artifact-digest }}');
+  }
+});
+
+const workflows = readdirSync('.github/workflows').filter(name => /\.ya?ml$/.test(name))
+  .map(name => [name, load(readFileSync('.github/workflows/' + name, 'utf8'))]);
+const composites = ['handoff', 'release-build'].map(name =>
+  [name, load(readFileSync('.github/actions/' + name + '/action.yml', 'utf8'))]);
+
+test('storage composites use caller environment and never resolve repository variables', () => {
+  for (const [name, action] of composites) {
+    assert.doesNotMatch(JSON.stringify(action), /\$\{\{[^}]*\bvars\s*[.\[]/, name);
+  }
+  const transfer = composites.find(([name]) => name === 'handoff')[1].runs.steps.find(step => step.id === 'transfer');
+  assert.equal(transfer.env.HANDOFF_BUCKET, '${{ env.ARTIFACT_STORE_BUCKET }}');
+  assert.equal(transfer.env.HANDOFF_ROLE, '${{ env.SAVIOR_HANDOFF_ROLE_ARN }}');
+  assert.equal(transfer.env.AWS_REGION, '${{ env.ARTIFACT_STORE_REGION }}');
+});
+
+test('each workflow supplies the storage settings needed by its local actions', () => {
+  for (const [file, workflow] of workflows) {
+    for (const job of Object.values(workflow.jobs)) {
+      for (const step of job.steps || []) {
+        if (!['./.github/actions/handoff', './.github/actions/release-build'].includes(step.uses)) continue;
+        const names = ['ARTIFACT_STORE_BUCKET', 'ARTIFACT_STORE_REGION', 'SAVIOR_HANDOFF_ROLE_ARN'];
+        if (step.uses === './.github/actions/release-build') names.push('ARTIFACT_STORE_ROLE_ARN');
+        const env = {...workflow.env, ...job.env, ...step.env};
+        for (const name of names) assert.equal(env[name], '${{ vars.' + name + ' }}', file + ' ' + name);
+      }
+    }
+  }
+});
+
+test('cache reads and writes stay under the immutable repository identity', () => {
+  for (const [file, doc] of [...workflows, ...composites]) {
+    const steps = doc.runs?.steps || Object.values(doc.jobs).flatMap(job => job.steps || []);
+    for (const step of steps) {
+      if (!step.uses?.startsWith('yourmoodai/artifact-store-action/')) continue;
+      assert.equal(step.with.scope, 'custom', file);
+      assert.equal(step.with['key-prefix'], 'savior@${{ github.repository_id }}/v1/shared', file);
+      const source = doc.runs ? 'env' : 'vars';
+      for (const [input, name] of [['bucket', 'ARTIFACT_STORE_BUCKET'], ['aws-region', 'ARTIFACT_STORE_REGION'],
+        ['role-to-assume', 'ARTIFACT_STORE_ROLE_ARN']]) {
+        assert.equal(step.with[input], '${{ ' + source + '.' + name + ' }}', file + ' ' + input);
+      }
+    }
   }
 });

@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
   actions: read
+env:
+  ARTIFACT_STORE_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+  ARTIFACT_STORE_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+  SAVIOR_HANDOFF_ROLE_ARN: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
 jobs:
   detector:
     if: github.ref == 'refs/heads/main'
@@ -43,7 +47,8 @@ jobs:
           bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
           aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
           role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
-          scope: repo
+          scope: custom
+          key-prefix: savior@${{ github.repository_id }}/v1/shared
           key: rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           path: ~/.cargo/registry/cache
       - run: npm ci --prefer-offline --no-audit --no-fund
@@ -63,7 +68,8 @@ jobs:
           bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
           aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
           role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
-          scope: repo
+          scope: custom
+          key-prefix: savior@${{ github.repository_id }}/v1/shared
           key: benchmark-corpus-v1-${{ runner.os }}-${{ hashFiles('benchmarks/sources.json', 'scripts/bench/corpus.mjs') }}
           path: .cache/bench-corpus
       - run: npm run corpus:fetch
@@ -82,6 +88,7 @@ jobs:
           bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
           aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
           role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
-          scope: repo
+          scope: custom
+          key-prefix: savior@${{ github.repository_id }}/v1/shared
           key: benchmark-corpus-v1-${{ runner.os }}-${{ hashFiles('benchmarks/sources.json', 'scripts/bench/corpus.mjs') }}
           path: .cache/bench-corpus
