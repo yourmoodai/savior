@@ -204,10 +204,16 @@ Keep its retention long enough for those checks. Review claims owned by
 the external review workflow and final Pages publication have separate
 storage contracts. Do not use either for release inputs.
 
-For a failed detector consumer, installed-package check or compatibility
-assessment, **Re-run failed jobs** can reuse an earlier producer's archive
-within the same run. The producer's attempt and SHA-256 must travel together.
-For native measurements, signing inputs and matrix aggregation, use **Re-run
-all jobs** to produce a complete set of evidence in one attempt. Never combine
-partial matrices. Rehearsal signing is first-attempt only. Reconcile a prior
-submission before dispatching a fresh run.
+Dispatch manual benchmarks, CPU research, standalone compatibility and
+security audits from `main`. Branch runs cannot use the handoff role.
+
+For a failed detector consumer or installed-package check, **Re-run failed
+jobs** can reuse an earlier archive with its producer attempt and SHA-256.
+For native measurement, signing inputs or matrix aggregation, check out
+the failed run's commit and run
+`python3 bin/ci.py release rerun-all RUN_ID ATTEMPT`. This restarts the
+entire qualification, compatibility or release workflow, including every
+successful producer. The command rejects a stale attempt or different
+checkout. A release tag retry can sign and publish. Reconcile any prior
+submission before invoking it. Rehearsal workflows are excluded and their
+signing operations remain first-attempt only.

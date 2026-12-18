@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   audit:
-    if: inputs.test_sha == '' || inputs.test_sha == github.sha
+    if: github.ref == 'refs/heads/main' && (inputs.test_sha == '' || inputs.test_sha == github.sha)
     permissions:
       contents: read
       actions: read

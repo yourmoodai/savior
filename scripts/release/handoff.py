@@ -15,6 +15,15 @@ TARGETS = ('darwin-arm64', 'linux-x64', 'linux-arm64', 'win32-x64')
 REUSABLE_ARCHIVES = ('detector', 'release', 'development-release', 'compatibility-inventory')
 
 
+def incomplete_attempt(env):
+    message = 'incomplete attempt. re-run all producer jobs together'
+    if env.get('GITHUB_WORKFLOW_REF', '').split('@')[0].split('/')[-1] in (
+        'qualification.yml', 'compatibility.yml', 'development-release.yml', 'release.yml',
+    ):
+        message += f". run python3 bin/ci.py release rerun-all {env['GITHUB_RUN_ID']} {env['GITHUB_RUN_ATTEMPT']}"
+    return ValueError(message)
+
+
 def prefix(env):
     run = env.get('SOURCE_RUN') or env['GITHUB_RUN_ID']
     attempt = env.get('SOURCE_ATTEMPT') or env['GITHUB_RUN_ATTEMPT']
@@ -49,7 +58,7 @@ def prefix(env):
         if not re.fullmatch('[a-f0-9]{64}', env['HANDOFF_DIGEST']):
             raise ValueError('missing_producer_digest')
     elif attempt != env['GITHUB_RUN_ATTEMPT']:
-        raise ValueError('attempt-bound evidence requires re-running all producer jobs')
+        raise incomplete_attempt(env)
     return f'savior@{repo}/handoff/v1/{sha}/{run}/{attempt}/'
 
 
@@ -231,7 +240,7 @@ def transfer(env, folder):
             result = aws('get-object', '--key', key, '--checksum-mode', 'ENABLED', str(archive))
         except subprocess.CalledProcessError as error:
             if (group or name not in REUSABLE_ARCHIVES) and b'NoSuchKey' in (error.stderr or b''):
-                raise ValueError('incomplete attempt: re-run all producer jobs together') from None
+                raise incomplete_attempt(env) from None
             raise
         sha = checksum(archive)
         if not (

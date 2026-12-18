@@ -114,8 +114,9 @@ class HandoffTests(unittest.TestCase):
                                 HANDOFF_DIGEST='a' * 64, SOURCE_ATTEMPT='1')
             transfer.assert_not_called()
             transfer.side_effect = subprocess.CalledProcessError(254, 'aws', stderr=b'NoSuchKey')
-            with self.assertRaisesRegex(ValueError, 'incomplete attempt'):
-                self.invoke(HANDOFF_OPERATION='get', HANDOFF_NAME='', HANDOFF_GROUP='targets')
+            with self.assertRaisesRegex(ValueError, 'release rerun-all 3 2'):
+                self.invoke(HANDOFF_OPERATION='get', HANDOFF_NAME='', HANDOFF_GROUP='targets',
+                            GITHUB_WORKFLOW_REF='yourmoodai/savior/.github/workflows/qualification.yml@refs/heads/main')
             transfer.assert_called_once()
 
     def test_no_auth_and_unsafe_paths(self):

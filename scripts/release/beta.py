@@ -69,8 +69,10 @@ def signing_files(source, target, release):
                     re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9./_@-]*', ref) and '..' not in ref.split('/'),
                     'missing_or_invalid_pass_reference',
                 )
-                data = run(['pass', 'show', ref]).strip()
-                if not key.endswith('_password'):
+                data = run(['pass', 'show', ref]).removesuffix(b'\n').removesuffix(b'\r')
+                if key.endswith('_password'):
+                    require(b'\n' not in data and b'\r' not in data, 'multiline_password')
+                else:
                     data = base64.b64decode(data, validate=True)
                 require(data, 'empty_credential')
                 path = folder / key

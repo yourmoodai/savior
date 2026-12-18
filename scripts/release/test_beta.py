@@ -119,6 +119,19 @@ class BetaTests(unittest.TestCase):
                 with self.assertRaisesRegex(ReleaseError, 'not_private'):
                     beta.execute(args, 'linux-x64', 'a' * 40)
 
+    def test_pass_preserves_boundary_whitespace_in_passwords(self):
+        keys = ('apple_p12', 'apple_api', 'apple_password')
+        credentials = {key: 'SAVIOR_' + key.upper() + '_FILE' for key in keys}
+        release = SimpleNamespace(config={'credentials': credentials})
+        refs = {name.replace('_FILE', '_PASS'): 'org/savior/' + key for key, name in credentials.items()}
+        password = b' \tleading and trailing\t '
+        for ending in (b'', b'\n', b'\r\n'):
+            with patch.dict(os.environ, refs, clear=True), patch('beta.run', side_effect=[
+                base64.b64encode(b'fixture') + b'\n', base64.b64encode(b'api') + b'\n', password + ending,
+            ]):
+                with beta.signing_files('pass', 'darwin-arm64', release):
+                    self.assertEqual(Path(os.environ['SAVIOR_APPLE_PASSWORD_FILE']).read_bytes(), password)
+
     def test_pass_enforces_one_source_and_cleans_up_on_failure(self):
         credentials = {
             key: 'SAVIOR_' + key.upper() + '_FILE' for key in ('manifest_public', 'manifest_private')

@@ -25,7 +25,9 @@ env:
   VALIDATION_TEST: ${{ inputs.test_sha }}
 jobs:
   inventory:
-    if: inputs.test_sha == '' || inputs.test_sha == github.sha
+    if: >-
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
+      (inputs.test_sha == '' || inputs.test_sha == github.sha)
     permissions:
       contents: read
       actions: read

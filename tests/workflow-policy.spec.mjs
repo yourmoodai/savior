@@ -249,6 +249,14 @@ test('checks precede every online rehearsal and beta tags cannot publish', () =>
   assert.ok(workflow('release').on.push.tags.includes('!v*-beta.*'));
 });
 
+test('manual evidence producers stay on the authorized main ref', () => {
+  for (const [file,job] of [['benchmarks','detector'],['reviewer-cpu-research','benchmark'],
+    ['security','audit'],['compatibility','inventory']]) {
+    const {jobs}=load(readFileSync('.github/workflows/'+file+'.yml','utf8'));
+    assert.match(jobs[job].if,/github\.ref == 'refs\/heads\/main'/,file);
+  }
+});
+
 test('Windows verification stays within both caller permission grants', () => {
   const jobs = file => load(readFileSync('.github/workflows/'+file+'.yml','utf8')).jobs;
   const verify = jobs('verify-windows-stage').verify;
