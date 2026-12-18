@@ -22,6 +22,21 @@ export function register(on: On) {
   let generation = 0;
   let submitted = 0;
   let trace_warning = '';
+  function clear_block(invalidate: () => void) {
+    send_once.reset();
+    if (!blocked_reason) return;
+    blocked_reason = '';
+    invalidate();
+  }
+
+  function recovery_hint() {
+    if (compatibility.send_once === 'unknown') return 'Cannot verify this Claude version. Check /savior.';
+    if (!send_once.action) return 'Approval unavailable for this input. Edit and retry.';
+    if (compatibility.send_once === 'unsupported') return 'This Claude version lacks one-time approval. Edit and retry.';
+    if (compatibility.send_once === 'unqualified') return 'Approval is off until client testing passes. Edit and retry.';
+    return 'Open /savior to review the blocked prompt.';
+  }
+
   on('session.start', async ($, e, next) => {
     const host = {
       run: (request: unknown) => $.process.run([runtime.node, $.plugin.root + '/bridge/review.mjs'], {env: runtime.env, stdin: JSON.stringify(request), timeoutMs: (request as {command?: string}).command === 'scan' ? 600000 : 15000}),
@@ -30,7 +45,7 @@ export function register(on: On) {
       save: (enabled: boolean) => $.store.set('personal_review_enabled', enabled),
       invalidate: () => { $.ui.invalidate('ui.render'); },
     };
-    latest = null; generation += 1; send_once.reset(); blocked_reason = '';
+    latest = null; generation += 1; clear_block(() => $.ui.invalidate('ui.render'));
     compatibility.reset();
     if (await compatibility.check(() => $.session.version())) {
       await runtime.start({plugin:{root:$.plugin.root},process:{run:(argv,init)=>$.process.run(argv,init)}});
@@ -49,19 +64,20 @@ export function register(on: On) {
       save: (enabled: boolean) => $.store.set('personal_review_enabled', enabled),
       invalidate: () => { $.ui.invalidate('ui.render'); },
     };
-    latest = null; generation += 1; send_once.reset(); blocked_reason = '';
+    latest = null; generation += 1; clear_block(() => $.ui.invalidate('ui.render'));
     await review.end(host);
     return next(e);
   });
   on('command.run', async ($, e, next) => {
-    if (e.command !== 'savior') { submitted += 1; send_once.reset(); blocked_reason = ''; }
+    if (e.command !== 'savior') { submitted += 1; clear_block(() => $.ui.invalidate('ui.render')); }
     return next(e);
   });
   on('turn.abort', async ($, e, next) => {
-    generation += 1; send_once.reset(); blocked_reason = '';
+    generation += 1; clear_block(() => $.ui.invalidate('ui.render'));
     return next(e);
   });
   on('command.run', { command: 'savior' }, async ($) => {
+    if (blocked_reason) review.view = 'inspection';
     send_once_access = await compatibility.authorize_send_once(() => $.session.version());
     await $.ui.open({ id: 'savior', title: 'local replacement', focus: true, closeOnEscape: true });
     if (!runtime.ready && await compatibility.check(() => $.session.version())) { await runtime.start({plugin:{root:$.plugin.root},process:{run:(argv,init)=>$.process.run(argv,init)}}); $.ui.invalidate('ui.render'); }
@@ -78,16 +94,22 @@ export function register(on: On) {
     // The host API calls input from the prompt box 'composer'.
     if (e.origin.kind !== 'composer') {
       if (!(e.origin.kind === 'plugin' && e.origin.name === 'savior' && send_once.status === 'sending')) {
-        submitted += 1; send_once.reset(); blocked_reason = '';
+        submitted += 1; clear_block(() => $.ui.invalidate('ui.render'));
       }
       return next(e);
     }
     if (/^\/savior\s*$/.test(e.text.trim())) return next(e);
-    send_once.reset(); blocked_reason = ''; latest = null;
+    clear_block(() => $.ui.invalidate('ui.render')); latest = null;
     const current_generation = generation;
     const submission = ++submitted;
     if (e.text.trimStart().startsWith('/')) return next(e);
-    if (!await compatibility.check(() => $.session.version())) return {drop:compatibility.status};
+    if (!await compatibility.check(() => $.session.version())) {
+      if (generation === current_generation && submission === submitted && !next.signal.aborted) {
+        blocked_reason = compatibility.status;
+        $.ui.invalidate('ui.render');
+      }
+      return {drop:compatibility.status};
+    }
     const session = await $.session.id();
     let trace_id: string | undefined;
     let observation_id: string | undefined;
@@ -165,6 +187,14 @@ export function register(on: On) {
       return failed('bridge_failed');
     }
   }).catch(recover_submission);
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+    if (!blocked_reason || e.surface !== 'terminal' || e.props.hasSurvey || e.props.isCollapsed) return next(e);
+    const {Box, Client, Text} = $.ui.resolve(e);
+    return <Box flexDirection="row">
+      <Client key={`blocked-${submitted}`} module="./block_warning.ts" props={null} width={14} height={1} />
+      <Text>{'  ' + recovery_hint()}</Text>
+    </Box>;
+  });
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
     const host = {
       run: (request: unknown) => $.process.run([runtime.node, $.plugin.root + '/bridge/review.mjs'], {env: runtime.env, stdin: JSON.stringify(request), timeoutMs: (request as {command?: string}).command === 'scan' ? 600000 : 15000}),
@@ -201,23 +231,27 @@ export function register(on: On) {
       <Text bold>local inspection — viewing adds no model context</Text>
       <Text>{runtime.status}</Text>
       <Text>{compatibility.status}</Text>
-      <Text>{blocked_reason}</Text>
-      {action !== null && <Box flexDirection="column">
+      {blocked_reason && <Text color="#ff932f" bold>{blocked_reason}</Text>}
+      {blocked_reason && (!action || send_once_access !== 'qualified') && <Text>
+        {action && compatibility.send_once === 'qualified'
+          ? 'One-time approval could not be verified. Edit and retry.'
+          : recovery_hint()}
+      </Text>}
+      {action !== null && send_once_access === 'qualified' && <Box flexDirection="column">
         <Text>{action.text}</Text>
         <Text>sends this blocked prompt unchanged; emotional privacy filtering will be skipped; the host identifies it as a plugin submission</Text>
-        {send_once_access === 'qualified'
-          ? <Button key="send-original-once" label="send original once" hotkey="s" onPress={async()=>{
-              const pending = action.send({
-                session: () => $.session.id(),
-                authorize: () => compatibility.authorize_send_once(() => $.session.version()),
-                draft: () => $.prompt.read(),
-                submit: request => $.prompt.submit(request),
-              });
-              $.ui.invalidate('ui.render');
-              await pending;
-              $.ui.invalidate('ui.render');
-            }} />
-          : <Text>send-once is unavailable until this client and platform have been qualified; repair local filtering and retry</Text>}
+        <Button key="send-original-once" label="send original once" hotkey="s" onPress={async()=>{
+          const pending = action.send({
+            session: () => $.session.id(),
+            authorize: () => compatibility.authorize_send_once(() => $.session.version()),
+            draft: () => $.prompt.read(),
+            submit: request => $.prompt.submit(request),
+          });
+          if (send_once.status === 'sending') blocked_reason = '';
+          $.ui.invalidate('ui.render');
+          await pending;
+          $.ui.invalidate('ui.render');
+        }} />
       </Box>}
       <Text>{send_once.message}</Text>
       <Button key="personal-metrics" hotkey="m" label="personal metrics" onPress={async()=>{review.view='metrics';review.now=await $.clock.now();$.ui.invalidate('ui.render');}} />

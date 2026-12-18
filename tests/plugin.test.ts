@@ -35,7 +35,7 @@ test('malformed worker output has a distinct content-free explanation', async ($
   expect(result.drop).not.toContain(original);
 });
 
-test('unqualified adapters explain recovery without offering an active override', async ($, on) => {
+test('older clients explain recovery without offering an active override', async ($, on) => {
   on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:1,stdout:JSON.stringify({version:1,status:'error',code:'model_unavailable'}),stderr:''}}));
   on('ui.invalidate', () => ({value:undefined}));
   on('ui.open', () => ({value:{isPlaced:true}}));
@@ -43,7 +43,8 @@ test('unqualified adapters explain recovery without offering an active override'
   await $.command.run({command:'savior',args:'',origin:{kind:'composer'},presentation:{isFullscreen:true,columns:80}});
   const ui = await $.ui.mount({plugin:'savior',surface:'terminal',component:'Pane',requestId:'savior',props:{title:'local replacement',isFocused:true,bodyColumns:80,placement:'inline',scroll:{offset:0,bodyRows:30},view:{}}});
   expect(await ui.find({key:'send-original-once'})).toBeUndefined();
-  expect(await ui.find({text:/send-once is unavailable/})).toBeDefined();
+  expect(await ui.find({text:/lacks one-time approval/})).toBeDefined();
+  expect(await ui.find({text:original})).toBeUndefined();
 });
 
 engine_test('unknown client versions refuse before runtime execution or forwarding', async ($, on) => {
@@ -414,4 +415,64 @@ test('trace failure warns without blocking the filtered submission', async ($,on
   on('prompt.submit',($,e)=>{forwarded=e.text;return {text:e.text};});
   await $.prompt.submit(prompt);
   expect(forwarded).toBe(replacement);
+});
+
+const band = {
+  hasSurvey:false, isCollapsed:false, isWorking:false, maxRows:4, bodyColumns:80,
+  scroll:{offset:0,bodyRows:4}, view:{},
+};
+
+test('a refusal pulses once without showing the prompt and clears on resubmission', async ($, on) => {
+  on('ui.invalidate', () => ({value:undefined}));
+  on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:1,stdout:JSON.stringify({version:1,status:'error',code:'model_unavailable'}),stderr:original}}));
+  on('prompt.submit', (_host, e) => {
+    expect(e.text).toBe('/help');
+    return {text:e.text};
+  });
+  const ui = await $.ui.mount({plugin:'savior',surface:'terminal',component:'AbovePrompt',props:band});
+  expect(await ui.find({type:'Client'})).toBeUndefined();
+  expect(await $.prompt.submit(prompt)).toHaveProperty('drop');
+  await ui.redraw();
+  const label = {in:'blocked-1',text:'Savior blocked'};
+  expect((await ui.find(label))?.props.color).toBe('#ff932f');
+  expect(await ui.find({text:/lacks one-time approval/})).toBeDefined();
+  expect(await ui.find({text:original})).toBeUndefined();
+  await ui.advance(240);
+  expect((await ui.find(label))?.props.color).toBe('#ffdfa7');
+  await ui.advance(240);
+  expect((await ui.find(label))?.props.color).toBe('#ff932f');
+  await ui.advance(240);
+  expect((await ui.find(label))?.props.color).toBe('#ff932f');
+  await $.prompt.submit({...prompt,text:'/help'});
+  await ui.redraw();
+  expect(await ui.find({type:'Client'})).toBeUndefined();
+});
+
+engine_test('newer clients explain pending qualification without showing an approval button', async ($, on) => {
+  on('session.version', () => ({value:{version:'2.1.337'}}));
+  on('session.id', () => ({value:'synthetic-session'}));
+  on('ui.invalidate', () => ({value:undefined}));
+  on('ui.open', () => ({value:{isPlaced:true}}));
+  on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:1,stdout:JSON.stringify({version:1,status:'error',code:'busy'}),stderr:original}}));
+  expect(await $.prompt.submit(prompt)).toHaveProperty('drop');
+  const ui = await $.ui.mount({plugin:'savior',surface:'terminal',component:'AbovePrompt',props:band});
+  expect(await ui.find({text:/until client testing passes/})).toBeDefined();
+  expect(await ui.find({type:'Button'})).toBeUndefined();
+  await $.command.run({command:'savior',args:'',origin:{kind:'composer'},presentation:{isFullscreen:true,columns:80}});
+  const pane = await $.ui.mount({plugin:'savior',surface:'terminal',component:'Pane',requestId:'savior',props:{title:'local replacement',isFocused:true,bodyColumns:80,placement:'inline',scroll:{offset:0,bodyRows:30},view:{}}});
+  expect(await pane.find({key:'send-original-once'})).toBeUndefined();
+  expect(await pane.find({text:/until client testing passes/})).toBeDefined();
+  expect(await pane.find({text:original})).toBeUndefined();
+});
+
+test('ineligible input gets edit guidance and yields the band to a survey', async ($, on) => {
+  on('ui.invalidate', () => ({value:undefined}));
+  on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:1,stdout:JSON.stringify({version:1,status:'error',code:'invalid_input'}),stderr:original}}));
+  expect(await $.prompt.submit(prompt)).toHaveProperty('drop');
+  const ui = await $.ui.mount({plugin:'savior',surface:'terminal',component:'AbovePrompt',props:band});
+  expect(await ui.find({text:/Approval unavailable for this input/})).toBeDefined();
+  await ui.redraw({...band,hasSurvey:true});
+  expect(await ui.find({type:'Client'})).toBeUndefined();
+  await ui.redraw({...band,isCollapsed:true});
+  expect(await ui.find({type:'Client'})).toBeUndefined();
 });
