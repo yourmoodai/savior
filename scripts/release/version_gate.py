@@ -42,6 +42,22 @@ def parse_version(value):
     return tuple(int(match[i]) for i in (1, 2, 3)), prerelease is None, tuple(identifiers)
 
 
+def release_workflow(tag):
+    """Match the release workflow filters after validating the full SemVer tag."""
+    if not tag.startswith('v'):
+        return None
+    version = tag[1:]
+    try:
+        parse_version(version)
+    except ValueError:
+        return None
+    if development_version(version):
+        return '.github/workflows/development-release.yml'
+    if '-beta.' in version or '-dev.' in version:
+        return None
+    return '.github/workflows/release.yml'
+
+
 def release_version(root):
     package = json.loads((root / "package.json").read_text())
     version = package["version"]

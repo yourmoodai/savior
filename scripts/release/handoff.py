@@ -8,8 +8,16 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
+
+# Isolated CI runs omit the script directory. Load the gate from this checkout only.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from version_gate import release_workflow
+finally:
+    sys.path.pop(0)
 
 TARGETS = ('darwin-arm64', 'linux-x64', 'linux-arm64', 'win32-x64')
 REUSABLE_ARCHIVES = ('detector', 'release', 'development-release', 'compatibility-inventory')
@@ -39,7 +47,7 @@ def prefix(env):
     if not (
         ref == 'refs/heads/main'
         or ref == 'refs/tags/windows-handoff-' + sha
-        or re.fullmatch(r'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-dev\.[1-9][0-9]*)?', ref)
+        or (ref.startswith('refs/tags/') and release_workflow(ref.removeprefix('refs/tags/')))
     ):
         raise ValueError('unsupported_handoff_ref')
     if run != env['GITHUB_RUN_ID']:

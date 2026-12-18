@@ -139,6 +139,14 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.unpack(data, Path('out'))
 
+    def test_handoff_release_refs_follow_semver_and_exclude_beta(self):
+        for tag in ('v1.0.0', 'v1.0.0-rc.1', 'v2.0.0-alpha.1+build.7', 'v0.2.0-dev.3'):
+            with self.subTest(tag=tag):
+                self.assertIn('/3/2/', store.prefix(self.env | {'GITHUB_REF': 'refs/tags/' + tag}))
+        for tag in ('v1.0.0-beta.1', 'v1.0.0-dev.0', 'v1.0.0-rc.01', 'v01.0.0', 'v1.0.0/other', '1.0.0'):
+            with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, 'unsupported_handoff_ref'):
+                store.prefix(self.env | {'GITHUB_REF': 'refs/tags/' + tag})
+
     def test_group_names_are_exact(self):
         for group in ('targets', 'acceptance', 'evidence'):
             names = store.objects({**self.env, 'HANDOFF_GROUP': group})

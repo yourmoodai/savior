@@ -28,7 +28,12 @@ def rerun_release(run_id, attempt):
         if run['head_branch'] != 'main' or run['event'] not in ('push', 'schedule', 'workflow_dispatch'):
             raise SystemExit('expected a main workflow')
     elif path in ('.github/workflows/release.yml', '.github/workflows/development-release.yml'):
-        if run['event'] != 'push' or not re.fullmatch(r'v\d+\.\d+\.\d+(?:-dev\.[1-9]\d*)?', run['head_branch']):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts/release'))
+        try:
+            from version_gate import release_workflow
+        finally:
+            sys.path.pop(0)
+        if run['event'] != 'push' or release_workflow(run['head_branch']) != path:
             raise SystemExit('expected a release tag')
     else:
         raise SystemExit('unsupported release workflow')

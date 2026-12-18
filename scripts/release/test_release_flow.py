@@ -30,13 +30,16 @@ class MainQualificationTests(unittest.TestCase):
         with patch.object(subprocess, 'check_output') as read, patch.object(subprocess, 'call') as post:
             for change in ({'run_attempt': 3}, {'head_sha': 'b' * 40}, {'conclusion': 'success'},
                            {'head_repository': {'full_name': 'other/fork'}}, {'event': 'pull_request'},
-                           {'path': '.github/workflows/apple-rehearsal.yml'}, {'head_branch': 'other'}):
+                           {'path': '.github/workflows/apple-rehearsal.yml'}, {'head_branch': 'other'},
+                           {'path': '.github/workflows/release.yml', 'head_branch': 'v1.0.0-beta.1'},
+                           {'path': '.github/workflows/release.yml', 'head_branch': 'v1.0.0-dev.1'},
+                           {'path': '.github/workflows/development-release.yml', 'head_branch': 'v1.0.0-rc.1'}):
                 read.side_effect = [run['head_sha'], json.dumps(run | change)]
                 with self.assertRaises(SystemExit):
                     command(['release', 'rerun-all', '8', '2'])
             post.assert_not_called()
             for workflow in ('qualification', 'compatibility', 'development-release', 'release'):
-                ref = {'development-release': 'v1.0.0-dev.1', 'release': 'v1.0.0'}.get(workflow, 'main')
+                ref = {'development-release': 'v1.0.0-dev.1', 'release': 'v1.0.0-rc.1'}.get(workflow, 'main')
                 read.side_effect = [run['head_sha'], json.dumps(run | {
                     'path': f'.github/workflows/{workflow}.yml', 'head_branch': ref})]
                 command(['release', 'rerun-all', '8', '2'])
