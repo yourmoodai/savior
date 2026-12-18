@@ -47,6 +47,9 @@ permissions:
   actions: read
   pull-requests: read
 env:
+  ARTIFACT_STORE_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+  ARTIFACT_STORE_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+  SAVIOR_HANDOFF_ROLE_ARN: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
   VALIDATION_PR: ${{ inputs.pr_number }}
   VALIDATION_HEAD: ${{ inputs.head_sha }}
   VALIDATION_BASE: ${{ inputs.base_sha }}

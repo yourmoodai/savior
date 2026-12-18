@@ -11,6 +11,10 @@ on:
         type: string
 permissions:
   contents: read
+env:
+  ARTIFACT_STORE_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+  ARTIFACT_STORE_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+  SAVIOR_HANDOFF_ROLE_ARN: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
 jobs:
   audit:
     if: github.ref == 'refs/heads/main' && (inputs.test_sha == '' || inputs.test_sha == github.sha)
