@@ -41,6 +41,9 @@ runs:
     - name: install node dependencies
       run: python scripts/release/measure.py run install_dependencies npm ci --prefer-offline --no-audit --no-fund
       shell: bash
+    - name: install pinned Claude test host
+      run: npm ci --prefix tools/host --prefer-offline --no-audit --no-fund
+      shell: bash
     - if: runner.os == 'Linux'
       uses: yourmoodai/.github/actions/ensure-apt-sources@a450624ba690c3f51252626661c8438a396bc4e8
     - if: runner.os == 'Linux'
@@ -117,6 +120,7 @@ runs:
     - name: Run JavaScript tests with native runners
       run: python scripts/release/measure.py run node_tests node --test tests/*.spec.mjs
       env:
+        SAVIOR_CLAUDE_BINARY: ${{ github.workspace }}/tools/host/node_modules/@anthropic-ai/claude-code/bin/claude.exe
         SAVIOR_MODEL_DIR: ${{ github.workspace }}/.cache/models/mudes-en-base
       shell: bash
     - name: bootstrap runtime tests
