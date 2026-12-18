@@ -9,7 +9,9 @@ See [README.md](README.md) for setup and [the architecture decision](docs/adr/00
   edits. Qualify cold-inclusive p99 < 50 ms through 20,000 input tokens on every
   advertised platform's declared hardware; require evidence before claiming
   implementation or qualification.
-- Never forward original input after a processing failure.
+- Never automatically forward original input after a processing failure.
+  ADR 24 permits one separately authorized plugin submission only after
+  installed-host qualification; gateway failures never bypass filtering.
 - Never log original prompts. Persistence is permitted only in the explicitly
   consented, private trace store described by ADR 4; metrics consent does not
   authorize it. Use synthetic fixtures in tests and profiles.

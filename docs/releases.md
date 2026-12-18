@@ -497,6 +497,18 @@ observes only traffic sent to its configured destination; disabling nonessential
 host traffic is a test condition. These tests establish neither whole-host
 egress coverage nor provider-policy compliance.
 
+To exercise send-once against the loopback receiver from source, keep the same
+native binary and model settings and run:
+
+```sh
+SAVIOR_HOST_PROBE=send_once SAVIOR_HOST_SCENARIO=protected npm run test:installed
+```
+
+The probe enables the action only in a disposable copy. It checks for a blocked
+submission before approval, one exact original at the receiver after approval,
+and the composer after closing the pane. Source probe output is separate from
+the packaged host matrix and does not activate the action.
+
 ## Evidence and recovery
 
 Local `candidate/validated.json` reports static integrity separately from

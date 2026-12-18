@@ -4,6 +4,10 @@ Date: 2026-10-12
 
 ## Status
 
+[ADR 24](0024-authorize-one-unfiltered-submission.md) narrowly supersedes the
+no-original-fallback rule for a separately authorized plugin submission, with
+activation gated on installed-host qualification. Automatic failures still block.
+
 Accepted. Rust owns local transformation; Claude Code supplies the qualified
 submission adapter. [ADR 4](0004-consented-local-traces.md) supersedes only this
 record's blanket persistence prohibition, permitting consented local inspection.

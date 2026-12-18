@@ -4,6 +4,7 @@ export interface AdapterContract {
   entry: string;
   typecheck: string;
   draft_recovery: 'host';
+  send_once: 'unsupported' | 'unqualified' | 'qualified';
   types_revision: string;
   types_sha256: string;
 }

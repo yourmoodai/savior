@@ -38,3 +38,11 @@ test('client probe failure refuses and a session retains one API contract', asyn
   assert.equal(await client.check(async()=>({version:'2.1.334'})),true);
   assert.equal(await client.check(async()=>{throw Error('must not reprobe')}),true);
 });
+
+test('send-once remains unavailable until actual host qualification is recorded', async () => {
+  const client = new ClientCompatibility();
+  for (const version of ['2.1.322', '2.1.330', '2.1.334', '2.1.337', '9.9.9']) {
+    assert.equal(await client.authorize_send_once(async () => ({version})), 'unqualified');
+  }
+  assert.equal(await client.authorize_send_once(async () => {throw Error('probe failed');}), 'unqualified');
+});

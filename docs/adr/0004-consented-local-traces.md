@@ -4,6 +4,10 @@ Date: 2026-10-21
 
 ## Status
 
+[ADR 24](0024-authorize-one-unfiltered-submission.md) permits a separately
+authorized plugin submission after installed-host qualification. It changes no
+trace consent or retention rules; automatic failures still block.
+
 ADR 13 supersedes this record's permission for automatic text-free outcome
 retention: [all new trace history requires consent](0013-require-consent-for-all-trace-history.md).
 The remainder of this record is preserved as the original decision.

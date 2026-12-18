@@ -61,6 +61,11 @@ AI service still receives the edited prompt and can associate it with your
 account. Other plugins, voice uploads, and client telemetry have their own
 paths. [Privacy and coverage](docs/privacy.md).
 
+The plugin's explicit `send original once` recovery is implemented with activation
+gated on installed-host qualification. Where qualified, it discloses the blocked
+text unchanged for one submission. Repeated retries never authorize a bypass;
+the gateway continues to block processing failures.
+
 The first release must mask each detected profane word with `@#$%!`, neutralize
 incidental emotional commentary, and preserve facts, urgency, criticism, and
 emotion that belongs to the task. The source build demonstrates span

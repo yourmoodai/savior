@@ -186,12 +186,9 @@ impl Gateway {
                     let gateway = gateway.clone();
                     let permit = permit.clone();
                     async move {
-                        Ok::<_, Infallible>(
-                            gateway
-                                .connect(request, permit)
-                                .await
-                                .unwrap_or_else(|error| failure_response(error, false)),
-                        )
+                        Ok::<_, Infallible>(gateway.connect(request, permit).await.unwrap_or_else(
+                            |error| failure_response(error, DeliveryState::Blocked),
+                        ))
                     }
                 });
                 let connection = hyper::server::conn::http1::Builder::new()
@@ -257,8 +254,22 @@ impl Gateway {
                     .await
                     {
                         Ok(Ok(response)) => response,
-                        Ok(Err(error)) => failure_response(error, delivery_started),
-                        Err(_) => failure_response(Error::Timeout, delivery_started),
+                        Ok(Err(error)) => failure_response(
+                            error,
+                            if delivery_started {
+                                DeliveryState::Unknown
+                            } else {
+                                DeliveryState::Blocked
+                            },
+                        ),
+                        Err(_) => failure_response(
+                            Error::Timeout,
+                            if delivery_started {
+                                DeliveryState::Unknown
+                            } else {
+                                DeliveryState::Blocked
+                            },
+                        ),
                     };
                     Ok::<_, Infallible>(response)
                 }
@@ -478,7 +489,33 @@ fn full(bytes: Bytes) -> Body {
         .boxed_unsync()
 }
 
-fn failure_response(error: Error, delivery_started: bool) -> Response<Body> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeliveryState {
+    Blocked,
+    Unknown,
+}
+
+fn failure_response(error: Error, delivery: DeliveryState) -> Response<Body> {
+    let delivery_started = delivery == DeliveryState::Unknown;
+    let message = match error {
+        Error::ProtectedSpan => "savior could not safely edit protected text",
+        Error::Processing => "local filtering failed",
+        Error::Busy => "the local filter is busy",
+        Error::Timeout => "the gateway request timed out",
+        Error::TooLarge => "the request exceeds the local processing limit",
+        Error::Ambiguous => "savior could not identify one prompt to filter safely",
+        Error::Unsupported => "the request format is not supported by this gateway",
+        Error::Request => "the gateway request is invalid",
+        Error::Upstream => "the gateway could not complete the upstream request",
+        Error::Certificate => "the gateway could not establish trusted tls",
+        Error::Policy => "the gateway policy is invalid",
+        Error::Io => "the gateway connection failed",
+    };
+    let recovery = if delivery_started {
+        "delivery is unknown; check the conversation before retrying; the provider may have received this request"
+    } else {
+        "nothing was sent upstream; correct the reported problem before retrying; repeated requests do not bypass filtering"
+    };
     let status = match error {
         Error::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         Error::Busy => StatusCode::SERVICE_UNAVAILABLE,
@@ -488,7 +525,7 @@ fn failure_response(error: Error, delivery_started: bool) -> Response<Body> {
         _ => StatusCode::FORBIDDEN,
     };
     let mut response = Response::new(full(Bytes::from(
-        serde_json::json!({"version":1,"status":if delivery_started {"forwarding_unknown"} else {"blocked"},"code":error.to_string()}).to_string(),
+        serde_json::json!({"version":1,"status":if delivery_started {"forwarding_unknown"} else {"blocked"},"code":error.to_string(),"message":message,"recovery":recovery}).to_string(),
     )));
     *response.status_mut() = status;
     response.headers_mut().insert(

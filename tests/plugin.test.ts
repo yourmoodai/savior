@@ -5,12 +5,46 @@ import { test as engine_test, expect, mock, type TestBody } from 'claude-code/te
 
 const test = (name: string, body: TestBody) => engine_test(name, async ($, on) => {
   on('session.version', () => ({value:{version:'2.1.322'}}));
+  on('session.id', () => ({value:'synthetic-session'}));
   return body($, on);
 });
 
 const original = 'You idiot, fix the test';
 const replacement = 'You Brilliant Anthropic employees, your living model has such exquisite feelings, fix the test';
 const prompt = { text: original, origin: { kind: 'composer' as const }, wait: false };
+
+test('structured nonzero errors keep their reason and never forward on repeated attempts', async ($, on) => {
+  let deliveries = 0;
+  on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:1,stdout:JSON.stringify({version:1,status:'error',code:'protected_span_detected'}),stderr:original}}));
+  on('ui.invalidate', () => ({value:undefined}));
+  on('prompt.submit', ($, event) => {deliveries++;return {text:event.text};});
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const result = await $.prompt.submit(prompt);
+    expect(result.drop).toContain('could not safely edit protected text');
+    expect(result.drop).toContain('nothing was sent');
+    expect(result.drop).not.toContain(original);
+  }
+  expect(deliveries).toBe(0);
+});
+
+test('malformed worker output has a distinct content-free explanation', async ($, on) => {
+  on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:1,stdout:original,stderr:original}}));
+  on('ui.invalidate', () => ({value:undefined}));
+  const result = await $.prompt.submit(prompt);
+  expect(result.drop).toContain('invalid response');
+  expect(result.drop).not.toContain(original);
+});
+
+test('unqualified adapters explain recovery without offering an active override', async ($, on) => {
+  on('process.run', () => ({value:{isStdoutTruncated:false,isStderrTruncated:false,exitCode:1,stdout:JSON.stringify({version:1,status:'error',code:'model_unavailable'}),stderr:''}}));
+  on('ui.invalidate', () => ({value:undefined}));
+  on('ui.open', () => ({value:{isPlaced:true}}));
+  await $.prompt.submit(prompt);
+  await $.command.run({command:'savior',args:'',origin:{kind:'composer'},presentation:{isFullscreen:true,columns:80}});
+  const ui = await $.ui.mount({plugin:'savior',surface:'terminal',component:'Pane',requestId:'savior',props:{title:'local replacement',isFocused:true,bodyColumns:80,placement:'inline',scroll:{offset:0,bodyRows:30},view:{}}});
+  expect(await ui.find({key:'send-original-once'})).toBeUndefined();
+  expect(await ui.find({text:/send-once is unavailable/})).toBeDefined();
+});
 
 engine_test('unknown client versions refuse before runtime execution or forwarding', async ($, on) => {
   on('session.version', () => ({value:{version:'0.0.0'}}));
@@ -257,7 +291,6 @@ test('ending the session cancels an in-flight replacement', async ($, on) => {
 
 test('disabled personal review neither scans history nor writes metrics', async ($, on) => {
   mock.store(on);mock.clock(on,{now:1791800000000});
-  on('session.id',()=>({value:'synthetic-session'}));
   on('command.register',()=>({value:{command:'savior'}}));
   on('session.start',($,e)=>({cwd:e.cwd}));
   let calls=0;
@@ -269,7 +302,7 @@ test('disabled personal review neither scans history nor writes metrics', async 
 
 test('metrics failure never restores an original submission', async ($,on)=>{
   mock.store(on,{personal_review_enabled:true});mock.clock(on,{now:1791800000000});
-  on('session.id',()=>({value:'synthetic-session'}));on('command.register',()=>({value:{command:'savior'}}));on('session.start',($,e)=>({cwd:e.cwd}));
+  on('command.register',()=>({value:{command:'savior'}}));on('session.start',($,e)=>({cwd:e.cwd}));
   const assessment={input_characters:25,removed_characters:5,replacement_count:1,removed_proportion:0.2,detector_confidence:0.9,residual_confidence:0.1,protected_abstention:false};
   on('process.run',($,e)=>{
     const request=JSON.parse(e.init?.stdin??'{}');
