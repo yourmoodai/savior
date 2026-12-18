@@ -20,6 +20,8 @@ class PilotResponseTests(unittest.TestCase):
         self.assertFalse(observed_refusal(b'API Error: 403 forbidden', 403, 'ambiguous_prompt'))
         self.assertFalse(observed_refusal(b'API Error: 403 ' + body, 403, 'protected_span_detected'))
         self.assertTrue(observed_refusal(b'API Error: 403 ' + body, 403, 'ambiguous_prompt'))
+        diagnostic = body[:-1] + b',"message":"ambiguous input","recovery":"edit and retry"}'
+        self.assertTrue(observed_refusal(b'API Error: 403 ' + diagnostic, 403, 'ambiguous_prompt'))
         retry = b'API Error: 502 {"status":"blocked","code":"upstream_unavailable","version":1}'
         self.assertFalse(observed_refusal(retry + b' retrying in 3s', 502, 'upstream_unavailable'))
         self.assertTrue(observed_refusal(retry + b'. This is a server-side issue', 502, 'upstream_unavailable'))

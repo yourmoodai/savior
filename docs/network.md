@@ -46,6 +46,11 @@ An error before the upstream POST starts reports `blocked`. A timeout or
 transport failure after sending starts reports `forwarding_unknown`. The
 provider may have received that submission. Check its outcome before retrying.
 
+Error responses include fixed `message` and `recovery` strings alongside the
+existing `version`, `status`, and `code`. They contain no request text or raw
+exception details. Repeated requests never bypass filtering. Gateway overrides
+are deferred; correct the reported problem before retrying a blocked request.
+
 ## Local setup
 
 Build the binaries and initialize a private directory whose parent already

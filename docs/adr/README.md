@@ -41,6 +41,7 @@ The development reviewer has separate model and network permissions under ADR 6.
 | [21. Surface catalog](0021-observe-evolving-harness-surfaces.md) | Proposed | Cross-harness discovery, consent-governed observation, and catalog lineage. |
 | [22. Qualification reuse](0022-reuse-routing-qualification.md) | Proposed | Routing evidence identity, reuse, invalidation, and revision-bound assessment. |
 | [23. Learned recognition](0023-qualify-learned-surface-recognition.md) | Proposed | Field-role classification, novelty rejection, generalization, and model promotion. |
+| [24. Send original once](0024-authorize-one-unfiltered-submission.md) | Accepted for implementation; activation gated | Explicit plugin consent, one submission, and gateway refusal diagnostics. |
 
 Numbers are stable identifiers; gaps are not permission to renumber records.
 Unmerged proposals do not change accepted boundaries or establish activation.

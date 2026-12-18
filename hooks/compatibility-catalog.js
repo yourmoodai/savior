@@ -3,6 +3,7 @@ export const catalog = {
   schema: 1,
   adapters: [{
     id: 'composer_2_1_322',
+    send_once: 'unsupported',
     client_versions: ['2.1.322', '2.1.330'],
     entry: 'hooks/register.tsx',
     typecheck: 'tsconfig/claude-2.1.322.json',
@@ -11,6 +12,7 @@ export const catalog = {
     types_sha256: '7afdda2e6a7a40e2e8d12e77ab98129df6e45f460545da9cfec1fda783d488f0',
   }, {
     id: 'composer_2_1_334',
+    send_once: 'unqualified',
     client_versions: ['2.1.334'],
     entry: 'hooks/register.tsx',
     typecheck: 'tsconfig/claude-2.1.334.json',
@@ -19,6 +21,7 @@ export const catalog = {
     types_sha256: 'e3c63c1be4c2b05577fc2f9c6d51137fed246760835f5cc568db3df3b5deb7e3',
   }, {
     id: 'composer_2_1_337',
+    send_once: 'unqualified',
     client_versions: ['2.1.337'],
     entry: 'hooks/register.tsx',
     typecheck: 'tsconfig/claude-2.1.337.json',

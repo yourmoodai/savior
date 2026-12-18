@@ -43,7 +43,9 @@ instructions, and task-relevant emotion. Ambiguous edits refuse. See
 [the privacy guide](docs/privacy.md) for examples and claim boundaries.
 
 Keep detection and replacement in Rust, preserve unmatched text, and stop a
-submission on processing failure. Inference stays offline; installed releases
+submission on processing failure. [ADR 24](docs/adr/0024-authorize-one-unfiltered-submission.md)
+permits one separately authorized plugin submission after installed-host
+qualification; it does not permit automatic fallback. Inference stays offline; installed releases
 may download verified artifacts on first activation. Never log original prompts.
 Full-text retention requires ADR 4's separate consent. The complete local filter
 must qualify at p99 < 50 ms including cold runtime/model initialization through

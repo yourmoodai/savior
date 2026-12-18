@@ -17,6 +17,12 @@ The AI service receives the resulting text and its normal connection and account
 information. Savior must withhold a submission when it cannot validate the edits.
 The diagram describes the submission path; the host can have other outbound paths.
 
+An explicit plugin action, `send original once`, is implemented with activation
+gated on installed-host qualification. Where qualified, it sends the displayed
+blocked prompt unchanged and skips emotional privacy filtering for that single
+submission. Repeated attempts never authorize it. Gateway overrides remain
+unavailable. [Decision and qualification](adr/0024-authorize-one-unfiltered-submission.md).
+
 Privacy begins with reducing what is disclosed. Wanting less personal material
 available for training, retention, profiling, or marketing is a reason to use
 local controls. It is not evidence about a particular provider's practices.

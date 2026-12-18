@@ -19,12 +19,22 @@ def close_windows_terminal(process):
 
 
 def prepare(root, home, scenario):
+    packaged = (root / 'runtime-manifest.json').exists()
     if CASES[scenario]['suite'] != 'instrumented_failure':
         return root
-    plugin = home / 'plugin'
-    packaged = (root / 'runtime-manifest.json').exists()
     if scenario == 'startup_failure' and not packaged:
         raise ValueError('startup_requires_packaged_candidate')
+    plugin = copy_candidate(root, home)
+    (plugin / 'bridge/cli.mjs').rename(plugin / 'bridge/cli.real.mjs')
+    shutil.copyfile(HARNESS / 'tests/fixtures/host-failure.mjs', plugin / 'bridge/cli.mjs')
+    if scenario == 'startup_failure':
+        arm(plugin, scenario)
+    return plugin
+
+
+def copy_candidate(root, home):
+    plugin = home / 'plugin'
+    packaged = (root / 'runtime-manifest.json').exists()
     if packaged:
         shutil.copytree(root, plugin)
     else:
@@ -37,10 +47,6 @@ def prepare(root, home, scenario):
                 path.write_text(json.dumps(receipt) + '\n')
         for name in ('target', 'node_modules'):
             (plugin / name).symlink_to(root / name, target_is_directory=True)
-    (plugin / 'bridge/cli.mjs').rename(plugin / 'bridge/cli.real.mjs')
-    shutil.copyfile(HARNESS / 'tests/fixtures/host-failure.mjs', plugin / 'bridge/cli.mjs')
-    if scenario == 'startup_failure':
-        arm(plugin, scenario)
     return plugin
 
 

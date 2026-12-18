@@ -379,6 +379,47 @@ async fn a_timeout_after_the_post_reaches_upstream_has_unknown_delivery() {
         let error: serde_json::Value = serde_json::from_slice(&response).unwrap();
         assert_eq!(error["status"], "forwarding_unknown");
         assert_eq!(error["code"], "network_timeout");
+        assert_eq!(error["message"], "the gateway request timed out");
+        assert!(
+            error["recovery"]
+                .as_str()
+                .unwrap()
+                .contains("delivery is unknown")
+        );
+    }
+}
+
+#[tokio::test]
+async fn repeated_processing_failures_explain_recovery_without_releasing_originals() {
+    for h2 in [false, true] {
+        let mut harness = Harness::new(h2, true).await;
+        for _ in 0..3 {
+            let (status, response) = harness
+                .request(
+                    br#"{"input":"synthetic private canary"}"#.to_vec(),
+                    None,
+                    h2,
+                    "/v1/responses",
+                )
+                .await;
+            assert_eq!(status, 403);
+            let error: serde_json::Value = serde_json::from_slice(&response).unwrap();
+            assert_eq!(error["status"], "blocked");
+            assert_eq!(error["code"], "processing_failed");
+            assert_eq!(error["message"], "local filtering failed");
+            assert!(
+                error["recovery"]
+                    .as_str()
+                    .unwrap()
+                    .contains("repeated requests do not bypass filtering")
+            );
+            assert!(
+                !String::from_utf8(response)
+                    .unwrap()
+                    .contains("synthetic private canary")
+            );
+        }
+        harness.no_delivery().await;
     }
 }
 
