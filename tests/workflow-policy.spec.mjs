@@ -291,6 +291,10 @@ test('composite steps cannot move intermediate files back into GitHub storage', 
 test('release signing and publishing consume the exact measured archives', () => {
   const jobs = file => load(readFileSync('.github/workflows/'+file+'.yml','utf8')).jobs;
   const transfers = job => job.steps.filter(s => s.uses === './.github/actions/handoff').map(s => s.with);
+  const native = jobs('native-stage');
+  assert.equal(native.build.outputs.artifact_attempt, '${{ github.run_attempt }}');
+  assert.equal(transfers(native.measure).find(s => s.operation === 'archive')['source-attempt'],
+    '${{ needs.build.outputs.artifact_attempt }}');
   const release = jobs('release');
   for (const name of ['linux-x64','linux-arm64','darwin-arm64']) {
     const input = transfers(release.package).find(s => s.name === name);

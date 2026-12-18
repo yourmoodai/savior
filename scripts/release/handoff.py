@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 
 TARGETS = ('darwin-arm64', 'linux-x64', 'linux-arm64', 'win32-x64')
+REUSABLE_ARCHIVES = ('detector', 'release', 'development-release', 'compatibility-inventory')
 
 
 def prefix(env):
@@ -41,17 +42,14 @@ def prefix(env):
             and env.get('SOURCE_ATTEMPT')
         ):
             raise ValueError('cross_run_handoff_denied')
-    elif attempt != env['GITHUB_RUN_ATTEMPT']:
-        # A failed-job retry retains successful producer outputs. Signing inputs
-        # and matrix evidence must still come from one complete attempt.
-        if not (
-            int(attempt) < int(env['GITHUB_RUN_ATTEMPT'])
-            and env['HANDOFF_OPERATION'] == 'get'
-            and not env['HANDOFF_GROUP']
-            and env['HANDOFF_NAME'] in ('detector', 'release', 'development-release', 'compatibility-inventory')
-            and re.fullmatch('[a-f0-9]{64}', env['HANDOFF_DIGEST'])
-        ):
+    elif env['HANDOFF_OPERATION'] == 'get' and env['HANDOFF_NAME'] in REUSABLE_ARCHIVES:
+        # Successful producers retain their original outputs on failed-job retries.
+        if not env.get('SOURCE_ATTEMPT') or int(attempt) > int(env['GITHUB_RUN_ATTEMPT']):
             raise ValueError('invalid_producer_attempt')
+        if not re.fullmatch('[a-f0-9]{64}', env['HANDOFF_DIGEST']):
+            raise ValueError('missing_producer_digest')
+    elif attempt != env['GITHUB_RUN_ATTEMPT']:
+        raise ValueError('attempt-bound evidence requires re-running all producer jobs')
     return f'savior@{repo}/handoff/v1/{sha}/{run}/{attempt}/'
 
 
@@ -229,7 +227,12 @@ def transfer(env, folder):
             continue
         if op not in ('get', 'archive', 'stage'):
             raise ValueError('invalid_handoff_operation')
-        result = aws('get-object', '--key', key, '--checksum-mode', 'ENABLED', str(archive))
+        try:
+            result = aws('get-object', '--key', key, '--checksum-mode', 'ENABLED', str(archive))
+        except subprocess.CalledProcessError as error:
+            if (group or name not in REUSABLE_ARCHIVES) and b'NoSuchKey' in (error.stderr or b''):
+                raise ValueError('incomplete attempt: re-run all producer jobs together') from None
+            raise
         sha = checksum(archive)
         if not (
             result.get('ChecksumSHA256') == base64.b64encode(sha).decode()
@@ -244,8 +247,7 @@ def transfer(env, folder):
             env['HANDOFF_DIGEST']
             or op == 'archive'
             or name.startswith('verified-windows-')
-            or name in ('development-release', 'apple-stapled-bundle', 'detector')
-            or (name == 'release' and (env.get('SOURCE_RUN') or env['GITHUB_RUN_ID']) == env['GITHUB_RUN_ID'])
+            or name == 'apple-stapled-bundle'
         ):
             if sha.hex() != env['HANDOFF_DIGEST']:
                 raise ValueError('archive_digest_mismatch')

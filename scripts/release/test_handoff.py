@@ -6,6 +6,7 @@ import hashlib
 import json
 import io
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -62,14 +63,14 @@ class HandoffTests(unittest.TestCase):
         (key,) = self.objects
         content, encoded = self.objects[key]
         self.assertEqual(key, f'savior@42/handoff/v1/{"a" * 40}/3/2/release.zip')
-        options = dict(HANDOFF_OPERATION='get', HANDOFF_PATH='out')
+        options = dict(HANDOFF_OPERATION='get', HANDOFF_PATH='out', SOURCE_ATTEMPT='2')
         with self.assertRaises(ValueError):
             self.invoke(**options, HANDOFF_DIGEST='b' * 64)
-        with self.assertRaises(KeyError):
-            self.invoke(**options, GITHUB_RUN_ATTEMPT='3')
+        with self.assertRaisesRegex(ValueError, 'invalid_producer_attempt'):
+            self.invoke(**(options | {'SOURCE_ATTEMPT': ''}), HANDOFF_DIGEST=base64.b64decode(encoded).hex())
         self.objects[key] = content + b'changed', encoded
         with self.assertRaises(ValueError):
-            self.invoke(**options)
+            self.invoke(**options, HANDOFF_DIGEST=base64.b64decode(encoded).hex())
         self.objects[key] = content, encoded
         self.invoke(**options, HANDOFF_DIGEST=base64.b64decode(encoded).hex())
         self.assertEqual(Path('out/demo').read_text(), 'abc')
@@ -92,10 +93,35 @@ class HandoffTests(unittest.TestCase):
                 self.invoke(**options)
                 self.assertEqual(Path('out', name, 'demo').read_text(), name)
 
+    def test_scheduled_compatibility_can_read_only_the_qualified_release(self):
+        Path('stage').mkdir()
+        Path('stage/demo').write_text('qualified')
+        self.invoke()
+        options = dict(GITHUB_RUN_ID='9', GITHUB_RUN_ATTEMPT='1', SOURCE_RUN='3', SOURCE_ATTEMPT='2',
+                       HANDOFF_OPERATION='get', HANDOFF_PATH='out')
+        for change in ({'HANDOFF_NAME': 'detector'}, {'SOURCE_ATTEMPT': ''}, {'GITHUB_REF': 'refs/tags/v1.0.0'}):
+            with self.assertRaisesRegex(ValueError, 'cross_run_handoff_denied'):
+                self.invoke(**(options | change))
+        self.invoke(**options)
+        self.assertEqual(Path('out/demo').read_text(), 'qualified')
+
+    def test_mixed_native_and_matrix_attempts_stop_before_signing(self):
+        with patch.object(store, 'aws') as transfer:
+            for operation, name, group in (('archive', 'darwin-arm64', ''), ('stage', 'linux-x64', ''),
+                                           ('get', 'verified-windows-1', ''), ('get', '', 'assessments')):
+                with self.assertRaisesRegex(ValueError, 'all producer jobs'):
+                    self.invoke(HANDOFF_OPERATION=operation, HANDOFF_NAME=name, HANDOFF_GROUP=group,
+                                HANDOFF_DIGEST='a' * 64, SOURCE_ATTEMPT='1')
+            transfer.assert_not_called()
+            transfer.side_effect = subprocess.CalledProcessError(254, 'aws', stderr=b'NoSuchKey')
+            with self.assertRaisesRegex(ValueError, 'incomplete attempt'):
+                self.invoke(HANDOFF_OPERATION='get', HANDOFF_NAME='', HANDOFF_GROUP='targets')
+            transfer.assert_called_once()
+
     def test_no_auth_and_unsafe_paths(self):
         with patch.object(store, 'aws', side_effect=PermissionError):
             with self.assertRaises(PermissionError):
-                self.invoke(HANDOFF_OPERATION='get')
+                self.invoke(HANDOFF_OPERATION='get', SOURCE_ATTEMPT='2', HANDOFF_DIGEST='a' * 64)
         for changes in (
             {'GITHUB_REF': 'refs/pull/12/merge'},
             {'GITHUB_REPOSITORY': 'other/savior'},
