@@ -19,6 +19,7 @@
   },
   "include": [
     "../hooks/register.tsx",
+    "../hooks/block_warning.ts",
     "../src/protocol.ts",
     "../tests/plugin.test.ts"
   ]
