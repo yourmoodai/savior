@@ -1,6 +1,7 @@
 const deadline_ms = 10 * 60_000;
 const turn_limit = 32;
 export const packet_limit = 512 * 1024; // 512 KiB of serialized evidence.
+export const opening_target = packet_limit - 128 * 1024; // Leave 128 KiB for follow-up evidence.
 
 export function review_budget(progress, now = () => performance.now()) {
   const start = now();
@@ -13,8 +14,10 @@ export function review_budget(progress, now = () => performance.now()) {
     return ms;
   }
   function admit(count) {
-    if (!Number.isSafeInteger(count) || count < 1 || turns + count > turn_limit)
+    if (!Number.isSafeInteger(count) || count < 1 || turns + count > turn_limit) {
+      progress(`review stopped: ${turns} turns used, ${count} needed, ${turn_limit} available in total`);
       throw Error('review incomplete: plan exceeds 32 provider turns');
+    }
     remaining();
   }
   function reserve(count, bytes) {
