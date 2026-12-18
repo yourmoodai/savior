@@ -241,7 +241,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
     def test_only_tag_events_can_enter_production_workflow(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         triggers = workflow.split("on:\n", 1)[1].split("concurrency:", 1)[0]
-        self.assertEqual(triggers, "  push:\n    tags: ['v*', '!v*-dev.*']\n")
+        self.assertEqual(triggers, "  push:\n    tags: ['v*', '!v*-dev.*', '!v*-beta.*']\n")
 
     def test_qualification_cannot_publish_or_receive_production_credentials(self):
         workflow = (ROOT / ".github/workflows/qualification.yml").read_text()

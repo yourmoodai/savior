@@ -62,12 +62,16 @@ runs:
       run: python scripts/release/measure.py begin rust_restore
       shell: bash
     - name: restore rust dependencies
+      if: github.ref == 'refs/heads/main'
       id: rust_cache
-      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
       with:
-        shared-key: native-${{ inputs.runner_label }}-${{ runner.arch }}
-        save-if: ${{ env.VALIDATION_TEST == '' && github.workflow != 'pr validation' }}
-        cache-on-failure: true
+        bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+        aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+        role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+        scope: repo
+        key: rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        path: ~/.cargo/registry/cache
     - name: finish rust cache measurement
       run: python scripts/release/measure.py end rust_restore
       shell: bash
@@ -89,12 +93,14 @@ runs:
     - name: start detector cache measurement
       run: python scripts/release/measure.py begin detector_cache
       shell: bash
-    - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
+    - uses: ./.github/actions/handoff
       with:
-        input-name: detector
+        operation: get
+        name: detector
         path: .cache/models/mudes-en-base
-        artifact-id: ${{ inputs.detector_id }}
         digest: ${{ inputs.detector_digest }}
+    - shell: bash
+      run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
     - name: finish detector cache measurement
       run: python scripts/release/measure.py end detector_cache
       shell: bash
@@ -115,13 +121,18 @@ runs:
       run: python scripts/release/measure.py run detector_evaluation npm run eval:local
       shell: bash
     - name: restore pinned node runtime archive
+      if: github.ref == 'refs/heads/main'
       id: node_archive
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
       with:
+        bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+        aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+        role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+        scope: repo
+        key: release-node-v1-${{ inputs.target }}-${{ hashFiles('scripts/release/package.py') }}
         path: |
           .cache/node-v*.tar.gz
           .cache/node-v*.zip
-        key: release-node-v1-${{ inputs.target }}-${{ hashFiles('scripts/release/package.py') }}
     - if: inputs.runner_label == 'ubuntu-24.04'
       run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
       shell: bash
@@ -147,19 +158,22 @@ runs:
       run: node scripts/test-bootstrap-runtime.mjs --stage
     - name: save verified node runtime archive
       if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && env.VALIDATION_TEST == '' && steps.node_archive.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: yourmoodai/artifact-store-action/save@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
       with:
+        bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+        aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+        role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+        scope: repo
+        key: release-node-v1-${{ inputs.target }}-${{ hashFiles('scripts/release/package.py') }}
         path: |
           .cache/node-v*.tar.gz
           .cache/node-v*.zip
-        key: ${{ steps.node_archive.outputs.cache-primary-key }}
     - if: inputs.upload_stage == 'true'
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      uses: ./.github/actions/handoff
       with:
+        operation: put
         name: ${{ inputs.target }}
         path: .cache/part
-        retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 30 || 7 }}
-        if-no-files-found: error
     - name: summarize cache measurements
       if: always()
       continue-on-error: true

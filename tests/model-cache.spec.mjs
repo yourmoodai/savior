@@ -12,8 +12,7 @@ test('every hosted detector consumer verifies the producing artifact', async () 
   for (const path of ['actions/release-build/action', ...['release', 'benchmarks', 'compatibility',
     'development-release', 'verify'].map(name => 'workflows/' + name)]) {
     const yaml = await readFile(new URL('../.github/' + path + '.yml', import.meta.url), 'utf8');
-    assert.match(yaml, /uses: yourmoodai\/\.github\/actions\/verified-input@[a-f0-9]{40}/);
-    assert.match(yaml, /input-name: detector/);
-    assert.match(yaml, /path: \.cache\/models\/mudes-en-base/);
+    const readers = yaml.match(/operation: get\s+name: detector\s+path: \.cache\/models\/mudes-en-base\s+digest: [^\n]+\s+- shell: bash\s+run: python3 bin\/ci\.py cache verify detector \.cache\/models\/mudes-en-base/g);
+    assert.equal(readers?.length, path.endsWith('/development-release') ? 2 : 1, path);
   }
 });

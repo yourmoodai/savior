@@ -200,10 +200,12 @@ test('every protected release job depends on the shared version gate', () => {
 test('Apple rehearsal signs only a new main dispatch and isolates offline acceptance', () => {
   const source = readFileSync(new URL('../.github/workflows/apple-rehearsal.yml', import.meta.url), 'utf8');
   const {on, permissions, jobs} = load(source);
-  assert.equal(on, 'workflow_dispatch');
+  assert.equal(on.workflow_dispatch.inputs.operation.default, 'checks');
   assert.deepEqual(permissions, {contents: 'read', actions: 'read'});
   assert.doesNotMatch(source, /contents: write|publish\.py|SAVIOR_(RELEASE|WINDOWS|AZURE)/);
-  assert.equal(jobs.sign.if, "github.ref == 'refs/heads/main' && github.run_attempt == 1");
+  assert.equal(jobs.sign.if, jobs.detector.if);
+  assert.match(jobs.detector.if, /github.ref == 'refs\/heads\/main'/);
+  assert.match(jobs.detector.if, /github.run_attempt == 1/);
   assert.equal(jobs.sign.environment, 'apple-rehearsal');
   assert.equal(jobs.sign.needs, 'build');
   assert.equal(jobs.build.uses, './.github/workflows/native-stage.yml');
@@ -218,4 +220,48 @@ test('Apple rehearsal signs only a new main dispatch and isolates offline accept
   assert.ok(jobs.sign.steps.includes(sensitive[0]));
   assert.deepEqual(Object.keys(sensitive[0].env).filter(key => key.endsWith('_BASE64')).sort(),
     ['SAVIOR_APPLE_API_BASE64', 'SAVIOR_APPLE_P12_BASE64', 'SAVIOR_APPLE_PASSWORD_BASE64']);
+});
+
+test('checks precede every online rehearsal and beta tags cannot publish', () => {
+  const workflow = name => load(readFileSync('.github/workflows/'+name+'.yml','utf8'));
+  for (const [file,entry] of [['apple-rehearsal','detector'],['windows-handoff-rehearsal','windows'],['windows-signing-canary','sign']]) {
+    const {on,jobs} = workflow(file);
+    assert.equal(on.workflow_dispatch.inputs.operation.default,'checks');
+    assert.equal(jobs[entry].needs,'checks');
+    assert.match(jobs[entry].if,/inputs.operation == '/);
+    assert.match(jobs[entry].if,/github.sha == vars.SAVIOR_REHEARSAL_REVISION/);
+    assert.equal(jobs.checks.uses,'./.github/workflows/beta-checks.yml');
+  }
+  const beta = workflow('beta-checks');
+  assert.deepEqual(beta.on.push.tags,['v*-beta.*']);
+  assert.deepEqual(beta.permissions,{contents:'read'});
+  assert.doesNotMatch(JSON.stringify(beta.jobs),/secrets\.|environment|id-token|actions\/handoff|upload-artifact|artifact-store-action|publish\.py/);
+  assert.ok(workflow('release').on.push.tags.includes('!v*-beta.*'));
+});
+
+test('composite steps cannot move intermediate files back into GitHub storage', () => {
+  for (const action of ['actions/cache', 'actions/cache/save', 'actions/download-artifact',
+    'actions/upload-artifact', 'Swatinem/rust-cache', 'yourmoodai/.github/actions/verified-input']) {
+    const docs = documents();
+    docs['.github/actions/example/action.yml'].runs.steps = [{uses:action+'@'+'a'.repeat(40)}];
+    assert.throws(() => policy.validate(docs,dependabot,'1.99.1'), /intermediate storage forbidden/);
+  }
+});
+
+test('release signing and publishing consume the exact measured archives', () => {
+  const jobs = file => load(readFileSync('.github/workflows/'+file+'.yml','utf8')).jobs;
+  const transfers = job => job.steps.filter(s => s.uses === './.github/actions/handoff').map(s => s.with);
+  const release = jobs('release');
+  for (const name of ['linux-x64','linux-arm64','darwin-arm64']) {
+    const input = transfers(release.package).find(s => s.name === name);
+    assert.equal(input.operation, 'stage');
+    assert.equal(input.digest, '${{ needs.build.outputs.'+name+' }}');
+    assert.ok(input.evidence.includes('native-evidence-'+name));
+  }
+  const windows = transfers(jobs('verify-windows-stage').verify).find(s => s.name === 'win32-x64');
+  assert.equal(windows.operation, 'stage');
+  assert.equal(windows.digest, '${{ inputs.native_evidence_sha256 }}');
+  for (const job of [release.installed,release.publish]) {
+    assert.equal(transfers(job).find(s => s.name === 'release').digest, '${{ needs.package.outputs.artifact-digest }}');
+  }
 });

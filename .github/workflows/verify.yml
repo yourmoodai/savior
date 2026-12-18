@@ -71,6 +71,9 @@ jobs:
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
+      - name: restrict cloud-backed validation to the reviewed main revision
+        if: inputs.test_sha != '' && inputs.test_sha != github.sha
+        run: echo 'use unprivileged PR validation for proposed code' >&2 && exit 1
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
           revision: ${{ inputs.test_sha || github.sha }}
@@ -96,6 +99,10 @@ jobs:
     with:
       revision: ${{ inputs.test_sha || github.sha }}
   security:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     if: inputs.windows_transport_only != true && needs.context.outputs.deploy_only != 'true'
     needs: context
     uses: ./.github/workflows/security.yml
@@ -140,6 +147,10 @@ jobs:
       slot: verify
       revision: ${{ inputs.test_sha || github.sha }}
   coreml:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     if: inputs.windows_transport_only != true && needs.context.outputs.native_required == 'true'
     timeout-minutes: 30
     needs: [context, detector]
@@ -157,21 +168,26 @@ jobs:
           python-version: '3.12.16'
       - name: restore rust dependencies
         id: rust_cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
         with:
-          shared-key: coreml-macos-15-${{ runner.arch }}
-          save-if: ${{ inputs.test_sha == '' }}
-          cache-on-failure: true
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+          scope: repo
+          key: rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          path: ~/.cargo/registry/cache
       - name: native build
         run: cargo clippy --locked -p savior --features coreml --all-targets -- -D warnings
       - run: cargo test --locked -p savior --features coreml
       - run: uv run --python 3.12 --with-requirements scripts/requirements-coreml.txt python -m unittest discover -s scripts -p test_coreml_export.py
-      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
+      - uses: ./.github/actions/handoff
         with:
-          input-name: detector
+          operation: get
+          name: detector
           path: .cache/models/mudes-en-base
-          artifact-id: ${{ needs.detector.outputs.artifact-id }}
           digest: ${{ needs.detector.outputs.artifact-digest }}
+      - shell: bash
+        run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
       - run: |
           uv run --python 3.12 --with-requirements scripts/requirements-coreml.txt scripts/reference.py
           uv run --python 3.12 --with-requirements scripts/requirements-coreml.txt scripts/export-coreml.py --fixed-batch 1 --output .cache/security/coreml-export
@@ -232,10 +248,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.13.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: native-windows-2022-${{ runner.arch }}
-          save-if: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: cargo build --locked --release -p savior-review --features judge
       - run: cargo test --locked -p savior-review --features judge windows::transport_tests

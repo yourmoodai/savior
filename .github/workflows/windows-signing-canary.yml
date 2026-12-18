@@ -1,10 +1,22 @@
 name: windows signing canary
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        description: Run offline checks or request protected signing
+        default: checks
+        options: [checks, sign-canary]
 permissions:
   contents: read
 jobs:
+  checks:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/beta-checks.yml
   sign:
-    if: github.ref == format('refs/tags/windows-signing-canary-{0}', github.sha)
+    needs: checks
+    if: inputs.operation == 'sign-canary' && github.sha == vars.SAVIOR_REHEARSAL_REVISION && github.run_attempt == 1 && github.ref == format('refs/tags/windows-signing-canary-{0}', github.sha)
     runs-on: windows-2022
     environment: release
     timeout-minutes: 60

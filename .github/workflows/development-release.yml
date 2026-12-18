@@ -36,6 +36,10 @@ jobs:
       slot: development-release
       revision: ${{ github.sha }}
   build:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: [gate, detector]
     timeout-minutes: 90
     strategy:
@@ -63,11 +67,16 @@ jobs:
           target: ${{ matrix.target }}
           runner_label: ${{ matrix.os }}
   package:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: [build, detector]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       key_sha256: ${{ steps.identity.outputs.key_sha256 }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     steps:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
@@ -79,26 +88,29 @@ jobs:
       - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
-          pattern: '{darwin-arm64,linux-x64,linux-arm64,win32-x64}'
+          operation: get
+          group: targets
           path: .cache/parts
       - run: python3 scripts/release/package.py assemble .cache/parts .cache/release/plugin --development
         env:
           SAVIOR_RELEASE_SIGNING_KEY: ''
-      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
+      - uses: ./.github/actions/handoff
         with:
-          input-name: detector
+          operation: get
+          name: detector
           path: .cache/models/mudes-en-base
-          artifact-id: ${{ needs.detector.outputs.artifact-id }}
           digest: ${{ needs.detector.outputs.artifact-digest }}
+      - shell: bash
+        run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
       - id: identity
         run: python3 scripts/release/development.py models
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - id: upload
+        uses: ./.github/actions/handoff
         with:
+          operation: put
           name: development-release
-          retention-days: 30
-          if-no-files-found: error
           path: |
             .cache/release/*.zip
             .cache/release/*.json
@@ -108,6 +120,10 @@ jobs:
             .cache/release/runtime-*
             .cache/release/model-*
   packaged:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: [package, detector]
     timeout-minutes: 100
     strategy:
@@ -130,31 +146,36 @@ jobs:
       - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
+          operation: get
           name: development-release
+          digest: ${{ needs.package.outputs.artifact-digest }}
           path: .cache/release
       - run: python3 scripts/release/development.py verify
       - run: python3 scripts/release/smoke.py .cache/release
       - run: npm ci --prefix tools/host --no-audit --no-fund
-      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
+      - uses: ./.github/actions/handoff
         with:
-          input-name: detector
+          operation: get
+          name: detector
           path: .cache/models/mudes-en-base
-          artifact-id: ${{ needs.detector.outputs.artifact-id }}
           digest: ${{ needs.detector.outputs.artifact-digest }}
+      - shell: bash
+        run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
       - run: python3 scripts/release/host_gate.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: ./.github/actions/handoff
         if: always()
         with:
+          operation: put
           name: development-packaged-${{ matrix.os }}
           path: .cache/release/interception
-          if-no-files-found: warn
   publish:
     needs: [package, packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
+      id-token: write
       actions: read
       contents: write
     env:
@@ -171,12 +192,18 @@ jobs:
       - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
+          operation: get
           name: development-release
+          digest: ${{ needs.package.outputs.artifact-digest }}
           path: .cache/release
       - run: python3 scripts/release/development.py publish
   public-install:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: [package, publish]
     timeout-minutes: 45
     strategy:
@@ -197,15 +224,17 @@ jobs:
       - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
         with:
           python-version: '3.12.16'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
+          operation: get
           name: development-release
+          digest: ${{ needs.package.outputs.artifact-digest }}
           path: .cache/release
       - run: npm ci --prefix tools/host --no-audit --no-fund
       - run: python3 scripts/release/public_install.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: ./.github/actions/handoff
         if: always()
         with:
+          operation: put
           name: development-public-install-${{ matrix.os }}
           path: .cache/public-install
-          if-no-files-found: warn

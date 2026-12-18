@@ -18,7 +18,7 @@ def main():
     latest = pull_request_run(event_name, event)
     if sys.argv[1:] == ['plan']:
         candidate_run = os.environ['GITHUB_RUN_ID']
-        assessment_run = ''
+        candidate_attempt = os.environ['GITHUB_RUN_ATTEMPT']
         if os.environ['GITHUB_EVENT_NAME'] in ('schedule', 'workflow_dispatch') and os.environ.get('COMPATIBILITY_STANDALONE') == 'true':
             repository = os.environ['GITHUB_REPOSITORY']
             branch = os.environ['DEFAULT_BRANCH']
@@ -30,15 +30,13 @@ def main():
             if not matching:
                 raise SystemExit('no qualified candidate at this revision; run release qualification first')
             candidate_run = str(matching[0]['id'])
-            # A manual qualification may test a pull request under the default workflow.
-            if matching[0]['event'] == 'push':
-                assessment_run = candidate_run
+            candidate_attempt = str(matching[0]['run_attempt'])
         subprocess.run(['node', 'scripts/release/compatibility-inventory.mjs', 'latest' if latest else 'discover',
                         '.cache/compatibility/inventory.json'], check=True)
         matrix = subprocess.check_output(['node', 'scripts/release/compatibility-inventory.mjs', 'matrix',
                                           '.cache/compatibility/inventory.json'], text=True).strip()
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-            output.write(f'matrix={matrix}\ncandidate_run={candidate_run}\nassessment_run={assessment_run}\n')
+            output.write(f'matrix={matrix}\ncandidate_run={candidate_run}\ncandidate_attempt={candidate_attempt}\n')
     elif sys.argv[1:] == ['report']:
         inventory = json.loads(Path('.cache/compatibility/inventory.json').read_text())
         if (inventory.get('selection') == 'latest') != latest:

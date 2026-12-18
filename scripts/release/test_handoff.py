@@ -1,0 +1,146 @@
+"""Offline contract tests for the S3 composite."""
+
+import base64
+from contextlib import chdir
+import importlib.util
+import hashlib
+import json
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+spec = importlib.util.spec_from_file_location(
+    'transfer', Path(__file__).resolve().parents[2] / '.github/actions/handoff/transfer.py'
+)
+store = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(store)
+
+
+class HandoffTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        self.enterContext(chdir(root))
+        self.env = dict(
+            GITHUB_REPOSITORY='yourmoodai/savior',
+            GITHUB_REPOSITORY_ID='42',
+            GITHUB_SHA='a' * 40,
+            GITHUB_REF='refs/heads/main',
+            GITHUB_RUN_ID='3',
+            GITHUB_RUN_ATTEMPT='2',
+            GITHUB_OUTPUT=str(root / 'output'),
+            HANDOFF_OPERATION='put',
+            HANDOFF_NAME='release',
+            HANDOFF_PATH='stage',
+            HANDOFF_GROUP='',
+            HANDOFF_DIGEST='',
+        )
+        self.objects = {}
+        self.enterContext(patch.object(store, 'aws', side_effect=self.aws))
+
+    def aws(self, command, *args):
+        key = args[1]
+        if command == 'put-object':
+            self.assertEqual(args[4:6], ('--if-none-match', '*'))
+            if key in self.objects:
+                raise ValueError('collision')
+            self.objects[key] = Path(args[3]).read_bytes(), args[-1]
+        else:
+            self.assertEqual(command, 'get-object')
+            Path(args[-1]).write_bytes(self.objects[key][0])
+        return dict(ChecksumSHA256=self.objects[key][1], ServerSideEncryption='aws:kms')
+
+    def invoke(self, **options):
+        with tempfile.TemporaryDirectory() as folder:
+            store.transfer({**self.env, **options}, Path(folder))
+
+    def test_write_once_exact_read_and_digest(self):
+        Path('stage').mkdir()
+        Path('stage/demo').write_text('abc')
+        self.invoke()
+        with self.assertRaisesRegex(ValueError, 'collision'):
+            self.invoke()
+        (key,) = self.objects
+        content, encoded = self.objects[key]
+        self.assertEqual(key, f'savior@42/handoff/v1/{"a" * 40}/3/2/release.zip')
+        options = dict(HANDOFF_OPERATION='get', HANDOFF_PATH='out')
+        with self.assertRaises(ValueError):
+            self.invoke(**options, HANDOFF_DIGEST='b' * 64)
+        with self.assertRaises(KeyError):
+            self.invoke(**options, GITHUB_RUN_ATTEMPT='3')
+        self.objects[key] = content + b'changed', encoded
+        with self.assertRaises(ValueError):
+            self.invoke(**options)
+        self.objects[key] = content, encoded
+        self.invoke(**options, HANDOFF_DIGEST=base64.b64decode(encoded).hex())
+        self.assertEqual(Path('out/demo').read_text(), 'abc')
+
+    def test_no_auth_and_unsafe_paths(self):
+        with patch.object(store, 'aws', side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                self.invoke(HANDOFF_OPERATION='get')
+        for changes in (
+            {'GITHUB_REF': 'refs/pull/12/merge'},
+            {'GITHUB_REPOSITORY': 'other/savior'},
+            {'SOURCE_RUN': '5'},
+            {'HANDOFF_NAME': '../escape'},
+            {'GITHUB_SHA': 'main'},
+        ):
+            with self.assertRaises(ValueError):
+                self.invoke(**changes)
+        for name in ('../out', '/absolute', 'a\\b', 'C:/x'):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, 'w') as z:
+                z.writestr(name, b'rejected')
+            with self.assertRaises(ValueError):
+                store.unpack(data, Path('out'))
+
+    def test_group_names_are_exact(self):
+        for group in ('targets', 'acceptance', 'evidence'):
+            names = store.objects({**self.env, 'HANDOFF_GROUP': group})
+            self.assertEqual(len(set(names)), 4)
+            self.assertFalse(any('*' in name for name in names))
+
+    def test_stage_is_bound_to_the_independently_measured_archive(self):
+        Path('stage').mkdir()
+        Path('stage/app').write_text('original')
+        self.invoke(HANDOFF_NAME='linux-x64')
+        (key,) = self.objects
+        content, encoded = self.objects[key]
+        record = dict(
+            schema=1,
+            repository='yourmoodai/savior',
+            repository_id=42,
+            run_id=3,
+            attempt=2,
+            target='linux-x64',
+            revision='a' * 40,
+            archive={'sha256': base64.b64decode(encoded).hex()},
+        )
+        evidence = Path('record.json')
+        evidence.write_text(json.dumps(record))
+        options = dict(
+            HANDOFF_OPERATION='stage',
+            HANDOFF_PATH='out',
+            HANDOFF_NAME='linux-x64',
+            HANDOFF_DIGEST=store.checksum(evidence).hex(),
+            HANDOFF_EVIDENCE=str(evidence),
+        )
+        data = content + b'changed'
+        self.objects[key] = data, base64.b64encode(hashlib.sha256(data).digest()).decode()
+        with self.assertRaises(ValueError):
+            self.invoke(**options)
+        self.objects[key] = content, encoded
+        evidence.write_text(json.dumps(record | {'attempt': 1}))
+        with self.assertRaises(ValueError):
+            self.invoke(**options)
+        with self.assertRaises(ValueError):
+            self.invoke(**(options | {'HANDOFF_DIGEST': store.checksum(evidence).hex()}))
+        self.assertFalse(Path('out').exists())
+        evidence.write_text(json.dumps(record))
+        self.invoke(**options)
+        self.assertEqual(Path('out/app').read_text(), 'original')

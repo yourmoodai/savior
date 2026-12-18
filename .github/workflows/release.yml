@@ -3,7 +3,7 @@ run-name: >-
   Publish release ${{ github.ref_name }} · Open the ark
 on:
   push:
-    tags: ['v*', '!v*-dev.*']
+    tags: ['v*', '!v*-dev.*', '!v*-beta.*']
 concurrency:
   group: production-release
   cancel-in-progress: false
@@ -27,6 +27,10 @@ jobs:
       slot: release
       revision: ${{ github.sha }}
   build:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: [gate, detector]
     strategy:
       fail-fast: false
@@ -64,6 +68,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: release
     permissions:
+      id-token: write
       actions: read
       contents: read
     env:
@@ -77,29 +82,39 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-          cache: npm
       - name: require exact Windows verification outputs
         run: '[[ $WINDOWS_ARTIFACT_ID =~ ^[1-9][0-9]*$ && $WINDOWS_RECORD_SHA256 =~ ^[a-f0-9]{64}$ ]]'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
-          pattern: native-evidence-*-${{ github.run_attempt }}
+          operation: get
+          group: evidence
           path: .cache/native-evidence
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
+          operation: stage
           name: linux-x64
+          evidence: .cache/native-evidence/native-evidence-linux-x64-${{ github.run_attempt }}/native-evidence.json
+          digest: ${{ needs.build.outputs.linux-x64 }}
           path: .cache/parts/linux-x64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
+          operation: stage
           name: linux-arm64
+          evidence: .cache/native-evidence/native-evidence-linux-arm64-${{ github.run_attempt }}/native-evidence.json
+          digest: ${{ needs.build.outputs.linux-arm64 }}
           path: .cache/parts/linux-arm64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
+          operation: stage
           name: darwin-arm64
+          evidence: .cache/native-evidence/native-evidence-darwin-arm64-${{ github.run_attempt }}/native-evidence.json
+          digest: ${{ needs.build.outputs.darwin-arm64 }}
           path: .cache/parts/darwin-arm64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/handoff
         with:
-          artifact-ids: ${{ needs.windows.outputs.artifact_id }}
-          merge-multiple: true
+          operation: get
+          name: verified-windows-${{ github.run_attempt }}
+          digest: ${{ needs.windows.outputs.archive_sha256 }}
           path: .cache/windows-handoff
       - run: mv -T .cache/windows-handoff/stage .cache/parts/win32-x64
       - run: docker build -f scripts/release/Dockerfile -t savior-release-tools .
@@ -113,11 +128,10 @@ jobs:
           SAVIOR_MANIFEST_PRIVATE_BASE64: ${{ secrets.SAVIOR_MANIFEST_PRIVATE_BASE64 }}
           SAVIOR_MANIFEST_PUBLIC_BASE64: ${{ secrets.SAVIOR_MANIFEST_PUBLIC_BASE64 }}
       - id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/handoff
         with:
+          operation: put
           name: release
-          retention-days: 30
-          if-no-files-found: error
           path: |
             .cache/release/*.zip
             .cache/release/marketplace.json
@@ -126,25 +140,41 @@ jobs:
             .cache/release/release-public.pem
             .cache/release/release-envelope.*
   installed:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: package
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
-    uses: yourmoodai/.github/.github/workflows/release.yml@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
-    with:
-      revision: ${{ github.sha }}
-      runner: ${{ matrix.os }}
-      suite: installed-native
-      python-version: '3.12.16'
-      artifact-id: ${{ needs.package.outputs.artifact-id }}
-      artifact-digest: ${{ needs.package.outputs.artifact-digest }}
-      download-path: .cache/release
-      configuration: >-
-        ${{ format('[{0},{1}]', toJSON(vars.SAVIOR_RELEASE_CONFIG), toJSON(vars.SAVIOR_RELEASE_PUBLIC_KEY)) }}
-      upload-name: acceptance-${{ matrix.os }}
-      upload-path: .cache/release/acceptance-*.json
-      retention-days: 30
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    steps:
+      - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
+        with:
+          revision: ${{ github.sha }}
+          fetch-depth: '0'
+      - uses: yourmoodai/.github/actions/setup-python@d9540e53aa5e00922d4ad937ed0aa888dce15490
+        with:
+          python-version: '3.12.16'
+      - uses: ./.github/actions/handoff
+        with:
+          operation: get
+          name: release
+          digest: ${{ needs.package.outputs.artifact-digest }}
+          path: .cache/release
+      - shell: bash
+        run: python3 bin/ci.py release installed-native
+        env:
+          CI_RELEASE_CONFIGURATION: >-
+            ${{ format('[{0},{1}]', toJSON(vars.SAVIOR_RELEASE_CONFIG), toJSON(vars.SAVIOR_RELEASE_PUBLIC_KEY)) }}
+      - uses: ./.github/actions/handoff
+        with:
+          operation: put
+          name: acceptance-${{ matrix.os }}
+          path: .cache/release/acceptance-*.json
   compatibility:
     needs: [package, detector]
     permissions:
@@ -153,15 +183,17 @@ jobs:
       id-token: write
     uses: ./.github/workflows/compatibility.yml
     with:
+      release_digest: ${{ needs.package.outputs.artifact-digest }}
       detector_id: ${{ needs.detector.outputs.artifact-id }}
       detector_digest: ${{ needs.detector.outputs.artifact-digest }}
   publish:
     timeout-minutes: 15
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [installed, compatibility, detector]
+    needs: [installed, compatibility, detector, package]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
+      id-token: write
       contents: write
       actions: read
     steps:
@@ -169,31 +201,37 @@ jobs:
         with:
           revision: ${{ github.sha }}
           fetch-depth: '0'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/handoff
         with:
+          operation: get
           name: release
+          digest: ${{ needs.package.outputs.artifact-digest }}
           path: .cache/release
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-      - uses: yourmoodai/.github/actions/verified-input@ef1a3143e59bd878adf8c63fdbfed92ace774ebe
+      - uses: ./.github/actions/handoff
         with:
-          input-name: detector
+          operation: get
+          name: detector
           path: .cache/models/mudes-en-base
-          artifact-id: ${{ needs.detector.outputs.artifact-id }}
           digest: ${{ needs.detector.outputs.artifact-digest }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - shell: bash
+        run: python3 bin/ci.py cache verify detector .cache/models/mudes-en-base
+      - uses: ./.github/actions/handoff
         with:
-          pattern: acceptance-*
-          merge-multiple: true
+          operation: get
+          group: acceptance
           path: .cache/release
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/handoff
         with:
+          operation: get
           name: compatibility-inventory
           path: .cache/compatibility
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/handoff
         with:
-          pattern: compatibility-assessments-*
+          operation: get
+          group: assessments
           path: .cache/compatibility/assessments
       - name: publish immutable assets
         env:

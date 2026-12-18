@@ -13,6 +13,11 @@ permissions:
   contents: read
 jobs:
   audit:
+    if: inputs.test_sha == '' || inputs.test_sha == github.sha
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -44,9 +49,8 @@ jobs:
           docker build -f scripts/release/Dockerfile -t savior-release-tools .
       - run: python3 scripts/security-audit.py "${{ matrix.ecosystem }}"
       - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/handoff
         with:
+          operation: put
           name: security-${{ matrix.ecosystem }}
           path: .cache/security/current
-          if-no-files-found: error
-          retention-days: 7
