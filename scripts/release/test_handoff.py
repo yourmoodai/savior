@@ -2,7 +2,6 @@
 
 import base64
 from contextlib import chdir
-import importlib.util
 import hashlib
 import json
 import io
@@ -12,11 +11,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-spec = importlib.util.spec_from_file_location(
-    'transfer', Path(__file__).resolve().parents[2] / '.github/actions/handoff/transfer.py'
-)
-store = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(store)
+import handoff as store
 
 
 class HandoffTests(unittest.TestCase):

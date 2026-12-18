@@ -32,7 +32,6 @@ runs:
     - id: transfer
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
       env:
-        TRANSFER_ACTION: ${{ github.action_path }}
         HANDOFF_OPERATION: ${{ inputs.operation }}
         HANDOFF_NAME: ${{ inputs.name }}
         HANDOFF_GROUP: ${{ inputs.group }}
@@ -48,7 +47,7 @@ runs:
         script: |
           const fs = require('node:fs');
           const path = require('node:path');
-          const {HANDOFF_ROLE, HANDOFF_BUCKET, AWS_REGION, RUNNER_TEMP, TRANSFER_ACTION} = process.env;
+          const {HANDOFF_ROLE, HANDOFF_BUCKET, AWS_REGION, RUNNER_TEMP, GITHUB_WORKSPACE} = process.env;
           if (!HANDOFF_ROLE || !HANDOFF_BUCKET || !AWS_REGION) throw Error('missing handoff configuration');
           const dir = fs.mkdtempSync(path.join(RUNNER_TEMP, 'savior-oidc-'));
           try {
@@ -57,7 +56,7 @@ runs:
             const env = {...process.env, AWS_WEB_IDENTITY_TOKEN_FILE:file, AWS_ROLE_ARN:HANDOFF_ROLE,
               AWS_ROLE_SESSION_NAME:'savior-'+context.runId, AWS_EC2_METADATA_DISABLED:'true'};
             for (const key of ['AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN','AWS_PROFILE']) delete env[key];
-            await exec.exec('python3', ['-I', path.join(TRANSFER_ACTION, 'transfer.py')], {env});
+            await exec.exec('python3', ['-I', path.join(GITHUB_WORKSPACE, 'scripts', 'release', 'handoff.py')], {env});
           } finally {
             fs.rmSync(dir, {recursive:true,force:true});
           }

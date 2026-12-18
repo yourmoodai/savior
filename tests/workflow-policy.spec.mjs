@@ -235,6 +235,8 @@ test('checks precede every online rehearsal and beta tags cannot publish', () =>
   const beta = workflow('beta-checks');
   assert.deepEqual(beta.on.push.tags,['v*-beta.*']);
   assert.deepEqual(beta.permissions,{contents:'read'});
+  assert.deepEqual(beta.on.pull_request.branches,['main']);
+  assert.equal(beta.jobs.samples.if, "github.event_name != 'pull_request'");
   assert.doesNotMatch(JSON.stringify(beta.jobs),/secrets\.|environment|id-token|actions\/handoff|upload-artifact|artifact-store-action|publish\.py/);
   assert.ok(workflow('release').on.push.tags.includes('!v*-beta.*'));
 });

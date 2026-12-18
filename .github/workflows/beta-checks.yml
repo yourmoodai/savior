@@ -2,6 +2,15 @@ name: Offline beta checks
 on:
   workflow_call:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/beta-checks.yml'
+      - '.github/workflows/*rehearsal.yml'
+      - '.github/workflows/windows-signing-canary.yml'
+      - '.github/actions/handoff/**'
+      - 'scripts/release/**'
+      - 'platforms/samples/**'
   push:
     tags: ['v*-beta.*']
 permissions:
@@ -24,6 +33,7 @@ jobs:
           python3 scripts/release/beta.py plan --route store --target all
           PYTHONPATH=scripts/release python3 -m unittest test_beta test_handoff test_apple_rehearsal test_windows_handoff
   samples:
+    if: github.event_name != 'pull_request'
     needs: checks
     strategy:
       fail-fast: false
