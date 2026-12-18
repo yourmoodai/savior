@@ -4,6 +4,10 @@ Date: 2026-12-04
 
 ## Status
 
+[ADR 24](0024-authorize-one-unfiltered-submission.md) permits a separately
+authorized plugin submission after installed-host qualification. It changes no
+edit semantics or latency qualification rules; automatic failures still block.
+
 Accepted as the first-release contract. Individual-word masking, contextual
 emotional neutralization, and the quality-of-service gate require implementation
 and qualification. This record does not promote a detector, select a rewrite

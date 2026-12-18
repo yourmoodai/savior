@@ -12,6 +12,16 @@ export class ClientCompatibility {
 
   reset() { this.pending = undefined; }
 
+  async authorize_send_once(version: () => Promise<{version: string}>): Promise<'qualified' | 'unqualified'> {
+    try {
+      const adapter = select_adapter((await version()).version);
+      // Qualification includes the consent API, draft lifecycle and receiver
+      // evidence on every platform advertised by this adapter.
+      if (adapter && ['composer_2_1_334', 'composer_2_1_337'].includes(adapter.id) && adapter.send_once === 'qualified') return 'qualified';
+    } catch {}
+    return 'unqualified';
+  }
+
   check(version: () => Promise<{version: string}>) {
     // A session keeps its selected API contract. Unknown clients never fall
     // through to a nearby version or a different adapter's hooks.

@@ -174,7 +174,10 @@ Claude; stop existing sessions before changing them.
 The original text exists in the host's prompt box and the local processing
 path. When Savior successfully processes a supported submission, its adapter
 passes on the rewritten text. A processing failure blocks that submission;
-there is no fallback that forwards the original.
+there is no automatic fallback that forwards the original. The plugin's
+separate `send original once` action requires explicit consent and installed-host
+qualification before activation. Gateway overrides remain unavailable.
+[Blocked-submission recovery](inspection.md#recover-a-blocked-submission).
 
 Savior's inference stays offline. Model and runtime downloads happen during
 setup. Savior does not log original prompts; full-text persistence requires

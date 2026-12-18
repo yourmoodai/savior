@@ -86,6 +86,6 @@ def observed_refusal(visible, status, code):
         # Only the final 502 from the pinned client includes this explanation.
         if status == 502 and not message[end:].startswith('. This is a server-side issue'):
             continue
-        if result == {'version': 1, 'status': 'blocked', 'code': code}:
+        if isinstance(result, dict) and (result.get('version'), result.get('status'), result.get('code')) == (1, 'blocked', code):
             return True
     return False

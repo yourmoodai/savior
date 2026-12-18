@@ -12,8 +12,24 @@ consent. Choose how much you want to see and whether to keep it.
 | `savior watch` in another terminal | New replacement events | No history |
 | Browser inspector | Live stages, exact diffs, and session statistics | Live text in memory; saved text requires separate opt-in |
 
-These views do not add the original wording to model context. A successful edit
+Viewing these pages does not add original wording to model context. A successful edit
 means local processing completed; it is not proof of provider receipt.
+
+## Recover a blocked submission
+
+`/savior` shows the latest processing refusal and, for an eligible text-only
+prompt, its original text in session memory. Fixed explanations distinguish
+protected-text conflicts, missing models, busy processing, timeouts, and invalid
+responses. They do not establish a sensitivity or policy violation.
+
+`send original once` is implemented but unavailable until installed-host
+qualification enables the adapter. On a qualified adapter, pressing it sends
+the displayed prompt immediately, unchanged, with the host's plugin attribution.
+Emotional privacy filtering is skipped for this submission. A different nonempty
+draft, another submission, cancellation, or session change invalidates the action.
+An empty composer after opening `/savior` is allowed. The action does not fill or
+clear the composer. It never retries automatically; check the conversation if
+delivery is uncertain. [Contract](adr/0024-authorize-one-unfiltered-submission.md).
 
 ## Live browser inspection
 

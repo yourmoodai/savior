@@ -3,16 +3,21 @@ import { read_result, max_text_bytes, max_output_bytes } from '../src/protocol';
 import { PersonalReview } from './review';
 import { Runtime } from './runtime';
 import { ClientCompatibility } from './compatibility';
+import { failure_reason, failure_recovery } from './failure';
+import { SendOnce } from './send_once';
 
 export const recover_submission: CatchHandler<Hook<'prompt.submit'>> = async (_host, event, next) => {
   if (next.called) return next(event);
-  return { drop: 'local replacement failed; check the draft and retry' };
+  return { drop: 'local filtering failed unexpectedly; nothing was sent; check the draft and retry' };
 };
 
 export function register(on: On) {
   const review = new PersonalReview();
   const runtime = new Runtime();
   const compatibility = new ClientCompatibility();
+  const send_once = new SendOnce();
+  let send_once_access: 'qualified' | 'unqualified' = 'unqualified';
+  let blocked_reason = '';
   let latest: { original: string; replacement: string } | null = null;
   let generation = 0;
   let submitted = 0;
@@ -25,7 +30,7 @@ export function register(on: On) {
       save: (enabled: boolean) => $.store.set('personal_review_enabled', enabled),
       invalidate: () => { $.ui.invalidate('ui.render'); },
     };
-    latest = null; generation += 1;
+    latest = null; generation += 1; send_once.reset(); blocked_reason = '';
     compatibility.reset();
     if (await compatibility.check(() => $.session.version())) {
       await runtime.start({plugin:{root:$.plugin.root},process:{run:(argv,init)=>$.process.run(argv,init)}});
@@ -44,11 +49,20 @@ export function register(on: On) {
       save: (enabled: boolean) => $.store.set('personal_review_enabled', enabled),
       invalidate: () => { $.ui.invalidate('ui.render'); },
     };
-    latest = null; generation += 1;
+    latest = null; generation += 1; send_once.reset(); blocked_reason = '';
     await review.end(host);
     return next(e);
   });
+  on('command.run', async ($, e, next) => {
+    if (e.command !== 'savior') { submitted += 1; send_once.reset(); blocked_reason = ''; }
+    return next(e);
+  });
+  on('turn.abort', async ($, e, next) => {
+    generation += 1; send_once.reset(); blocked_reason = '';
+    return next(e);
+  });
   on('command.run', { command: 'savior' }, async ($) => {
+    send_once_access = await compatibility.authorize_send_once(() => $.session.version());
     await $.ui.open({ id: 'savior', title: 'local replacement', focus: true, closeOnEscape: true });
     if (!runtime.ready && await compatibility.check(() => $.session.version())) { await runtime.start({plugin:{root:$.plugin.root},process:{run:(argv,init)=>$.process.run(argv,init)}}); $.ui.invalidate('ui.render'); }
     return {};
@@ -62,10 +76,19 @@ export function register(on: On) {
       invalidate: () => { $.ui.invalidate('ui.render'); },
     };
     // The host API calls input from the prompt box 'composer'.
-    if (e.origin.kind !== 'composer' || e.text.trimStart().startsWith('/')) return next(e);
-    if (!await compatibility.check(() => $.session.version())) return {drop:compatibility.status};
+    if (e.origin.kind !== 'composer') {
+      if (!(e.origin.kind === 'plugin' && e.origin.name === 'savior' && send_once.status === 'sending')) {
+        submitted += 1; send_once.reset(); blocked_reason = '';
+      }
+      return next(e);
+    }
+    if (/^\/savior\s*$/.test(e.text.trim())) return next(e);
+    send_once.reset(); blocked_reason = ''; latest = null;
     const current_generation = generation;
     const submission = ++submitted;
+    if (e.text.trimStart().startsWith('/')) return next(e);
+    if (!await compatibility.check(() => $.session.version())) return {drop:compatibility.status};
+    const session = await $.session.id();
     let trace_id: string | undefined;
     let observation_id: string | undefined;
     let history_generation: number | undefined;
@@ -81,7 +104,7 @@ export function register(on: On) {
       } catch { trace_warning = 'recording gap: submission outcome was not saved'; }
       if(trace_warning)$.ui.invalidate('ui.render');
     };
-    const drop = async (reason: string) => {
+    const drop = async (reason: string, recovery: 'send_once' | 'edit' = 'edit') => {
       const state = next.signal.aborted || generation !== current_generation ? 'cancelled' : 'blocked';
       if (!trace_id && runtime.ready && processing_started) {
         if (observation_id) {
@@ -93,30 +116,40 @@ export function register(on: On) {
         } catch {trace_warning='recording gap: failed submission was not saved';}
       }
       await disposition(state);
+      if (generation === current_generation && submission === submitted && !next.signal.aborted) {
+        blocked_reason = reason;
+        if (recovery === 'send_once' && !e.attachments?.length && e.text.trim() && new TextEncoder().encode(e.text).length <= max_text_bytes) {
+          send_once.offer({text: e.text, session, signal: next.signal});
+        }
+        $.ui.invalidate('ui.render');
+      }
       // The qualified host restores refused drafts. Filling here duplicates the
       // retry and can overwrite text entered while processing was in flight.
       return {drop:reason};
     };
-    if (!runtime.ready) return drop(runtime.status);
+    const failed = (code: string) => drop(`${failure_reason(code)}; nothing was sent; open /savior for details and recovery options`, failure_recovery(code));
+    if (!runtime.ready) return drop(`${runtime.status}; nothing was sent; open /savior for recovery options`, 'send_once');
     try {
       if (new TextEncoder().encode(e.text).length > max_text_bytes) return drop('input exceeds the local processing limit; edit and resubmit');
       processing_started = true;
       const result = await $.process.run([runtime.node, $.plugin.root + '/bridge/cli.mjs', 'rewrite'], {
         env: runtime.env, stdin: JSON.stringify({version:3,text:e.text,assess:review.consent.live}), timeoutMs: 45000,
       });
-      if (result.isStdoutTruncated === true) return drop('local replacement failed; check savior doctor and resubmit');
-      const answer = read_result(JSON.parse(result.stdout));
+      if (result.isStdoutTruncated === true) return failed('invalid_response');
+      let answer;
+      try { answer = read_result(JSON.parse(result.stdout)); }
+      catch { return failed('invalid_response'); }
       observation_id = answer.observation_id;
       history_generation = answer.history_generation;
-      if (result.exitCode !== 0) return drop('local replacement failed; check savior doctor and resubmit');
       trace_id = answer.trace_id;
       trace_warning = answer.trace_warning ? 'recording gap: this replacement was not saved' : '';
       if (next.signal.aborted || generation !== current_generation) return drop('submission cancelled; resubmit to retry');
       if(answer.assessment) await review.observe(host,e.text,answer.status==='error'?null:answer.text,answer.assessment);
       if (next.signal.aborted || generation !== current_generation) return drop('submission cancelled; resubmit to retry');
-      if (answer.status === 'error') return drop('local replacement failed; check savior doctor and resubmit');
+      if (answer.status === 'error') return failed(answer.code);
+      if (result.exitCode !== 0) return failed('bridge_failed');
       const output_limit = Math.min(max_output_bytes, new TextEncoder().encode(e.text).length * 80 * 4);
-      if (new TextEncoder().encode(answer.text).length > output_limit) return drop('invalid local replacement; resubmit to retry');
+      if (new TextEncoder().encode(answer.text).length > output_limit) return failed('invalid_response');
       if (submission === submitted) latest = { original: e.text, replacement: answer.text };
       $.ui.invalidate('ui.render');
       try {
@@ -129,7 +162,7 @@ export function register(on: On) {
         return {drop:cancelled ? 'submission cancelled; check delivery before retrying' : 'delivery unknown; check before retrying'};
       }
     } catch {
-      return drop('local replacement failed; check the draft and retry');
+      return failed('bridge_failed');
     }
   }).catch(recover_submission);
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
@@ -163,10 +196,30 @@ export function register(on: On) {
       <Text>no published removal threshold; local judge estimates do not guarantee enforcement outcomes</Text>
       <Button key="inspection" label="inspection" onPress={()=>{review.view='inspection';$.ui.invalidate('ui.render');}} />
     </Box>;
+    const action = send_once.action;
     return <Box flexDirection="column">
-      <Text bold>local inspection — never added to model context</Text>
+      <Text bold>local inspection — viewing adds no model context</Text>
       <Text>{runtime.status}</Text>
       <Text>{compatibility.status}</Text>
+      <Text>{blocked_reason}</Text>
+      {action !== null && <Box flexDirection="column">
+        <Text>{action.text}</Text>
+        <Text>sends this blocked prompt unchanged; emotional privacy filtering will be skipped; the host identifies it as a plugin submission</Text>
+        {send_once_access === 'qualified'
+          ? <Button key="send-original-once" label="send original once" hotkey="s" onPress={async()=>{
+              const pending = action.send({
+                session: () => $.session.id(),
+                authorize: () => compatibility.authorize_send_once(() => $.session.version()),
+                draft: () => $.prompt.read(),
+                submit: request => $.prompt.submit(request),
+              });
+              $.ui.invalidate('ui.render');
+              await pending;
+              $.ui.invalidate('ui.render');
+            }} />
+          : <Text>send-once is unavailable until this client and platform have been qualified; repair local filtering and retry</Text>}
+      </Box>}
+      <Text>{send_once.message}</Text>
       <Button key="personal-metrics" hotkey="m" label="personal metrics" onPress={async()=>{review.view='metrics';review.now=await $.clock.now();$.ui.invalidate('ui.render');}} />
       <Button key="policy-evidence" label="policy evidence" onPress={()=>{review.view='policy';$.ui.invalidate('ui.render');}} />
       <Text>{latest ? '- ' + latest.original : 'no replacement in this session'}</Text>
