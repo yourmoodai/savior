@@ -223,10 +223,12 @@ storage. Leave the production `release` environment unchanged.
 | Variable `SAVIOR_NODE_APPLE_SHA256` | Independently verified leaf fingerprint for the pinned macOS Node executable |
 
 Use lowercase SHA-256 hex over each certificate's DER bytes. After merge,
-`gh workflow run apple-rehearsal.yml --ref main` selects checks only. A live
-dispatch additionally requires [private storage](beta-releases.md#prepare-private-ci-storage),
-the reviewed main SHA in `SAVIOR_REHEARSAL_REVISION`, an explicit operation
-and environment approval. Reconcile any unresolved submission first.
+`gh workflow run apple-rehearsal.yml --ref main` selects checks only.
+
+For a live rehearsal, reconcile any unresolved submission first. Select
+`sign-and-submit` on `main`. The workflow builds the commit selected at
+dispatch and transfers the inputs through [private storage](beta-releases.md#prepare-private-ci-storage).
+Check that commit before approving the `apple-rehearsal` signing job.
 
 Match the revision and bundle digest in `apple-signing-evidence` and
 `apple-acceptance-evidence`. Require Apple's accepted submission ID, validated

@@ -202,12 +202,15 @@ test('every protected release job depends on the shared version gate', () => {
 test('Apple rehearsal signs only a new main dispatch and isolates offline acceptance', () => {
   const source = readFileSync(new URL('../.github/workflows/apple-rehearsal.yml', import.meta.url), 'utf8');
   const {on, permissions, jobs} = load(source);
-  assert.equal(on.workflow_dispatch.inputs.operation.default, 'checks');
+  assert.deepEqual(Object.keys(on), ['workflow_dispatch']);
+  assert.deepEqual(on.workflow_dispatch.inputs.operation.options, ['checks', 'sign-and-submit']);
+  assert.doesNotMatch(source, /SAVIOR_REHEARSAL_REVISION/);
   assert.deepEqual(permissions, {contents: 'read', actions: 'read'});
   assert.doesNotMatch(source, /contents: write|publish\.py|SAVIOR_(RELEASE|WINDOWS|AZURE)/);
   assert.equal(jobs.sign.if, jobs.detector.if);
-  assert.match(jobs.detector.if, /github.ref == 'refs\/heads\/main'/);
-  assert.match(jobs.detector.if, /github.run_attempt == 1/);
+  assert.equal(jobs.detector.if, "github.ref == 'refs/heads/main' && inputs.operation == 'sign-and-submit' && github.run_attempt == 1");
+  assert.equal(jobs.detector.with.revision, '${{ github.sha }}');
+  assert.equal(jobs.build.needs, 'detector');
   assert.equal(jobs.sign.environment, 'apple-rehearsal');
   assert.equal(jobs.sign.needs, 'build');
   assert.equal(jobs.build.uses, './.github/workflows/native-stage.yml');
@@ -231,7 +234,9 @@ test('checks precede every online rehearsal and beta tags cannot publish', () =>
     assert.equal(on.workflow_dispatch.inputs.operation.default,'checks');
     assert.equal(jobs[entry].needs,'checks');
     assert.match(jobs[entry].if,/inputs.operation == '/);
-    assert.match(jobs[entry].if,/github.sha == vars.SAVIOR_REHEARSAL_REVISION/);
+    if (file.startsWith('windows-')) {
+      assert.match(jobs[entry].if, /github\.sha == vars\.SAVIOR_REHEARSAL_REVISION/);
+    }
     assert.equal(jobs.checks.uses,'./.github/workflows/beta-checks.yml');
   }
   const beta = workflow('beta-checks');

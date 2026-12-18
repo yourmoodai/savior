@@ -3,7 +3,7 @@
 Use `scripts/release/beta.py` from the reviewed Savior checkout. It never
 submits a build, signs a release, timestamps a file, uploads an artifact or
 publishes a tag. Each target can run independently. The default CI operation
-is `checks`. Leave `SAVIOR_REHEARSAL_REVISION` unset for offline work.
+is `checks`.
 
 ## Pick the destination
 
@@ -164,9 +164,15 @@ stateDiagram-v2
   NativeChecks --> [*]: Record acceptance
 ```
 
-Live rehearsals require an explicit operation, a matching reviewed commit in
-`SAVIOR_REHEARSAL_REVISION`, the right ref, the first attempt and the protected
-environment. Keep the pin unset until approval and clear it after the run.
+Live rehearsals require an explicit operation and protected environment
+approval. Only the first attempt can sign.
+
+- For [Apple notarization](releases.md#apple-notarization-rehearsal), select
+  `sign-and-submit` on `main`. Review the run's commit before approving
+  `apple-rehearsal`. No repository variable selects the Apple revision.
+- For Windows, set `SAVIOR_REHEARSAL_REVISION` to the reviewed commit for the
+  required tag and clear it after the run.
+
 Resolve uncertain submissions with the provider before retrying. Rotate
 compromised identities and discard reports generated with them.
 
