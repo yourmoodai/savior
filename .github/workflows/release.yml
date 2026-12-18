@@ -10,6 +10,10 @@ concurrency:
 permissions:
   contents: read
   actions: read
+env:
+  ARTIFACT_STORE_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+  ARTIFACT_STORE_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+  SAVIOR_HANDOFF_ROLE_ARN: ${{ vars.SAVIOR_HANDOFF_ROLE_ARN }}
 jobs:
   gate:
     uses: yourmoodai/.github/.github/workflows/release.yml@a450624ba690c3f51252626661c8438a396bc4e8
