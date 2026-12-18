@@ -15,19 +15,24 @@ export class SendOnce {
   private state: State = {kind: 'empty'};
   message = '';
 
-  get candidate_text() { return this.state.kind === 'blocked' ? this.state.candidate.text : null; }
+  get action() {
+    const offer = this.state;
+    if (offer.kind !== 'blocked') return null;
+    return {text: offer.candidate.text, send: (host: SendHost) => this.send(offer, host)};
+  }
   get status() { return this.state.kind; }
 
   reset() { this.state = {kind: 'empty'}; this.message = ''; }
 
   offer(candidate: Candidate) {
     if (candidate.signal.aborted) return;
-    this.state = {kind: 'blocked', candidate};
+    this.state = {kind: 'blocked', candidate: {...candidate}};
   }
 
-  async send(host: SendHost) {
-    if (this.state.kind !== 'blocked') return;
-    const pending: State = {kind: 'sending', candidate: this.state.candidate};
+  private async send(offer: State, host: SendHost) {
+    // A queued press belongs to the offer displayed before the next redraw.
+    if (this.state !== offer || offer.kind !== 'blocked') return;
+    const pending: State = {kind: 'sending', candidate: offer.candidate};
     this.state = pending;
     const {candidate} = pending;
     let delivery: 'not_started' | 'started' = 'not_started';

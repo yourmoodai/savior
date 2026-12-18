@@ -15,33 +15,48 @@ function fixture() {
     draft: async () => ({text}),
     submit: async request => {sent.push(request); return {};},
   };
-  return {flow, host, sent, controller};
+  return {flow, host, sent, controller, action: flow.action};
 }
 
 test('one click releases the exact prompt once with explicit consent', async () => {
-  const {flow, host, sent} = fixture();
-  await Promise.all([flow.send(host), flow.send(host)]);
-  await flow.send(host);
+  const {flow, host, sent, action} = fixture();
+  await Promise.all([action.send(host), action.send(host)]);
+  await action.send(host);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].text, text);
   assert.match(sent[0].consent, /pressed send original once/);
-  assert.equal(flow.candidate_text, null);
+  assert.equal(flow.action, null);
   assert.match(flow.message, /host accepted.*provider receipt is unverified/);
 });
 
+test('a stale button cannot release or consume a new offer, even for identical text', async () => {
+  for (const replacement of ['new prompt', text]) {
+    const {flow, host, sent, action} = fixture();
+    host.draft = async () => ({text: ''});
+    assert.equal(action.text, text);
+    flow.reset();
+    flow.offer({text: replacement, session: 'synthetic', signal: new AbortController().signal});
+    await action.send(host);
+    assert.equal(sent.length, 0);
+    assert.equal(flow.action.text, replacement);
+    await flow.action.send(host);
+    assert.deepEqual(sent.map(request => request.text), [replacement]);
+  }
+});
+
 test('opening the command may clear the composer without changing the approved text', async () => {
-  const {flow, host, sent} = fixture();
+  const {host, sent, action} = fixture();
   host.draft = async () => ({text: ''});
-  await flow.send(host);
+  await action.send(host);
   assert.equal(sent[0].text, text);
 });
 
 test('the draft check follows the asynchronous session lookup', async () => {
-  const {flow, host, sent} = fixture();
+  const {flow, host, sent, action} = fixture();
   let draft = text;
   host.draft = async () => ({text: draft});
   host.session = async () => {draft = 'new draft'; return 'synthetic';};
-  await flow.send(host);
+  await action.send(host);
   assert.equal(sent.length, 0);
   assert.match(flow.message, /draft changed/);
 });
@@ -54,18 +69,18 @@ test('changed drafts, sessions, cancelled work and unqualified clients cannot re
     f => { f.host.authorize = async () => 'unqualified'; },
   ]) {
     const f = fixture(); change(f);
-    await f.flow.send(f.host);
+    await f.action.send(f.host);
     assert.equal(f.sent.length, 0);
-    assert.equal(f.flow.candidate_text, null);
+    assert.equal(f.flow.action, null);
   }
 });
 
 test('invalidation during either preflight await wins over the old action', async () => {
   for (const operation of ['authorize', 'draft', 'session']) {
-    const {flow, host, sent} = fixture();
+    const {flow, host, sent, action} = fixture();
     const original = host[operation];
     host[operation] = async () => {flow.reset(); return original();};
-    await flow.send(host);
+    await action.send(host);
     assert.equal(sent.length, 0);
     assert.equal(flow.message, '');
   }
@@ -73,10 +88,10 @@ test('invalidation during either preflight await wins over the old action', asyn
 
 test('preflight exceptions report no delivery and consume the action', async () => {
   for (const operation of ['authorize', 'draft', 'session']) {
-    const {flow, host, sent} = fixture();
+    const {flow, host, sent, action} = fixture();
     host[operation] = async () => {throw Error(text);};
-    await flow.send(host);
-    await flow.send(host);
+    await action.send(host);
+    await action.send(host);
     assert.equal(sent.length, 0);
     assert.match(flow.message, /preflight failed; nothing was sent/);
     assert.ok(!flow.message.includes(text));
@@ -84,23 +99,23 @@ test('preflight exceptions report no delivery and consume the action', async () 
 });
 
 test('older send completion cannot erase a newer blocked prompt', async () => {
-  const {flow, host} = fixture();
+  const {flow, host, action} = fixture();
   host.submit = async () => {
     flow.reset();
     flow.offer({text: 'new prompt', session: 'synthetic', signal: new AbortController().signal});
     return {};
   };
-  await flow.send(host);
-  assert.equal(flow.candidate_text, 'new prompt');
+  await action.send(host);
+  assert.equal(flow.action.text, 'new prompt');
   assert.equal(flow.message, '');
 });
 
 test('refusal and uncertain delivery consume authorization without exposing downstream errors', async () => {
   for (const submit of [async () => ({drop: text}), async () => {throw Error(text);}]) {
-    const {flow, host, sent} = fixture();
+    const {flow, host, sent, action} = fixture();
     host.submit = async request => {sent.push(request); return submit();};
-    await flow.send(host);
-    await flow.send(host);
+    await action.send(host);
+    await action.send(host);
     assert.equal(sent.length, 1);
     assert.doesNotMatch(flow.message, /Find the latest/);
     assert.match(flow.message, /refused|unknown/);

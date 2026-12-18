@@ -196,17 +196,18 @@ export function register(on: On) {
       <Text>no published removal threshold; local judge estimates do not guarantee enforcement outcomes</Text>
       <Button key="inspection" label="inspection" onPress={()=>{review.view='inspection';$.ui.invalidate('ui.render');}} />
     </Box>;
+    const action = send_once.action;
     return <Box flexDirection="column">
       <Text bold>local inspection — viewing adds no model context</Text>
       <Text>{runtime.status}</Text>
       <Text>{compatibility.status}</Text>
       <Text>{blocked_reason}</Text>
-      {send_once.candidate_text !== null && <Box flexDirection="column">
-        <Text>{send_once.candidate_text}</Text>
+      {action !== null && <Box flexDirection="column">
+        <Text>{action.text}</Text>
         <Text>sends this blocked prompt unchanged; emotional privacy filtering will be skipped; the host identifies it as a plugin submission</Text>
         {send_once_access === 'qualified'
           ? <Button key="send-original-once" label="send original once" hotkey="s" onPress={async()=>{
-              const pending = send_once.send({
+              const pending = action.send({
                 session: () => $.session.id(),
                 authorize: () => compatibility.authorize_send_once(() => $.session.version()),
                 draft: () => $.prompt.read(),
