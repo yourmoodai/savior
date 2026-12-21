@@ -37,5 +37,14 @@ export const catalog = {
     draft_recovery: 'host',
     types_revision: '074abf576a58922e3430bad3def0553dec5e4ae6',
     types_sha256: 'fd481c40e261a424426458e5bdaacc74b28b544390134768666e5357504daf62',
+  }, {
+    id: 'composer_2_1_353',
+    send_once: 'unqualified',
+    client_versions: ['2.1.353'],
+    entry: 'hooks/register.tsx',
+    typecheck: 'tsconfig/claude-2.1.353.json',
+    draft_recovery: 'host',
+    types_revision: 'fbe9d926ef1009f0e584ff97c4c9126771349f2c',
+    types_sha256: '413069104bdec3c820bb3bb1e034549c00b23e60cee3c2b2ac9947eeaf514285',
   }],
 };
