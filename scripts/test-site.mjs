@@ -64,7 +64,7 @@ try {
       const requests = [];
       page.on('request', request => requests.push(request.url()));
       await page.goto(origin, {waitUntil:'networkidle'});
-      await expect(page).toHaveTitle('Savior — keep your mood to yourself');
+      await expect(page).toHaveTitle('Savior — Does AI need to know how you feel?');
       assert.equal(await page.locator('html').evaluate(element => getComputedStyle(element).colorScheme), colorScheme);
       await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', await page.title());
       await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', 'https://savior.yourmood.ai/');
@@ -77,18 +77,17 @@ try {
       assert.equal(previewBytes.subarray(1, 4).toString(), 'PNG');
       assert.equal(previewBytes.readUInt32BE(16), 1200);
       assert.equal(previewBytes.readUInt32BE(20), 630);
-      await expect(page.locator('#hero-title')).toContainText('Keep your mood');
-      await expect(page.locator('.slogan-support')).toContainText('preserving your facts, urgency, criticism, and instructions');
-      await expect(page.locator('#demo')).toContainText('not implemented in the current source build');
+      await expect(page.locator('#hero-title')).toContainText('Does AI need to know');
+      await expect(page.locator('.slogan-support')).toContainText('replace selected words');
+      await expect(page.locator('#demo')).toContainText('can miss a phrase');
       await expect(page.locator('.privacy')).toContainText('does not hide your account, IP address, identity, or all emotional signals');
       await expect(page.locator('.privacy')).toContainText('If processing fails, that submission stops.');
-      await expect(page.locator('.manifesto')).toContainText('including cold runtime and model initialization');
-      await expect(page.locator('.manifesto')).toContainText('20,000 tokens');
-      await expect(page.getByRole('list', {name:'Sources and discussion'})).toHaveAttribute('role', 'list');
-      await expect(page.getByRole('link', {name:/LinkedIn · Erik Lorenscheit/})).toHaveAttribute('href', /^https:\/\/de\.linkedin\.com\/posts\//);
-      await expect(page.getByRole('link', {name:/LinkedIn · Nassim Drine/})).toHaveAttribute('href', /^https:\/\/fr\.linkedin\.com\/posts\//);
-      await expect(page.locator('.draft .prompt-text')).toContainText('Fix this fucking timeout.');
-      await expect(page.locator('.outbound .prompt-text')).toContainText('Fix this @#$%! timeout.');
+      for (const selector of ['meta[name="description"]', 'meta[property="og:description"]', 'meta[name="twitter:description"]']) {
+        await expect(page.locator(selector)).toHaveAttribute('content', /in development/);
+      }
+      await expect(page.getByRole('list', {name:'Further reading'}).getByRole('link')).toHaveCount(3);
+      await expect(page.locator('.draft .prompt-text')).toContainText('Fix this damn timeout.');
+      await expect(page.locator('.outbound .prompt-text')).toContainText('Fix this [redacted] timeout.');
       await expect(page.locator('.outbound .prompt-text')).toContainText('Keep the test.');
       await expect(page.locator('.release-pill')).toBeVisible();
       await expect(page.locator('.release-pill')).toHaveText('Unreleased · Under construction');
@@ -99,13 +98,13 @@ try {
       await expect(page.locator('.skip')).toBeFocused();
       await checkContrast(page);
       await page.keyboard.press('Enter');
-      await page.locator('#manifesto').getByRole('link', {name:'Explore the intended experience'}).click();
+      await page.locator('#manifesto').getByRole('link', {name:'See the local example'}).click();
       await expect(page.locator('#interception-title')).toBeInViewport();
       await page.locator('.release-pill').click();
       await expect(page.locator('#install-title')).toBeInViewport();
       await page.locator('#install-notice').scrollIntoViewIfNeeded();
-      await expect(page.locator('#install-notice')).toContainText('These commands do not install Savior yet.');
-      await expect(page.locator('pre')).toContainText('claude plugin install savior@yourmood.ai');
+      await expect(page.locator('#install-notice')).toContainText('After building from source');
+      await expect(page.locator('pre')).toContainText('./target/release/savior rewrite');
       assert.equal(await page.locator('.draft').evaluate(e => getComputedStyle(e).animationName), 'none');
       const pill = await page.locator('.release-pill').boundingBox();
       assert.ok(pill.y >= 0 && pill.x >= 0 && pill.x + pill.width <= width);
@@ -116,7 +115,9 @@ try {
       await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://savior.yourmood.ai/assurance/');
       await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', await page.title());
       await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /What Savior tests in Claude Code/);
-      await expect(page.locator('h1')).toHaveText('The interception boundary');
+      await expect(page.locator('h1')).toHaveText('What Savior covers');
+      await expect(page.locator('main')).toContainText('without filtering');
+      await expect(page.locator('main')).toContainText('does not make you anonymous');
       await checkContrast(page);
       await page.screenshot({path:`.cache/site/assurance-${colorScheme}-${width}.png`, fullPage:true});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -126,7 +127,7 @@ try {
       await checkContrast(page);
       await page.screenshot({path:`.cache/site/404-${colorScheme}-${width}.png`});
       await page.getByRole('link', {name:'Return to Savior'}).click();
-      await expect(page.locator('h1')).toContainText('Keep your mood');
+      await expect(page.locator('h1')).toContainText('Does AI need to know');
       assert.ok(requests.every(url => url.startsWith(origin + '/')));
       await page.screenshot({path:`.cache/site/home-${colorScheme}-${width}.png`, fullPage:true});
       await context.close();
