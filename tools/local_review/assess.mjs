@@ -18,7 +18,7 @@ Order related paths together within groups, including callers, implementations a
 When planning_only is true you must supply groups. Group reviews can request related files from the revision index.
 Return a single JSON object. For additional repository evidence return {"request":[{"path":"...","side":"new","reason":"specific unresolved question about an assigned change or prior finding that this file will answer"}]}.
 Request at most ${context_request_limit} path and side pairs per round. The supplied index lists pairs already in files or extra. Read those copies before requesting another pair.
-The available path index is a lookup table. Review only the assigned change and mandatory prior findings. Ask for the smallest set of sources needed to resolve material questions together. Similar names or a general desire to inspect more of the repository do not justify a request. Once you can assess the change, return the verdict.
+The available index is a shortlist. Request any exact tracked path even if omitted. Review only the assigned change and mandatory prior findings. Ask for the smallest set of sources needed to resolve material questions together. Similar names or a general desire to inspect more of the repository do not justify a request. Once you can assess the change, return the verdict.
 Added paths exist only on the new side and removed paths only on the old side. A null source records absence from that Git tree.
 Files and extra evidence are numbered as <line><tab><original text>.
 Copy the complete text after the first tab as evidence, including indentation, and report the number before it.
@@ -90,6 +90,15 @@ function partition(scope, measure) {
   return best;
 }
 
+// Keep directly referenced files discoverable without advertising every unrelated subtree.
+function related_paths(source, evidence) {
+  if (source.available.length<=100) return source.available;
+  const text=[evidence.patch,...evidence.files.map(f=>f.text)].join('\n');
+  const names=new Set(text.match(/[a-zA-Z0-9_.-]+/g));
+  const included=new Set([...source.paths,...evidence.extra.map(f=>f.path)]);
+  return source.available.filter(path=>included.has(path) || names.has(path.split('/').at(-1)));
+}
+
 export async function assess(source,claims,infer,progress=()=>{},options={}) {
   const budget = review_budget(progress, options.now);
   const turns = options.turns ?? (()=>1);
@@ -145,11 +154,13 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
     function input(round) {
       const data = {conversation_receipt:conversation?.receipt,remaining_context_rounds:context_rounds-rounds-round,
         supplied:[...supplied.values()],...evidence,grouping_allowed:evidence.grouping_allowed && round===0};
+      data.available=related_paths(source,evidence);
+      if (data.available.length<source.available.length) data.workflow_index_truncated=true;
       let prompt = instructions+'\n'+JSON.stringify(data);
       const target=round || evidence.planning_only ? packet_limit : opening_target;
       if (source.caller_available && Buffer.byteLength(prompt)>target) {
         // On-demand lookup still accepts exact paths. Optional indexes must leave room for the diff.
-        data.available = [...new Set([...source.caller_available,...(source.workflow_roots || [])
+        data.available = [...new Set([...source.caller_available.filter(path=>data.available.includes(path)),...(source.workflow_roots || [])
           .filter(row=>scope.includes(row.caller)).map(row=>row.path),...data.supplied.map(pair=>pair[0])])];
         data.workflow_index_truncated=true;
         prompt=instructions+'\n'+JSON.stringify(data);
@@ -233,8 +244,15 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
       const followup=round===0 && !evidence.planning_only && rounds<context_rounds ? 1 : 0;
       budget.admit(count+pending_turns+followup);
       const timeout=budget.reserve(count,Buffer.byteLength(prompt));
-      const result=await infer(prompt,directive,timeout,conversation);
-      budget.remaining();
+      const started=budget.usage().elapsed_ms;
+      let result;
+      try {
+        result=await infer(prompt,directive,timeout,conversation);
+        budget.remaining();
+        if (budget.usage().elapsed_ms-started>=timeout) throw Error('review incomplete: provider deadline reached');
+      } finally {
+        progress(`provider elapsed ${budget.usage().elapsed_ms-started}ms, limit ${timeout}ms`);
+      }
       if (round && conversation && result.receipt!==conversation.receipt)
         throw Error('review incomplete: previous context receipt mismatch');
       if (Object.hasOwn(result,'groups') && !Array.isArray(result.groups)) throw Error('invalid review groups');
@@ -260,11 +278,13 @@ export async function assess(source,claims,infer,progress=()=>{},options={}) {
         throw Error('review context unresolved');
       const before=supplied.size;
       extra_offset=evidence.extra.length;
-      for (const {path,side} of result.request) {
+      for (const {path,side,reason} of result.request) {
+        if (typeof reason!=='string' || !reason.trim()) throw Error('missing context reason');
         if (!source.available.includes(path) || !['old','new'].includes(side)) throw Error('unknown context');
         if (!requested.some(([p,s])=>p===path && s===side)) requested.push([path,side]);
         if (!supplied.has(JSON.stringify([path,side]))) evidence.extra.push(file(path,side));
       }
+      progress('context paths '+JSON.stringify(evidence.extra.slice(extra_offset).map(f=>[f.path,f.side])));
       if (supplied.size===before) throw Error('requested context already supplied');
     }
   }

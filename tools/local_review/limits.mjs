@@ -1,4 +1,5 @@
 const deadline_ms = 10 * 60_000;
+const invocation_ms = 180_000;
 const turn_limit = 32;
 export const packet_limit = 512 * 1024; // 512 KiB of serialized evidence.
 export const opening_target = packet_limit - 128 * 1024; // Leave 128 KiB for follow-up evidence.
@@ -26,7 +27,7 @@ export function review_budget(progress, now = () => performance.now()) {
     sessions++;
     input_bytes += bytes;
     progress(`review session ${sessions}, ${turns}/${turn_limit} turns reserved, ${bytes} bytes, ${Math.ceil(remaining()/1000)}s left`);
-    return remaining();
+    return Math.min(invocation_ms,remaining());
   }
   function usage() {
     return {sessions,turns,input_bytes,elapsed_ms:Math.round(now()-start)};
