@@ -53,9 +53,29 @@ async function checkContrast(page) {
   assert.deepEqual(failures, [], `contrast failures at ${page.url()}`);
 }
 
+// Pages uploads this directory immediately after the browser checks.
+async function renderPreview(browser) {
+  const svg = await readFile('docs/assets/social-preview.svg');
+  const page = await browser.newPage({viewport:{width:1200,height:630}, javaScriptEnabled:false});
+  try {
+    await page.route('**/*', route => route.abort());
+    await page.goto('data:image/svg+xml;base64,' + svg.toString('base64'));
+    await expect(page.locator('svg > title')).toHaveText('Savior — Does AI need to know how you feel?');
+    await expect(page.locator('svg text')).toHaveText([
+      'savior.', 'Does AI need to know', 'how you feel?',
+      'A local prompt filter for Claude Code.',
+      'OFFLINE AFTER SETUP · OPEN SOURCE · IN DEVELOPMENT',
+    ]);
+    return await page.screenshot({path:resolve(root, 'social-preview.png')});
+  } finally {
+    await page.close();
+  }
+}
+
 let browser;
 try {
   browser = await chromium.launch();
+  const renderedPreview = await renderPreview(browser);
   await mkdir('.cache/site', {recursive:true});
   for (const colorScheme of ['light', 'dark']) {
     for (const width of [1440, 640, 390, 320]) {
@@ -74,6 +94,7 @@ try {
       const previewResponse = await context.request.get(origin + new URL(preview).pathname);
       assert.equal(previewResponse.status(), 200);
       const previewBytes = await previewResponse.body();
+      assert.deepEqual(previewBytes, renderedPreview);
       assert.equal(previewBytes.subarray(1, 4).toString(), 'PNG');
       assert.equal(previewBytes.readUInt32BE(16), 1200);
       assert.equal(previewBytes.readUInt32BE(20), 630);

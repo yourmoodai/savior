@@ -101,7 +101,7 @@ class ImpactTests(unittest.TestCase):
     def test_website_and_shared_inputs(self):
         self.assertEqual(ci_impact.change_scope([
             'site/templates/base.html', 'scripts/site.py', 'scripts/test-site.mjs',
-            'docs/assets/social-preview.png', '.github/workflows/site.yml']), 'website-only')
+            'docs/assets/social-preview.png', 'docs/assets/social-preview.svg', '.github/workflows/site.yml']), 'website-only')
         for path in ['crates/core/src/lib.rs', 'Cargo.lock', 'package-lock.json',
                      'scripts/release/package.py', '.github/workflows/verify.yml',
                      'scripts/release/ci_impact.py', 'unknown-input']:

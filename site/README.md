@@ -30,6 +30,12 @@ and run `npm run site:test`. This checks JavaScript-disabled reading, reduced
 motion, narrow layouts, local resource requests, and scroll-driven transforms.
 Screenshots are saved under `.cache/site/`.
 
+The Python launcher copies the bundled preview PNG for local drafts.
+Run `npm run site:test` to produce the final Pages directory. The Chromium
+step renders `docs/assets/social-preview.svg` into `site/public/social-preview.png`
+with scripting and network requests disabled. It checks the text, dimensions
+and published bytes before Pages uploads the directory.
+
 ## Appearance
 
 `static/style.css` owns the shared theme. Components use semantic color tokens
