@@ -1,3 +1,4 @@
+import childProcess from 'node:child_process';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import summarize from '../scripts/release/cache-summary.cjs';
@@ -107,26 +108,24 @@ test('admission signs only the exact object the Go action saves', async t=>{
   const prefix=store['key-prefix'].replace('${{ github.repository_id }}','42');
   const key=prefix+'/ccache-v1-abc.tar.zst';
   const url='https://cache.invalid/'+key;
-  writeFileSync(join(root,'aws'),[
-    '#!/bin/sh',
-    'set -eu',
-    'test "$AWS_ROLE_ARN" = "arn:aws:iam::123456789012:role/savior-compiled-reader"',
-    'test "$(cat "$AWS_WEB_IDENTITY_TOKEN_FILE")" = token',
-    'echo "$*" >> "'+root+'/calls"',
-    'echo "'+url+'"'
-  ].join('\n'),{mode:0o700});
+  const calls=[];
+  t.mock.method(childProcess,'execFileSync',(command,args,{env})=>{
+    calls.push({command,args,role:env.AWS_ROLE_ARN,token:readFileSync(env.AWS_WEB_IDENTITY_TOKEN_FILE,'utf8')});
+    return url;
+  });
   const original=process.env;
   try {
-    process.env={...original,PATH:root+':'+original.PATH,RUNNER_TEMP:root,
+    process.env={...original,RUNNER_TEMP:root,
       CACHE_BUCKET:'example',CACHE_REGION:'us-east-1',CACHE_KEY:'ccache-v1-abc',
       GITHUB_REPOSITORY_ID:'42',CACHE_ROLE:'arn:aws:iam::123456789012:role/registry'};
     const {default:sign}=await import('../scripts/release/compiler-cache.cjs');
     const outputs=[];
     await sign({getIDToken:async()=>'token',setOutput:(...args)=>outputs.push(args),notice:assert.fail});
     assert.deepEqual(outputs,[['download',url]]);
-    assert.deepEqual(readFileSync(join(root,'calls'),'utf8').trim().split('\n'),[
-      's3api head-object --bucket example --key '+key,
-      's3 presign s3://example/'+key+' --expires-in 900'
+    const identity={command:'aws',role:'arn:aws:iam::123456789012:role/savior-compiled-reader',token:'token'};
+    assert.deepEqual(calls,[
+      {...identity,args:['s3api','head-object','--bucket','example','--key',key]},
+      {...identity,args:['s3','presign','s3://example/'+key,'--expires-in','900']}
     ]);
   } finally {
     process.env=original;
