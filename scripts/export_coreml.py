@@ -27,7 +27,7 @@ class Classifier(torch.nn.Module):
 
 
 def finite_attention_masks(self, attention_mask, encoder_attention_mask,
-                           embedding_output, encoder_hidden_states, cache):
+                           embedding_output, encoder_hidden_states, cache, position_ids):
     if self.config.is_decoder or encoder_attention_mask is not None or cache is not None:
         raise ValueError('unsupported_attention_configuration')
     # Keep masked logits finite through FP16 conversion; exp(-10000) is zero in both precisions.
