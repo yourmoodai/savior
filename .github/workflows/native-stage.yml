@@ -131,6 +131,7 @@ jobs:
         env:
           GIT_NO_LAZY_FETCH: '1'
           GH_TOKEN: ${{ github.token }}
+          STAGE_ATTEMPT: ${{ needs.build.outputs.artifact_attempt }}
           STAGE_ID: ${{ needs.build.outputs.artifact_id }}
           STAGE_SHA256: ${{ needs.build.outputs.artifact_sha256 }}
           STAGE_REVISION: ${{ inputs.revision }}
