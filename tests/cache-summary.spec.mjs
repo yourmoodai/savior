@@ -88,3 +88,39 @@ test('composite stages use local measurements when github exposes only the outer
     }
   }
 });
+
+test('admission signs only the exact object the Go action saves', async t=>{
+  // artifact-store-action v2 internal/cache/key.go uses the literal custom
+  // prefix and appends .tar.zst. archive.go stores workspace-relative paths.
+  const root=mkdtempSync(join(tmpdir(),'compiler-signing-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const writer=load(readFileSync('.github/workflows/ubuntu-rust-cache.yml','utf8'));
+  const store=writer.jobs.warm_ubuntu.steps.find(s=>s.id==='compiled').with;
+  const prefix=store['key-prefix'].replace('${{ github.repository_id }}','42');
+  const key=prefix+'/ccache-v1-abc.tar.zst';
+  const url='https://cache.invalid/'+key;
+  writeFileSync(join(root,'aws'),[
+    '#!/bin/sh',
+    'set -eu',
+    'test "$AWS_ROLE_ARN" = "arn:aws:iam::123456789012:role/savior-compiled-reader"',
+    'test "$(cat "$AWS_WEB_IDENTITY_TOKEN_FILE")" = token',
+    'echo "$*" >> "'+root+'/calls"',
+    'echo "'+url+'"'
+  ].join('\n'),{mode:0o700});
+  const original=process.env;
+  try {
+    process.env={...original,PATH:root+':'+original.PATH,RUNNER_TEMP:root,
+      CACHE_BUCKET:'example',CACHE_REGION:'us-east-1',CACHE_KEY:'ccache-v1-abc',
+      GITHUB_REPOSITORY_ID:'42',CACHE_ROLE:'arn:aws:iam::123456789012:role/registry'};
+    const {default:sign}=await import('../scripts/release/compiler-cache.cjs');
+    const outputs=[];
+    await sign({getIDToken:async()=>'token',setOutput:(...args)=>outputs.push(args),notice:assert.fail});
+    assert.deepEqual(outputs,[['download',url]]);
+    assert.deepEqual(readFileSync(join(root,'calls'),'utf8').trim().split('\n'),[
+      's3api head-object --bucket example --key '+key,
+      's3 presign s3://example/'+key+' --expires-in 900'
+    ]);
+  } finally {
+    process.env=original;
+  }
+});
