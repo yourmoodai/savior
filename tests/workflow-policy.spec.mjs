@@ -368,10 +368,17 @@ test('cache reads and writes stay under the immutable repository identity', () =
     for (const step of steps) {
       if (!step.uses?.startsWith('yourmoodai/artifact-store-action/')) continue;
       assert.equal(step.with.scope, 'custom', file);
-      assert.equal(step.with['key-prefix'], 'savior@${{ github.repository_id }}/v1/shared', file);
+      const compiler=step.with.path==='.compiler-cache';
+      if (compiler) {
+        assert.match(file,/ubuntu-rust-cache\.yml$/);
+        assert.match(step.uses,/artifact-store-action\/(restore|save)@/);
+        assert.equal(step.with['key-prefix'],'compiled/savior@${{ github.repository_id }}/v1/linux-x64');
+        assert.equal(step.with['role-to-assume'],'${{ env.WRITER_ARN }}');
+      } else assert.equal(step.with['key-prefix'], 'savior@${{ github.repository_id }}/v1/shared', file);
       const source = doc.runs ? 'env' : 'vars';
       for (const [input, name] of [['bucket', 'ARTIFACT_STORE_BUCKET'], ['aws-region', 'ARTIFACT_STORE_REGION'],
         ['role-to-assume', 'ARTIFACT_STORE_ROLE_ARN']]) {
+        if (compiler && input==='role-to-assume') continue;
         assert.equal(step.with[input], '${{ ' + source + '.' + name + ' }}', file + ' ' + input);
       }
     }

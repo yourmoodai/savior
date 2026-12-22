@@ -18,8 +18,16 @@ test('the Ubuntu cache writer builds the same workspace checks as the read-only 
   assert.equal(warm_ubuntu.permissions['id-token'],'write');
   assert.equal(warm_ubuntu.if,"github.repository == 'yourmoodai/savior' && github.ref == 'refs/heads/main'");
   const stores=warm_ubuntu.steps.filter(step=>step.uses?.startsWith('yourmoodai/artifact-store-action/'));
-  assert.deepEqual(stores.map(step=>step.uses.split('/').at(-1).split('@')[0]),['restore','save']);
-  assert.equal(stores[0].with.key,stores[1].with.key);
+  assert.deepEqual(stores.map(step=>step.uses.split('/').at(-1).split('@')[0]),['restore','restore','save','save']);
+  assert.equal(stores[0].with.key,stores[2].with.key);
+  assert.deepEqual(stores[1].with,stores[3].with);
+  const admission=load(readFileSync('.github/workflows/pr-validation.yml','utf8')).jobs.admission;
+  assert.equal(stores[3].with.key,admission.steps.find(s=>s.id==='compiler').env.CACHE_KEY);
+  assert.equal(stores[3].with.path,'.compiler-cache');
+  assert.equal(stores[3].with['role-to-assume'],'${{ env.WRITER_ARN }}');
+  assert.equal(rust.permissions?.['id-token'],undefined);
+  assert.ok(rust.steps.findIndex(s=>s.env?.CACHE_DOWNLOAD)===0);
+  assert.ok(rust.steps.findIndex(s=>s.env?.CACHE_DOWNLOAD)<rust.steps.findIndex(s=>s.with?.revision?.includes('inputs.revision')));
   const checks=rust.steps.find(step=>step.run?.includes('savior-review/inspector')).run;
   assert.equal(warm_ubuntu.steps.find(step=>step.run?.includes("savior-review/inspector")).run,checks);
 });
