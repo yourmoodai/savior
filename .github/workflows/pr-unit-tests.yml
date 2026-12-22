@@ -76,10 +76,24 @@ jobs:
         run: |
           cargo clippy --locked -p savior-network --all-targets -- -D warnings
           cargo test --locked -p savior-network --lib --bins
-      - if: inputs.suite != 'network' && runner.os == 'Linux'
-        run: |
-          cargo clippy --locked --workspace --all-targets --features savior-review/judge,savior-review/inspector -- -D warnings
-          cargo test --locked --workspace --lib --bins --features savior-review/judge,savior-review/inspector
+      - name: lint workspace
+        if: inputs.suite != 'network' && runner.os == 'Linux'
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: cargo clippy --timings --locked --workspace --all-targets --features savior-review/judge,savior-review/inspector -- -D warnings
+      - name: compile workspace tests
+        if: inputs.suite != 'network' && runner.os == 'Linux'
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: cargo test --locked --workspace --lib --bins --features savior-review/judge,savior-review/inspector --no-run --timings
+      - name: run workspace tests
+        if: inputs.suite != 'network' && runner.os == 'Linux'
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: cargo test --locked --workspace --lib --bins --features savior-review/judge,savior-review/inspector
       - if: runner.os == 'macOS'
         run: cargo test --locked -p savior --features coreml --lib
       - if: inputs.suite != 'network' && runner.os == 'Windows'
