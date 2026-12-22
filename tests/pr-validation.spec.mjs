@@ -293,3 +293,24 @@ test('native PR checks use a trusted path policy with a conservative default',()
   assert.ok(policy.neutral.includes('.github/workflows/qualification.yml'));
   assert.ok(!policy.neutral.includes('.github/actions/release-build/action.yml'));
 });
+
+test('site checks run inside required validation with read-only access to the authorized revision',()=>{
+  const jobs=name=>yaml.load(readFileSync('.github/workflows/'+name+'.yml','utf8')).jobs;
+  const {admission,unit_tests}=jobs('pr-validation');
+  const impact=admission.steps.find(step=>step.id==='site');
+  assert.equal(impact.env.BASE_SHA,'${{ needs.start.outputs.base }}');
+  assert.equal(impact.env.TEST_SHA,'${{ steps.control.outputs.test_sha }}');
+  assert.match(impact.run,/ci_impact.py site-review/);
+  assert.equal(unit_tests.with.site_check,'${{ needs.admission.outputs.site_check }}');
+  const {browser}=jobs('pr-unit-tests');
+  assert.equal(browser.if,"inputs.revision != '' && inputs.site_check != 'none'");
+  assert.deepEqual(browser.permissions,{contents:'read','pull-requests':'read'});
+  assert.equal(browser.uses,'./.github/workflows/site.yml');
+  assert.deepEqual(browser.with,{pr_number:'${{ inputs.pr_number }}',test_sha:'${{ inputs.revision }}'});
+  const upload=jobs('site').build.steps.find(step=>step.uses?.includes('upload-pages-artifact'));
+  assert.match(upload.if,/github.workflow == 'publish site'/);
+  const policy=require('../tools/ci/native-suites.json');
+  for (const path of ['scripts/test-site.mjs','docs/assets/social-preview.svg','scripts/site.py'])
+    assert.ok(policy.neutral.includes(path));
+  assert.ok(!policy.neutral.includes('scripts/release/ci_impact.py'));
+});
