@@ -54,9 +54,13 @@ unsafe extern "C" fn detect(
     }
     0
 }
+#[cfg(wrong_version)]
+const VERSION: u32 = 2;
+#[cfg(not(wrong_version))]
+const VERSION: u32 = 1;
 static API: Api = Api {
     header: Header {
-        version: if cfg!(wrong_version) { 2 } else { 1 },
+        version: VERSION,
         size: size_of::<Api>() as u32,
         capability: 1,
     },
