@@ -1,6 +1,6 @@
 base_url = "https://savior.yourmood.ai"
-title = "Savior — keep your mood to yourself"
-description = "A local emotional-privacy tool in development for Claude Code. Individual-word cartoon masking and contextual neutralization, with your task preserved."
+title = "Savior — Does AI need to know how you feel?"
+description = "Savior is a local prompt filter in development for Claude Code. Try text replacement from source and learn what your AI service can still see."
 compile_sass = false
 build_search_index = false
 minify_html = false
@@ -8,9 +8,11 @@ minify_html = false
 [extra]
 release_status = "unreleased"
 release_label = "Unreleased · Under construction"
-installation_notice = "Available with the first release. These commands do not install Savior yet."
-installation = """
-claude plugin marketplace add https://raw.githubusercontent.com/yourmoodai/savior/marketplace/marketplace.json
-claude plugin install savior@yourmood.ai"""
+example_notice = "After building from source and downloading the model, run this from the repository root on macOS or Linux."
+example = '''printf '%s\n' '{"version":1,"text":"Fix this damn timeout. Keep the test."}' |
+  SAVIOR_MODEL_DIR=.cache/models/mudes-en-base \
+  SAVIOR_REPLACEMENT_STRATEGY=fixed_phrase \
+  SAVIOR_REPLACEMENT='[redacted]' \
+  ./target/release/savior rewrite'''
 source_url = "https://github.com/yourmoodai/savior"
-build_url = "https://github.com/yourmoodai/savior/blob/main/CONTRIBUTING.md#development"
+build_url = "https://github.com/yourmoodai/savior/blob/main/docs/verify.md#build-the-command-line-tool"

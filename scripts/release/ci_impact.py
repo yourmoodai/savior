@@ -9,7 +9,7 @@ import sys
 
 
 SITE_FILES = {'scripts/site.py', 'scripts/test-site.mjs',
-              'docs/assets/social-preview.png', '.github/workflows/site.yml'}
+              'docs/assets/social-preview.png', 'docs/assets/social-preview.svg', '.github/workflows/site.yml'}
 
 
 REVIEW_DIRS = ('tools/local_review/', 'tools/adversarial_reviewer/', 'tools/review_routing_research/')

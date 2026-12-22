@@ -88,7 +88,9 @@ async function main() {
   const [number,name,...extra]=process.argv.slice(2);
   if (!/^[1-9]\d*$/.test(number) || extra.length) throw Error('usage: npm run review:local -- <pr> [agy|claude|codex]');
   const preferred=process.env.DEVELOPER_PROFILE==='yourmoodai' ? 'codex' : 'agy';
+  const started=performance.now();
   const reviewer=agent(name || process.env.SAVIOR_REVIEW_AGENT || preferred);
+  console.info(`reviewer setup ${Math.round(performance.now()-started)}ms`);
   const path='/pulls/'+number, pr=get(path);
   current(pr,pr);
   git(['fetch','--no-tags','origin','refs/heads/main','refs/pull/'+number+'/head']);
@@ -112,8 +114,10 @@ async function main() {
   const check=await complete({pr,agent:reviewer,evidence,existing:checks(),checks,write:app_client.bind(null,true),refresh,reviews,
     inspect:()=>{
       const history=reviews();
-      return assess(snapshot(pr),evidence.claims(history),reviewer.infer,console.info,
-        {turns:reviewer.turns,resume:reviewer.resume,history:review_history(pr,history)});
+      const source=snapshot(pr), claims=evidence.claims(history);
+      const options={turns:reviewer.turns,resume:reviewer.resume,history:review_history(pr,history)};
+      console.info(`evidence ready after ${Math.round(performance.now()-started)}ms`);
+      return assess(source,claims,reviewer.infer,console.info,options);
     }});
   console.log(check.output.summary,check.html_url);
   if (check.conclusion!=='success') process.exitCode=1;

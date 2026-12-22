@@ -130,7 +130,7 @@ export function agent(name='agy',model=process.env.SAVIOR_REVIEW_MODEL) {
       }
       const result = spawnSync(name,command,{cwd,env,input:session?.stdin ?? input,encoding:'utf8',timeout,killSignal:'SIGKILL',maxBuffer:2_000_000});
       if (result.error || result.status!==0) {
-        if (result.error?.code==='ETIMEDOUT') throw Error('review incomplete: ten-minute inference deadline reached');
+        if (result.error?.code==='ETIMEDOUT') throw Error('review incomplete: provider deadline reached');
         if (/failed to authenticate|authentication required/i.test(result.stdout+' '+result.stderr))
           throw Error(name+' requires sign-in for the configured profile');
         throw Error(name+' review failed ('+(result.error?.code || result.status)+')');

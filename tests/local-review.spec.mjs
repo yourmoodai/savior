@@ -387,7 +387,7 @@ test('require complete source coverage, prior dispositions, and exact finding li
   await assert.rejects(assess(source,[claim,{...claim,id:2}],()=>two),/unresolved prior finding/);
   let calls=0;
   await assess(source,[claim],input=>{
-    if (++calls===1) return {request:[{path:'add.js',side:'old'}]};
+    if (++calls===1) return {request:[{reason:'verify caller contract',path:'add.js',side:'old'}]};
     const evidence=JSON.parse(input.split('\n').at(-1));
     assert.deepEqual(evidence.extra,[{path:'add.js',side:'old',text:'1\treturn a-b;'}]);
     return defect;
@@ -412,7 +412,7 @@ test('AGY follow-ups carry only new evidence and require the original receipt',a
       }
       const receipt=lose_receipt ? 'wrong' : original;
       if (++round>2) return {...clean,receipt};
-      return {request:[{path:available[round],side:'new'}],receipt};
+      return {request:[{reason:'verify caller contract',path:available[round],side:'new'}],receipt};
     },()=>{},{resume:true});
   }
   assert.equal((await run(false)).usage.sessions,3);
@@ -469,10 +469,10 @@ test('context requests must add evidence and can follow transitive dependencies'
     const evidence=JSON.parse(prompt.split('\n').at(-1));
     assert.deepEqual(evidence.extra.map(f=>f.path),dependencies.slice(0,round));
     if (round===dependencies.length) return clean;
-    return {request:[{path:'add.js',side:'new'},{path:dependencies[round++],side:'new'}]};
+    return {request:[{reason:'verify caller contract',path:'add.js',side:'new'},{reason:'verify caller contract',path:dependencies[round++],side:'new'}]};
   });
   assert.equal(result.verdict,'approve');
-  await assert.rejects(assess(source,[claim],()=>({request:[{path:'add.js',side:'new'}]})),/already supplied/);
+  await assert.rejects(assess(source,[claim],()=>({request:[{reason:'verify caller contract',path:'add.js',side:'new'}]})),/already supplied/);
   await assert.rejects(assess(source,[claim],prompt=>{
     assert.match(prompt,/at most 20 path and side pairs/);
     assert.equal(JSON.parse(prompt.split('\n').at(-1)).remaining_context_rounds,6);
@@ -488,7 +488,7 @@ test('requests can establish the absent side of an added or deleted file',async(
       const packet=JSON.parse(prompt.split('\n').at(-1));
       assert.deepEqual(packet[change],['add.js']);
       assert.deepEqual(packet.files,[{path:'add.js',side:present,text:'1\treturn a-b;'}]);
-      if (++calls===1) return {request:[{path:'add.js',side:absent}]};
+      if (++calls===1) return {request:[{reason:'verify caller contract',path:'add.js',side:absent}]};
       assert.deepEqual(packet.extra,[{path:'add.js',side:absent,text:null}]);
       assert.deepEqual(packet.supplied,[['add.js',present],['add.js',absent]]);
       return {...defect,findings:[{...defect.findings[0],side:present}]};
@@ -496,8 +496,8 @@ test('requests can establish the absent side of an added or deleted file',async(
     assert.equal(result.verdict,'changes_requested');
     await assert.rejects(assess(input,[claim],()=>({...defect,findings:[{...defect.findings[0],side:absent}]})),
       /unverified finding location/);
-    await assert.rejects(assess(input,[claim],()=>({request:[{path:'add.js',side:absent}]})),/already supplied/);
-    await assert.rejects(assess(input,[claim],()=>({request:[{path:'unknown.js',side:absent}]})),/unknown context/);
+    await assert.rejects(assess(input,[claim],()=>({request:[{reason:'verify caller contract',path:'add.js',side:absent}]})),/already supplied/);
+    await assert.rejects(assess(input,[claim],()=>({request:[{reason:'verify caller contract',path:'unknown.js',side:absent}]})),/unknown context/);
   }
 });
 
@@ -561,14 +561,14 @@ test('whole change review accepts one verdict or a complete bounded partition',a
 test('late verdicts and repeated context expansion cannot complete a review',async()=>{
   let ms=0;
   await assert.rejects(assess(source,[claim],(_input,_instructions,timeout)=>{
-    assert.equal(timeout,600000);
+    assert.equal(timeout,180_000);
     ms+=timeout;
     return clean;
   },()=>{},{now:()=>ms}),/deadline reached/);
   const deps=Array.from({length:7},(_,i)=>'file'+i);
   let calls=0;
   await assert.rejects(assess({...source,available:[...source.paths,...deps]},[claim],
-    ()=>({request:[{path:deps[calls++],side:'new'}]})),/context unresolved/);
+    ()=>({request:[{reason:'verify caller contract',path:deps[calls++],side:'new'}]})),/context unresolved/);
   assert.equal(calls,7);
 });
 
@@ -593,7 +593,7 @@ test('prior rounds from the same PR survive evidence requests without becoming m
     const packet=JSON.parse(input.split('\n').at(-1));
     assert.deepEqual(packet.review_history.newest_first,history);
     assert.deepEqual(packet.prior,[claim]);
-    return calls<deps.length ? {request:[{path:deps[calls++],side:'new'}]} : clean;
+    return calls<deps.length ? {request:[{reason:'verify caller contract',path:deps[calls++],side:'new'}]} : clean;
   },()=>{},{history});
   assert.equal(calls,3);
 });
@@ -681,19 +681,19 @@ test('follow-up overflow retains completed findings, requested evidence and the 
   let ms=0;
   const seen=[];
   const report=await assess(tree,[claim,{id:2,path:'right'}],(input,directive,timeout,conversation)=>{
-    assert.equal(timeout,600_000-ms);
+    assert.equal(timeout,180_000);
     ms+=100;
     const p=JSON.parse(input.slice(directive.length+1));
     if (p.grouping_allowed) return {groups:[['add.js'],['left','right']]};
     if (p.scope[0]==='add.js') return defect;
-    if (p.scope.length===2) return {request:[{path:'dep',side:'new'}]};
+    if (p.scope.length===2) return {request:[{reason:'verify caller contract',path:'dep',side:'new'}]};
     if (!p.continued) {
       seen.push(p.scope[0]);
       assert.deepEqual(p.extra.map(row=>row.path),['dep']);
       assert.equal(p.remaining_context_rounds,5);
       assert.deepEqual(p.prior.map(row=>row.id),p.scope[0]==='right' ? [2] : []);
       conversation.id='child';
-      return {request:[{path:'more',side:'new'}]};
+      return {request:[{reason:'verify caller contract',path:'more',side:'new'}]};
     }
     assert.equal(p.remaining_context_rounds,4);
     assert.deepEqual(p.extra.map(row=>row.path),['more']);
@@ -962,4 +962,34 @@ test('historical dispatch titles bind the base used for that run',()=>{
   const historical={...run,head_sha:priorBase,display_title:`pr validation #42 ${pr.head.sha} ${priorBase}`};
   assert.equal(receipt.cost_run(artifact,historical,pr),priorBase);
   assert.throws(()=>receipt.cost_run(artifact,{...historical,head_sha:pr.base.sha},pr));
+});
+
+test('a narrow index keeps exact lookups and never logs request text',async()=>{
+  const tree={...source,available:[...source.paths,...Array.from({length:120},(_,i)=>i+'.js')]};
+  const logs=[];
+  const ask=reason=>({request:[{path:'11.js',side:'new',reason}]});
+  for (const reason of [undefined,'   '])
+    await assert.rejects(assess(tree,[claim],()=>ask(reason)),/missing context reason/);
+  await assess(tree,[claim],prompt=>{
+    const packet=JSON.parse(prompt.split('\n').at(-1));
+    if (packet.extra.length) return clean;
+    assert.ok(!packet.available.includes('11.js'));
+    return ask('private question');
+  },line=>logs.push(line));
+  assert.match(logs.join(' '),/11\.js/);
+  assert.doesNotMatch(logs.join(' '),/private question/);
+});
+
+test('the shared deadline limits the last provider call',async()=>{
+  let ms=0, round=0;
+  const tree={...source,available:[...source.paths,'a','b','c']};
+  await assert.rejects(assess(tree,[claim],(_prompt,_instructions,timeout)=>{
+    if (round===3) {
+      assert.equal(timeout,90_000);
+      ms+=timeout;
+      return clean;
+    }
+    ms+=170_000;
+    return {request:[{path:['a','b','c'][round++],side:'new',reason:'verify transitive caller'}]};
+  },()=>{},{now:()=>ms}),/ten-minute inference deadline/);
 });
