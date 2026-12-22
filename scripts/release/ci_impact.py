@@ -136,12 +136,21 @@ def check_gate(needs, context_job, always_required, conditional):
             raise ValueError(f'unexpected check result: {name}')
 
 
+def site_required(paths):
+    files = SITE_FILES | {'docs/assets/savior.svg', '.github/workflows/site-publish.yml',
+                          'package.json', 'package-lock.json'}
+    return paths is None or any(path.startswith('site/') or path in files for path in paths)
+
+
 def main():
+    if sys.argv[1:] == ['site-review']:
+        paths = changed_paths(os.environ['BASE_SHA'], os.environ['TEST_SHA'], 'push')
+        if not paths:
+            raise ValueError('missing site review diff')
+        print('site_check=' + ('browser' if site_required(paths) else 'none'))
+        return
     if sys.argv[1:] == ['site-publish']:
-        paths = build_paths()
-        files = SITE_FILES | {'docs/assets/savior.svg', '.github/workflows/site-publish.yml',
-                              'package.json', 'package-lock.json'}
-        publish = paths is None or any(path.startswith('site/') or path in files for path in paths)
+        publish = site_required(build_paths())
         with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
             output.write(f'publish={str(publish).lower()}\n')
         return
