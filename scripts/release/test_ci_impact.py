@@ -98,6 +98,26 @@ class ImpactTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             ci_impact.main()
 
+    def test_browser_selection_is_independent_of_native_scope(self):
+        for path in ('site/content/_index.md', 'scripts/test-site.mjs', 'scripts/site.py',
+                     'package-lock.json', 'docs/assets/savior.svg', '.github/workflows/site.yml'):
+            with self.subTest(path=path):
+                self.assertTrue(ci_impact.site_required([path, 'crates/core/src/lib.rs']))
+        self.assertFalse(ci_impact.site_required(['README.md', 'Cargo.lock', 'scripts/release/test_ci_impact.py']))
+        self.assertTrue(ci_impact.site_required(None))
+
+    def test_site_review_requires_a_known_merge_diff(self):
+        with patch.object(sys, 'argv', ['ci_impact.py', 'site-review']), patch.dict(
+                os.environ, BASE_SHA='a' * 40, TEST_SHA='b' * 40):
+            for paths in (None, [], ['site/page.md'], ['README.md']):
+                with patch.object(ci_impact, 'changed_paths', return_value=paths), patch('builtins.print') as output:
+                    if not paths:
+                        with self.assertRaises(ValueError):
+                            ci_impact.main()
+                    else:
+                        ci_impact.main()
+                        output.assert_called_once_with('site_check=' + ('browser' if paths[0].startswith('site/') else 'none'))
+
     def test_website_and_shared_inputs(self):
         self.assertEqual(ci_impact.change_scope([
             'site/templates/base.html', 'scripts/site.py', 'scripts/test-site.mjs',

@@ -4,11 +4,22 @@ on:
   workflow_call:
     inputs:
       revision: {required: true, type: string}
+      pr_number: {required: true, type: string}
+      site_check: {required: true, type: string}
       suite: {required: true, type: string}
 permissions:
   contents: read
 cache-mode: none
 jobs:
+  browser:
+    if: inputs.revision != '' && inputs.site_check != 'none'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/site.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      test_sha: ${{ inputs.revision }}
   deploy:
     if: inputs.suite == 'deploy'
     uses: ./.github/workflows/deploy-check.yml
