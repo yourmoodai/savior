@@ -17,8 +17,11 @@ def unpack(stream, root):
             if entry.isdir():
                 continue
             remaining -= entry.size
-            if not entry.isfile() or remaining < 0 or entry.size < 0 or path.name == 'ccache.conf':
+            if not entry.isfile() or remaining < 0 or entry.size < 0:
                 raise ValueError('invalid compiler cache member')
+            # Use the runner's settings even when the producer initialized a config.
+            if path.name == 'ccache.conf':
+                continue
             target = root / path
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open('xb') as output:
