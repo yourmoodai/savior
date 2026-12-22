@@ -18,8 +18,16 @@ test('the Ubuntu cache writer builds the same workspace checks as the read-only 
   assert.equal(warm_ubuntu.permissions['id-token'],'write');
   assert.equal(warm_ubuntu.if,"github.repository == 'yourmoodai/savior' && github.ref == 'refs/heads/main'");
   const stores=warm_ubuntu.steps.filter(step=>step.uses?.startsWith('yourmoodai/artifact-store-action/'));
-  assert.deepEqual(stores.map(step=>step.uses.split('/').at(-1).split('@')[0]),['restore','save']);
-  assert.equal(stores[0].with.key,stores[1].with.key);
+  assert.deepEqual(stores.map(step=>step.uses.split('/').at(-1).split('@')[0]),['restore','restore','save','save']);
+  assert.equal(stores[0].with.key,stores[2].with.key);
+  assert.deepEqual(stores[1].with,stores[3].with);
+  const admission=load(readFileSync('.github/workflows/pr-validation.yml','utf8')).jobs.admission;
+  assert.equal(stores[3].with.key,admission.steps.find(s=>s.id==='compiler').env.CACHE_KEY);
+  assert.equal(stores[3].with.path,'.compiler-cache');
+  assert.equal(stores[3].with['role-to-assume'],'${{ env.WRITER_ARN }}');
+  assert.equal(rust.permissions?.['id-token'],undefined);
+  assert.ok(rust.steps.findIndex(s=>s.env?.CACHE_DOWNLOAD)===0);
+  assert.ok(rust.steps.findIndex(s=>s.env?.CACHE_DOWNLOAD)<rust.steps.findIndex(s=>s.with?.revision?.includes('inputs.revision')));
   const workspace=job=>job.steps.filter(step=>step.run?.includes('savior-review/inspector'))
     .map(({name,env,run})=>({name,env,run}));
   const checks=workspace(rust);
@@ -86,5 +94,41 @@ test('composite stages use local measurements when github exposes only the outer
     for (const key of ['RUNNER_TEMP','GITHUB_RUN_ATTEMPT']) {
       if (saved[key]===undefined) delete process.env[key]; else process.env[key]=saved[key];
     }
+  }
+});
+
+test('admission signs only the exact object the Go action saves', async t=>{
+  // artifact-store-action v2 internal/cache/key.go uses the literal custom
+  // prefix and appends .tar.zst. archive.go stores workspace-relative paths.
+  const root=mkdtempSync(join(tmpdir(),'compiler-signing-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const writer=load(readFileSync('.github/workflows/ubuntu-rust-cache.yml','utf8'));
+  const store=writer.jobs.warm_ubuntu.steps.find(s=>s.id==='compiled').with;
+  const prefix=store['key-prefix'].replace('${{ github.repository_id }}','42');
+  const key=prefix+'/ccache-v1-abc.tar.zst';
+  const url='https://cache.invalid/'+key;
+  writeFileSync(join(root,'aws'),[
+    '#!/bin/sh',
+    'set -eu',
+    'test "$AWS_ROLE_ARN" = "arn:aws:iam::123456789012:role/savior-compiled-reader"',
+    'test "$(cat "$AWS_WEB_IDENTITY_TOKEN_FILE")" = token',
+    'echo "$*" >> "'+root+'/calls"',
+    'echo "'+url+'"'
+  ].join('\n'),{mode:0o700});
+  const original=process.env;
+  try {
+    process.env={...original,PATH:root+':'+original.PATH,RUNNER_TEMP:root,
+      CACHE_BUCKET:'example',CACHE_REGION:'us-east-1',CACHE_KEY:'ccache-v1-abc',
+      GITHUB_REPOSITORY_ID:'42',CACHE_ROLE:'arn:aws:iam::123456789012:role/registry'};
+    const {default:sign}=await import('../scripts/release/compiler-cache.cjs');
+    const outputs=[];
+    await sign({getIDToken:async()=>'token',setOutput:(...args)=>outputs.push(args),notice:assert.fail});
+    assert.deepEqual(outputs,[['download',url]]);
+    assert.deepEqual(readFileSync(join(root,'calls'),'utf8').trim().split('\n'),[
+      's3api head-object --bucket example --key '+key,
+      's3 presign s3://example/'+key+' --expires-in 900'
+    ]);
+  } finally {
+    process.env=original;
   }
 });

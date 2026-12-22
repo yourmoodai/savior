@@ -112,12 +112,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      id-token: write
       actions: read
       checks: read
       contents: read
       pull-requests: read
       statuses: write
     outputs:
+      compiler_download: ${{ steps.compiler.outputs.download }}
       local_verdict: ${{ steps.control.outputs.local_verdict }}
       site_check: ${{ steps.site.outputs.site_check }}
       native_suite: ${{ steps.control.outputs.deploy_only == 'true' && 'deploy' || steps.impact.outputs.suite }}
@@ -158,6 +160,16 @@ jobs:
           base: ${{ needs.start.outputs.base }}
           revision: ${{ steps.control.outputs.test_sha }}
           policy: tools/ci/native-suites.json
+      - id: compiler
+        if: steps.impact.outputs.suite == 'workspace'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          CACHE_REGION: ${{ vars.ARTIFACT_STORE_REGION }}
+          CACHE_BUCKET: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          CACHE_ROLE: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
+          CACHE_KEY: ccache-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        with:
+          script: await require('./scripts/release/compiler-cache.cjs')(core)
       - name: Record verified local review handoff
         if: steps.control.outputs.local_verdict != ''
         run: echo 'hosted review handed off to the verified local verdict'
@@ -188,6 +200,8 @@ jobs:
       contents: read
       pull-requests: read
     uses: ./.github/workflows/pr-unit-tests.yml
+    secrets:
+      compiler_download: ${{ needs.admission.outputs.compiler_download }}
     with:
       pr_number: ${{ needs.start.outputs.pr }}
       site_check: ${{ needs.admission.outputs.site_check }}

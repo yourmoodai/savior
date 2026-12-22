@@ -2,6 +2,9 @@ name: PR lint and unit tests
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      compiler_download:
+        required: false
     inputs:
       revision: {required: true, type: string}
       pr_number: {required: true, type: string}
@@ -74,6 +77,27 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
+      - name: restore compiler objects before candidate checkout
+        if: runner.os == 'Linux' && inputs.suite == 'workspace'
+        env:
+          CACHE_DOWNLOAD: ${{ secrets.compiler_download }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -n "$CACHE_DOWNLOAD" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/restore_compiler.py?ref=$GITHUB_SHA" \
+              -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/restore_compiler.py" &&
+              python3 -I "$RUNNER_TEMP/restore_compiler.py" || echo 'compiler cache unavailable'
+          fi
+      - name: enable local compiler reuse
+        if: runner.os == 'Linux' && inputs.suite == 'workspace'
+        run: |
+          if command -v ccache || (sudo apt-get update -qq && sudo apt-get install -y ccache); then
+            {
+              echo "CCACHE_DIR=$RUNNER_TEMP/compiler-cache"
+              echo 'CXX=ccache g++'
+              echo 'CCACHE_COMPILERCHECK=content'
+            } >> "$GITHUB_ENV"
+          fi
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
           revision: ${{ inputs.revision || github.sha }}
@@ -105,6 +129,9 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: cargo test --locked --workspace --lib --bins --features savior-review/judge,savior-review/inspector
+      - name: report compiler reuse
+        if: runner.os == 'Linux' && inputs.suite == 'workspace'
+        run: if command -v ccache; then ccache --show-stats; fi
       - if: runner.os == 'macOS'
         run: cargo test --locked -p savior --features coreml --lib
       - if: inputs.suite != 'network' && runner.os == 'Windows'

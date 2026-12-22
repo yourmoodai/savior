@@ -32,6 +32,17 @@ jobs:
       - uses: yourmoodai/.github/actions/checkout@a450624ba690c3f51252626661c8438a396bc4e8
         with:
           revision: ${{ github.sha }}
+      - name: enable compiler caching
+        run: |
+          command -v ccache || (sudo apt-get update -qq && sudo apt-get install -y ccache)
+          {
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.compiler-cache"
+            echo 'CXX=ccache g++'
+            echo 'CCACHE_COMPILERCHECK=content'
+            echo "WRITER_ARN=${ROLE%/*}/savior-compiled-writer"
+          } >> "$GITHUB_ENV"
+        env:
+          ROLE: ${{ vars.ARTIFACT_STORE_ROLE_ARN }}
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: 1.100.0
@@ -45,6 +56,17 @@ jobs:
           key-prefix: savior@${{ github.repository_id }}/v1/shared
           key: rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           path: ~/.cargo/registry/cache
+      - uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
+        id: compiled
+        with:
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ env.WRITER_ARN }}
+          scope: custom
+          key-prefix: compiled/savior@${{ github.repository_id }}/v1/linux-x64
+          key: ccache-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          path: .compiler-cache
+      - run: ccache --zero-stats
       - name: lint workspace
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
@@ -69,3 +91,15 @@ jobs:
           key-prefix: savior@${{ github.repository_id }}/v1/shared
           key: rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           path: ~/.cargo/registry/cache
+
+      - run: ccache --show-stats
+      - uses: yourmoodai/artifact-store-action/save@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
+        if: steps.compiled.outputs.cache-hit != 'true'
+        with:
+          bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}
+          aws-region: ${{ vars.ARTIFACT_STORE_REGION }}
+          role-to-assume: ${{ env.WRITER_ARN }}
+          scope: custom
+          key-prefix: compiled/savior@${{ github.repository_id }}/v1/linux-x64
+          key: ccache-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          path: .compiler-cache
