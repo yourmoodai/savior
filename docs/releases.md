@@ -571,3 +571,7 @@ Verify the [storage lifecycle](beta-releases.md#prepare-private-ci-storage)
 before qualification. Published assets have their own immutable lifecycle.
 The [reviewer guide](https://github.com/yourmoodai/savior/blob/main/tools/adversarial_reviewer/README.md)
 owns the advisory verdict and its limits; human review remains required.
+
+## Optional filters
+
+Exclude experimental workers and private filters from public archives. Verify licenses, corresponding source, component inventory and channel ownership before approving any future combined distribution.
