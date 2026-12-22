@@ -35,15 +35,22 @@ Saving history requires separate consent. Saved records may include originals.
 
 ## Check a release
 
-For releases using the signed manifest below, obtain the publisher's public key
-and confirm its fingerprint through an independent channel. Stop if you cannot
-validate the key, signature, file list or any hash. From a clean download
-directory with OpenSSL 3 and the verified key, run
+For a future plugin ZIP using the current release format, download the ZIP,
+`release-envelope.json` and `release-envelope.sig` into a clean directory.
+Obtain the publisher's Ed25519 public key as `publisher.pem` and confirm its
+fingerprint independently. A key supplied alongside the download is
+insufficient on its own. Verify the envelope with OpenSSL 3.
 
 ```sh
-openssl pkeyutl -verify -pubin -inkey publisher.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
-shasum -a 256 -c SHA256SUMS
+openssl pkeyutl -verify -pubin -inkey publisher.pem -rawin -in release-envelope.json -sigfile release-envelope.sig
 ```
+
+Stop if verification fails. Open the verified JSON and check that `version`
+and `revision` match the release you intended to install. Find the exact ZIP
+filename under `assets`. Run `shasum -a 256` followed by that ZIP's filename
+and compare the full digest with its value in `assets`. Stop if any item
+is missing or differs. Check other downloaded assets the same way before
+using them. The separate `SHA256SUMS` file covers only the plugin ZIP.
 
 Compare the included dependency inventory, license and notices with the
 matching source archive. Review the build scripts before running them.
