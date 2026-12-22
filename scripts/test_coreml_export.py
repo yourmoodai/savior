@@ -36,7 +36,7 @@ class AttentionExportTests(unittest.TestCase):
     def test_decoder_attention_is_rejected(self):
         model = types.SimpleNamespace(config=types.SimpleNamespace(is_decoder=True))
         with self.assertRaisesRegex(ValueError, 'unsupported_attention_configuration'):
-            exporter.finite_attention_masks(model, None, None, None, None, None)
+            exporter.finite_attention_masks(model, None, None, None, None, None, None)
 
 
 if __name__ == '__main__':
