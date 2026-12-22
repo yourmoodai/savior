@@ -28,8 +28,16 @@ test('the Ubuntu cache writer builds the same workspace checks as the read-only 
   assert.equal(rust.permissions?.['id-token'],undefined);
   assert.ok(rust.steps.findIndex(s=>s.env?.CACHE_DOWNLOAD)===0);
   assert.ok(rust.steps.findIndex(s=>s.env?.CACHE_DOWNLOAD)<rust.steps.findIndex(s=>s.with?.revision?.includes('inputs.revision')));
-  const checks=rust.steps.find(step=>step.run?.includes('savior-review/inspector')).run;
-  assert.equal(warm_ubuntu.steps.find(step=>step.run?.includes("savior-review/inspector")).run,checks);
+  const workspace=job=>job.steps.filter(step=>step.run?.includes('savior-review/inspector'))
+    .map(({name,env,run})=>({name,env,run}));
+  const checks=workspace(rust);
+  assert.deepEqual(workspace(warm_ubuntu),checks);
+  assert.equal(checks.length,3);
+  assert.match(checks[0].run,/cargo clippy --timings .*--all-targets .*-- -D warnings$/);
+  assert.equal(checks[1].run,checks[2].run+' --no-run --timings');
+  assert.match(checks[2].run,/^cargo test --locked --workspace --lib --bins /);
+  for (const step of checks)
+    assert.deepEqual(step.env,{CARGO_PROFILE_DEV_DEBUG:'0',CARGO_PROFILE_TEST_DEBUG:'0'});
 });
 
 test('cache measurements use this job and namespace and preserve unavailable timings',async()=>{
