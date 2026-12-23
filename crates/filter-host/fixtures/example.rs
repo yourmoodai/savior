@@ -61,6 +61,9 @@ static API: Api = Api {
         #[cfg(not(wrong_version))]
         version: 1,
         size: size_of::<Api>() as u32,
+        #[cfg(mask_word)]
+        capability: 2,
+        #[cfg(not(mask_word))]
         capability: 1,
     },
     create: Some(create),

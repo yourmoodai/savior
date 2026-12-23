@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 typedef struct { uint32_t start, end; float score; } savior_span;
-enum savior_capability { SAVIOR_SPANS = 1 };
+enum savior_capability { SAVIOR_SPANS = 1, SAVIOR_MASK_WORD = 2 };
 enum savior_status { SAVIOR_OK = 0, SAVIOR_ERROR = 1 };
 typedef struct {
     uint32_t version, size, capability;

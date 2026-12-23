@@ -48,7 +48,15 @@ fn digest(path: &Path) -> Result<String, ()> {
     Ok(base16ct::lower::encode_string(&hash.finalize()))
 }
 
+#[derive(Clone, Copy)]
+#[repr(u32)]
+enum Capability {
+    Spans = 1,
+    MaskWord = 2,
+}
+
 struct Extension {
+    capability: Capability,
     path: PathBuf,
     hash: String,
 }
@@ -62,7 +70,10 @@ impl Detector for Extension {
             command.env("SystemRoot", root);
         }
         let mut child = command
-            .arg("worker")
+            .arg(match self.capability {
+                Capability::Spans => "worker",
+                Capability::MaskWord => "mask-worker",
+            })
             .arg(&self.path)
             .arg(&self.hash)
             .stdin(Stdio::piped())
@@ -122,6 +133,29 @@ struct Request {
     version: u32,
     text: String,
 }
+fn mask_words(text: &str, mut spans: Vec<Span>) -> savior::Result<savior::RewriteResult> {
+    use savior::editing::{Edit, begin_submission};
+    let submission = begin_submission(text)?;
+    spans.sort_unstable_by_key(|s| s.start);
+    if spans.len() > MAX_TEXT_BYTES
+        || spans.windows(2).any(|s| s[0].end > s[1].start)
+        || spans.iter().any(|s| s.score != 1.0)
+    {
+        return Err(Error::InvalidSpan);
+    }
+    // The general rewrite path coalesces adjacent words. A word mask must
+    // preserve every intervening byte, including tabs and repeated spaces.
+    let proposals = spans
+        .iter()
+        .map(|s| submission.propose(s.start..s.end, Edit::MaskWord))
+        .collect();
+    Ok(savior::RewriteResult {
+        text: submission.apply(proposals)?,
+        replacement_count: spans.len(),
+        spans,
+    })
+}
+
 fn run() -> Result<(), &'static str> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let mode = args
@@ -137,16 +171,23 @@ fn run() -> Result<(), &'static str> {
     }
     let path = path.canonicalize().map_err(|_| "invalid_library")?;
     let hash = digest(&path).map_err(|_| "invalid_library")?;
-    match (mode, args.len()) {
-        ("development", 2) => {
-            eprintln!("warning: local native code can access your data. use only trusted filters")
+    let capability = match (mode, args.len()) {
+        ("development", 2) => Capability::Spans,
+        ("development", 3) if args[2] == "mask-word" => Capability::MaskWord,
+        ("staging", 3) if args[2].to_str() == Some(&hash) => Capability::Spans,
+        ("staging", 4) if args[2].to_str() == Some(&hash) && args[3] == "mask-word" => {
+            Capability::MaskWord
         }
-        ("worker" | "staging", 3) if args[2].to_str() == Some(&hash) => {
-            if mode == "worker" {
-                return worker::run(&path).map_err(|_| "worker_failed");
-            }
+        ("worker", 3) if args[2].to_str() == Some(&hash) => {
+            return worker::run(&path, Capability::Spans).map_err(|_| "worker_failed");
+        }
+        ("mask-worker", 3) if args[2].to_str() == Some(&hash) => {
+            return worker::run(&path, Capability::MaskWord).map_err(|_| "worker_failed");
         }
         _ => return Err("invalid_mode_or_digest"),
+    };
+    if mode == "development" {
+        eprintln!("warning: local native code can access your data. use only trusted filters");
     }
     let mut input = Vec::new();
     io::stdin()
@@ -161,13 +202,20 @@ fn run() -> Result<(), &'static str> {
     if request.version != 1 {
         return Err("invalid_request");
     }
-    let replacement = ReplacementMode::new(None, None).map_err(|_| "invalid_options")?;
-    let result = savior::rewrite(
-        &mut Extension { path, hash },
-        &request.text,
-        0.5,
-        &replacement,
-    )
+    let mut detector = Extension {
+        path,
+        hash,
+        capability,
+    };
+    let result = match capability {
+        Capability::Spans => {
+            let replacement = ReplacementMode::new(None, None).map_err(|_| "invalid_options")?;
+            savior::rewrite(&mut detector, &request.text, 0.5, &replacement)
+        }
+        Capability::MaskWord => detector
+            .detect(&request.text)
+            .and_then(|spans| mask_words(&request.text, spans)),
+    }
     .map_err(|err| match err {
         Error::Timeout => "processing_timeout",
         Error::ProtectedSpan => "protected_span_detected",
@@ -192,6 +240,27 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn word_masks_are_source_relative_and_atomic() {
+        let span = |start, end| Span {
+            start,
+            end,
+            score: 1.0,
+        };
+        let text = "🙂 damn\tdamn!";
+        let result = mask_words(text, vec![span(10, 14), span(5, 9)]).unwrap();
+        assert_eq!(result.text, "🙂 @#$%!\t@#$%!!");
+        assert_eq!(result.replacement_count, 2);
+        for spans in [
+            vec![span(5, 8)],
+            vec![span(5, 9), span(5, 9)],
+            vec![span(5, 9), span(7, 14)],
+        ] {
+            assert!(mask_words(text, spans).is_err());
+        }
+        assert!(mask_words("`damn`", vec![span(1, 5)]).is_err());
+        assert_eq!(mask_words(text, vec![]).unwrap().text, text);
+    }
     #[test]
     fn exact_frames_only() {
         let mut packet = Vec::new();

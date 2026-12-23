@@ -34,8 +34,7 @@ local example library when finished. No installation channel is modified.
 
 Use the [C header](https://github.com/yourmoodai/savior/blob/main/crates/filter-host/include/savior_filter.h) or
 [Rust layout](https://github.com/yourmoodai/savior/blob/main/crates/filter-host/src/abi.rs). Export `savior_filter_v1`
-with C calling convention and a static table. Version and capability are
-both 1. On the four 64-bit targets the table is 40 bytes and each candidate
+with C calling convention and a static table. Use version 1 and capability 1 for span replacement. On the four 64-bit targets the table is 40 bytes and each candidate
 is 12 bytes. The worker creates one non-null instance, calls detect once
 and destroys the instance before unloading. On failed creation release
 any partial allocation yourself. Return zero for success.
@@ -44,7 +43,13 @@ Input is borrowed UTF-8, at most 64 KiB. Write at most the supplied capacity
 of half-open UTF-8 byte ranges with finite scores from 0 to 1. Set the count
 even on an empty match. Never retain pointers or unwind through C. The
 host applies its existing protected-range rules and fixed replacement at
-threshold 0.5. The example only recognizes the synthetic marker `sample`.
+threshold 0.5 for capability 1.
+
+For individual word masks, declare capability 2 and append `mask-word` after
+the development path or staging digest. Return disjoint whole words with
+score 1. Each becomes `@#$%!` while punctuation and spacing stay intact.
+A capability mismatch or invalid selection fails the entire request.
+The example only recognizes the synthetic marker `sample`.
 
 The worker uses a four-byte little-endian length followed by raw input or
 a JSON span array, then EOF. Output is bounded at 8 MiB. A five-second

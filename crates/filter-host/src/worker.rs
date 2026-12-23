@@ -24,7 +24,7 @@ fn load(path: &Path) -> Result<Library, ()> {
     }
 }
 
-pub fn run(path: &Path) -> Result<(), ()> {
+pub(super) fn run(path: &Path, capability: crate::Capability) -> Result<(), ()> {
     let library = load(path)?;
     // A conforming module owns its table and instance for the library lifetime.
     // Validate the fixed prefix before accessing any version-specific fields.
@@ -34,7 +34,9 @@ pub fn run(path: &Path) -> Result<(), ()> {
             .map_err(|_| ())?;
         let table = entry();
         let header = table.cast::<Header>().as_ref().ok_or(())?;
-        if header.version != 1 || header.size as usize != size_of::<Api>() || header.capability != 1
+        if header.version != 1
+            || header.size as usize != size_of::<Api>()
+            || header.capability != capability as u32
         {
             return Err(());
         }

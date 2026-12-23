@@ -10,10 +10,12 @@ fixture = Path(__file__).resolve().parents[1] / "fixtures/example.rs"
 suffix = {"darwin": ".dylib", "linux": ".so", "win32": ".dll"}[sys.platform]
 
 
-def exercise(cli, path, text, expected, mode="development", digest=None):
+def exercise(cli, path, text, expected, mode="development", digest=None, capability="spans"):
     args = [cli, "filter", mode, str(path)]
     if mode == "staging":
         args.append(digest or hashlib.sha256(path.read_bytes()).hexdigest())
+    if capability == "mask-word":
+        args.append(capability)
     result = subprocess.run(args, text=True, encoding="utf8", capture_output=True,
                             input=json.dumps(dict(version=1, text=text)), timeout=12)
     data = json.loads(result.stdout)
@@ -37,6 +39,11 @@ def check(cli):
                             "--cfg", flag, fixture, "-o", lib], check=True)
             return lib
         good = build("faults")
+        mask = build("mask_word")
+        exercise(cli, mask, "sample", "error")
+        exercise(cli, good, "sample", "error", capability="mask-word")
+        result = exercise(cli, mask, "Keep sample intact.", "rewritten", "staging", capability="mask-word")
+        assert result["text"] == "Keep @#$%! intact."
         exercise(cli, good, "Keep sample intact.", "rewritten")
         exercise(cli, good, "unchanged text", "unchanged", "staging")
         exercise(cli, good, "sample", "error", "staging", "0"*64)
