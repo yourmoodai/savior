@@ -24,9 +24,10 @@ products, even when one workflow runs all three.
 Repeating synthetic qualification for each PR or after a fixed 24-hour interval
 spends allowance without necessarily testing a changed behavior. Reusing any
 historical pass, however, can hide a changed prompt, verifier, analyzer, or
-provider target. The reviewer guide describes the existing 24-hour reuse window;
-removing it requires an explicit replacement boundary, not an assumption that
-old evidence remains valid forever.
+provider target. Spending quotes expire after 24 hours. A routing pass can
+remain reusable across quotes when the assessment behavior matches.
+The proposed compatibility checks address provider changes that a matching
+local key alone cannot detect.
 
 Whole-pipeline invalidation is conservative and simple. Pure model-identity reuse
 is cheaper but ignores the harness that supplies evidence and judges findings.
