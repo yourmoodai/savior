@@ -3161,6 +3161,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "savior-filter-host"
+version = "0.1.0-dev.1"
+dependencies = [
+ "base16ct",
+ "libloading",
+ "savior",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "savior-lab"
 version = "0.1.0-dev.1"
 dependencies = [

@@ -234,3 +234,7 @@ are in [`models/catalog.json`](models/catalog.json) and
 | Prepare or promote a release | Prepare release opens the version PR. The release guide covers tags, signing, qualification and promotion. [Prepare release](https://github.com/yourmoodai/savior/actions/workflows/prepare-release.yml) · [Release guide](docs/releases.md) |
 
 [Inspection](docs/inspection.md) covers user-visible edits and saved traces.
+
+## Optional filters
+
+Keep public examples synthetic and document provenance. Do not submit private filter code, training material, or confidential designs. The public extension interface creates no exception to the existing license.

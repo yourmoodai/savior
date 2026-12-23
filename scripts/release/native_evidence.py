@@ -224,7 +224,11 @@ def main():
     output = Path(sys.argv[1])
     output.write_text(json.dumps(record, sort_keys=True, indent=2) + '\n')
     with Path(env['GITHUB_OUTPUT']).open('a') as outputs:
-        print(f"{target}={hashlib.sha256(output.read_bytes()).hexdigest()}", file=outputs)
+        receipt = hashlib.sha256(output.read_bytes()).hexdigest()
+        if caller == '.github/workflows/qualification.yml':
+            # Hand the measured archive identity to the unsigned qualification package only.
+            receipt = env['STAGE_ATTEMPT'] + ':' + snapshot['sha256']
+        print(f"{target}={receipt}", file=outputs)
 
 
 if __name__ == '__main__':

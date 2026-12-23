@@ -177,6 +177,7 @@ jobs:
         with:
           operation: get
           group: targets
+          digest: ${{ toJSON(needs.build.outputs) }}
           path: .cache/parts
       - run: python3 scripts/release/package.py assemble .cache/parts .cache/release/plugin
         env:
