@@ -87,7 +87,7 @@ jobs:
           revision: ${{ github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.1
       - name: require exact Windows verification outputs
         run: '[[ $WINDOWS_ARTIFACT_ID =~ ^[1-9][0-9]*$ && $WINDOWS_RECORD_SHA256 =~ ^[a-f0-9]{64}$ ]]'
       - uses: ./.github/actions/handoff
@@ -219,7 +219,7 @@ jobs:
           path: .cache/release
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.1
       - uses: ./.github/actions/handoff
         with:
           operation: get
@@ -268,7 +268,7 @@ jobs:
           python-version: '3.12.16'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.1
       - name: download published plugin
         env:
           GH_TOKEN: ${{ github.token }}

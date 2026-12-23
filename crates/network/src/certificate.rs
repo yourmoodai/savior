@@ -45,7 +45,7 @@ impl Authority {
         rustls::sign::CertifiedKey::from_der(
             vec![der.clone()],
             PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
-            &rustls::crypto::ring::default_provider(),
+            &rustls::crypto::aws_lc_rs::default_provider(),
         )
         .and_then(|certified| certified.keys_match())
         .map_err(|_| Error::Certificate)?;
@@ -73,7 +73,7 @@ impl Authority {
         let leaf = params
             .signed_by(&key, &self.issuer)
             .map_err(|_| Error::Certificate)?;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|_| Error::Certificate)?

@@ -207,7 +207,7 @@ impl Harness {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(proxy_ca.certificate()).unwrap();
         let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()
         .unwrap()
@@ -511,7 +511,7 @@ async fn native_tls_hop_authenticates_the_local_gateway_before_relaying_client_t
         br#"{"input":"colleague"}"#
     );
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .unwrap()

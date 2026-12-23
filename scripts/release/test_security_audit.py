@@ -75,6 +75,30 @@ class SecurityAuditTests(unittest.TestCase):
             self.assertFalse(audit.validate_report('python', {'dependencies': [dependency]}))
         self.assertFalse(audit.validate_report('python', {'dependencies': []}))
 
+    def test_trivy_requires_every_lockfile_and_rejects_findings(self):
+        results = [
+            {'Target': path, 'Type': kind, 'Packages': [{'Name': 'synthetic', 'Version': '1'}]}
+            for path, kind in audit.LOCKFILES.items()
+        ]
+        report = {'ArtifactType': 'filesystem', 'Results': results}
+        self.assertTrue(audit.validate_report('lockfiles', report))
+        for index in range(len(results)):
+            partial = results[:index] + results[index + 1:]
+            self.assertFalse(audit.validate_report('lockfiles', {**report, 'Results': partial}))
+        for change in [{'Packages': []}, {'Type': 'unknown'},
+                       {'Vulnerabilities': [{'Severity': 'LOW', 'FixedVersion': ''}]}]:
+            changed = [{**results[0], **change}, *results[1:]]
+            self.assertFalse(audit.validate_report('lockfiles', {**report, 'Results': changed}))
+
+    def test_container_job_runs_both_trivy_scans_even_after_a_finding(self):
+        with patch('sys.argv', ['security-audit.py', 'container']), \
+                patch.object(audit, 'run_audit', side_effect=[False, True]) as run:
+            with self.assertRaises(SystemExit) as exit_status:
+                audit.main()
+        self.assertEqual(exit_status.exception.code, 1)
+        self.assertEqual([call.args[2][:2] for call in run.call_args_list],
+                         [['trivy', 'fs'], ['trivy', 'image']])
+
     def test_container_includes_unfixed_vulnerabilities(self):
         report = {'Metadata': {'ImageID': 'synthetic'}, 'Results': []}
         self.assertTrue(audit.validate_report('container', report))

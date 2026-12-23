@@ -9,7 +9,7 @@ test('adapter selection is exact and follows the qualified native client pin', (
   const lock = JSON.parse(readFileSync(new URL('../tools/host/package-lock.json', import.meta.url)));
   assert.equal(lock.packages['node_modules/@anthropic-ai/claude-code'].version, version);
   assert.ok(select_adapter(version), `Claude ${version} requires an exact adapter in hooks/compatibility-catalog.js and a verified type snapshot`);
-  for (const [client, predecessor] of [['2.1.353', '2.1.348'], ['2.1.348', '2.1.337']]) {
+  for (const [client, predecessor] of [['2.1.357', '2.1.353'], ['2.1.353', '2.1.348'], ['2.1.348', '2.1.337']]) {
     const adapter = select_adapter(client);
     assert.equal(adapter?.id, 'composer_' + client.replaceAll('.', '_'));
     assert.equal(adapter.send_once, 'unqualified');
@@ -48,7 +48,7 @@ test('client probe failure refuses and a session retains one API contract', asyn
 
 test('send-once remains unavailable until actual host qualification is recorded', async () => {
   const client = new ClientCompatibility();
-  for (const version of ['2.1.322', '2.1.330', '2.1.334', '2.1.337', '2.1.348', '2.1.353', '9.9.9']) {
+  for (const version of ['2.1.322', '2.1.330', '2.1.334', '2.1.337', '2.1.348', '2.1.353', '2.1.357', '9.9.9']) {
     assert.equal(await client.authorize_send_once(async () => ({version})), 'unqualified');
   }
   assert.equal(await client.authorize_send_once(async () => {throw Error('probe failed');}), 'unqualified');

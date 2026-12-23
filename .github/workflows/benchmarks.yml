@@ -41,7 +41,7 @@ jobs:
           toolchain: 1.100.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.1
       - uses: yourmoodai/artifact-store-action/restore@fa8a93a93e363a4421c9532bd5e40441ac6e23d8
         with:
           bucket: ${{ vars.ARTIFACT_STORE_BUCKET }}

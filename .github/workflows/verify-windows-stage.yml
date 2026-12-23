@@ -71,7 +71,7 @@ jobs:
           digest: ${{ inputs.native_evidence_sha256 }}
           name: win32-x64
           path: windows-handoff/stage
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.SAVIOR_AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.SAVIOR_AZURE_TENANT_ID }}
