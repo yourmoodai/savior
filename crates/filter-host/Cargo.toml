@@ -1,0 +1,19 @@
+[package]
+name = "savior-filter-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["privacy", "local-inference", "offline", "open-source-models", "span-replacement"]
+publish = false
+
+[dependencies]
+libloading = "0.9.1"
+savior.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.1"
+base16ct.workspace = true
+tempfile = "3.27.0"

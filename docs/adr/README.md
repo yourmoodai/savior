@@ -42,6 +42,7 @@ The development reviewer has separate model and network permissions under ADR 6.
 | [22. Qualification reuse](0022-reuse-routing-qualification.md) | Proposed | Routing evidence identity, reuse, invalidation, and revision-bound assessment. |
 | [23. Learned recognition](0023-qualify-learned-surface-recognition.md) | Proposed | Field-role classification, novelty rejection, generalization, and model promotion. |
 | [24. Send original once](0024-authorize-one-unfiltered-submission.md) | Accepted for implementation; activation gated | Explicit plugin consent, one submission, and gateway refusal diagnostics. |
+| [25. Local filter staging](0025-stage-local-filters.md) | Proposed | Experimental detector boundary and refusal. |
 
 Numbers are stable identifiers; gaps are not permission to renumber records.
 Unmerged proposals do not change accepted boundaries or establish activation.

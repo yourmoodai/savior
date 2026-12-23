@@ -71,3 +71,7 @@ environment and inspect outbound connections with your OS network monitor.
 A single test cannot establish behavior for other inputs or clients.
 
 [Savior](https://github.com/yourmoodai/savior) by Adam Williams and yourmood.ai.
+
+## Optional filters
+
+Follow the [filter verification guide](filters.md) for developer builds. Inspect the selected library separately from the CLI.

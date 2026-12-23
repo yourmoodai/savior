@@ -255,3 +255,7 @@ Set these before starting Claude. Invalid options fail explicitly.
 
 Library interfaces and versioned CLI requests are documented in
 [Contributing](../CONTRIBUTING.md#library-and-cli-contract).
+
+## Optional filters
+
+The built-in filter requires no extension. [Local developer experiments](filters.md) are separate from installed channels.

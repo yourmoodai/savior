@@ -207,16 +207,39 @@ def verify_stage(env, name, sha):
         raise ValueError('native_stage_evidence_mismatch')
 
 
+def qualification_sources(env):
+    if env.get('GITHUB_WORKFLOW_REF') != 'yourmoodai/savior/.github/workflows/qualification.yml@refs/heads/main':
+        raise ValueError('unexpected_qualification_source')
+    sources = json.loads(env['HANDOFF_DIGEST'])
+    if not isinstance(sources, dict) or set(sources) != set(TARGETS):
+        raise ValueError('missing_qualification_target')
+    result = {}
+    for target, value in sources.items():
+        match = re.fullmatch(r'([1-9][0-9]*):([0-9a-f]{64})', value)
+        if not match or int(match[1]) > int(env['GITHUB_RUN_ATTEMPT']):
+            raise ValueError('invalid_qualification_source')
+        result[target] = match.groups()
+    return result
+
+
 def transfer(env, folder):
     namespace = prefix(env)
     op, path, group = env['HANDOFF_OPERATION'], env['HANDOFF_PATH'], env['HANDOFF_GROUP']
     names = objects(env)
+    sources = {}
+    if op == 'get' and group == 'targets' and env['HANDOFF_DIGEST']:
+        sources = qualification_sources(env)
     if not (names and len(names) == len(set(names)) and not (group and env['HANDOFF_NAME'])):
         raise ValueError('ambiguous_handoff_names')
     for name in names:
         if not (re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,160}', name)):
             raise ValueError('invalid_handoff_name')
-        key = namespace + name + '.zip'
+        # Change only the attempt within this validated repository, revision and run.
+        location, expected = namespace, env['HANDOFF_DIGEST']
+        if sources:
+            attempt, expected = sources[name]
+            location = namespace.rsplit('/', 2)[0] + '/' + attempt + '/'
+        key = location + name + '.zip'
         archive = folder / (name + '.zip')
         if op == 'put':
             if group:
@@ -266,7 +289,7 @@ def transfer(env, folder):
             or name.startswith('verified-windows-')
             or name == 'apple-stapled-bundle'
         ):
-            if sha.hex() != env['HANDOFF_DIGEST']:
+            if sha.hex() != expected:
                 raise ValueError('archive_digest_mismatch')
         destination = relative(path)
         if op == 'archive':
