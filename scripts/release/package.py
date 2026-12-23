@@ -14,13 +14,13 @@ from macos_bundle import BUNDLE, RUNTIME, create as create_bundle
 from version_gate import beta_version, development_version
 
 ROOT = Path(__file__).resolve().parents[2]
-NODE = '26.13.1'
+NODE = '26.15.1'
 ARM64_NODE_PIN = Path(__file__).resolve().with_name('node-linux-arm64.sha256')
 TARGETS = {
-    'darwin-arm64': ('tar.gz', 'aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735', 'darwin-arm64'),
-    'linux-x64': ('tar.gz', '518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778', 'linux-x64-gnu'),
-    'linux-arm64': ('tar.gz', '80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d', 'linux-arm64-gnu'),
-    'win32-x64': ('zip', 'e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7', 'win32-x64-msvc'),
+    'darwin-arm64': ('tar.gz', '61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515', 'darwin-arm64'),
+    'linux-x64': ('tar.gz', '1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd', 'linux-x64-gnu'),
+    'linux-arm64': ('tar.gz', '445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5', 'linux-arm64-gnu'),
+    'win32-x64': ('zip', 'd2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e', 'win32-x64-msvc'),
 }
 LIMIT = 210_000_000  # 210 MB, stricter than the host's 256 MiB download limit
 

@@ -1,4 +1,4 @@
-botocore==1.44.9
+botocore==1.45.8
 tree-sitter==0.27.0
 tree-sitter-python==0.25.0
 tree-sitter-rust==0.24.2

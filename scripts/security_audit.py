@@ -9,6 +9,14 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS = ROOT / '.cache/security/current'
 PIP_AUDIT = '2.10.1'
+LOCKFILES = {
+    'Cargo.lock': 'cargo',
+    'package-lock.json': 'npm',
+    'tools/host/package-lock.json': 'npm',
+    'tools/adversarial_reviewer/requirements.txt': 'pip',
+    'scripts/requirements-coreml.txt': 'pip',
+    'tools/host/requirements-windows.txt': 'pip',
+}
 
 
 def validate_report(ecosystem, report):
@@ -31,6 +39,17 @@ def validate_report(ecosystem, report):
         return bool(dependencies) and all(
             not item.get('skip_reason') and item['vulns'] == []
             for item in dependencies)
+    if ecosystem == 'lockfiles':
+        if report.get('ArtifactType') != 'filesystem':
+            return False
+        scanned = {}
+        for result in report['Results']:
+            if not isinstance(result, dict) or result.get('Vulnerabilities'):
+                return False
+            packages = result.get('Packages')
+            if isinstance(packages, list) and packages:
+                scanned[result['Target']] = result['Type']
+        return LOCKFILES.items() <= scanned.items()
     if ecosystem == 'container':
         return bool(report['Metadata']) and all(
             not result.get('Vulnerabilities') for result in report['Results'])
@@ -58,7 +77,7 @@ def run_audit(name, ecosystem, command):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('ecosystem', choices=['all', 'npm', 'rust', 'python', 'container'])
+    parser.add_argument('ecosystem', choices=['all', 'npm', 'rust', 'python', 'container', 'lockfiles'])
     parser.add_argument('--image', default='savior-release-tools')
     args = parser.parse_args()
     audits = []
@@ -79,6 +98,16 @@ def main():
                 '--strict', '--disable-pip', '--require-hashes',
                 '--format', 'json', '-r', requirements,
             ]))
+    # Reuse the container job's pinned scanner and vulnerability database.
+    if args.ecosystem in ('all', 'container', 'lockfiles'):
+        audits.append(('lockfiles', 'lockfiles', [
+            'trivy', 'fs', '--config', '/dev/null', '--ignorefile', '/dev/null',
+            '--scanners', 'vuln', '--include-dev-deps', '--list-all-pkgs',
+            '--file-patterns', r'pip:requirements-(coreml|windows)\.txt$',
+            '--skip-dirs', '.cache', '--skip-dirs', 'target',
+            '--skip-dirs', 'node_modules', '--skip-dirs', 'tools/host/node_modules',
+            '--format', 'json', '--exit-code', '1', '.',
+        ]))
     if args.ecosystem in ('all', 'container'):
         audits.append(('container', 'container', [
             'trivy', 'image', '--config', '/dev/null', '--ignorefile', '/dev/null',
