@@ -314,3 +314,16 @@ test('site checks run inside required validation with read-only access to the au
     assert.ok(policy.neutral.includes(path));
   assert.ok(!policy.neutral.includes('scripts/release/ci_impact.py'));
 });
+
+test('isolated mac capacity requires a local receipt and is scoped to one attempt',()=>{
+  const read=name=>yaml.load(readFileSync('.github/workflows/'+name+'.yml','utf8'));
+  const validation=read('pr-validation');
+  const units=read('pr-unit-tests');
+  assert.equal(validation.on.workflow_dispatch.inputs.mac_capacity.default,'hosted');
+  assert.equal(units.on.workflow_call.inputs.mac_capacity.default,'hosted');
+  assert.deepEqual(validation.jobs.unit_tests.needs,['start','admission']);
+  assert.equal(validation.jobs.unit_tests.with.mac_capacity,
+    "${{ inputs.mac_capacity == 'isolated' && needs.start.outputs.local_check && 'isolated' || 'hosted' }}");
+  assert.equal(units.jobs.rust['runs-on'],
+    "${{ matrix.os == 'macos-15' && inputs.mac_capacity == 'isolated' && format('isolated-mac-{0}-{1}', github.run_id, github.run_attempt) || matrix.os }}");
+});

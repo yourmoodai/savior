@@ -17,6 +17,11 @@ on:
       local_check_id:
         description: Completed local review App check
         type: string
+      mac_capacity:
+        description: Use an operator-provisioned Mac for this approved validation only
+        type: choice
+        default: hosted
+        options: [hosted, isolated]
       pr_budget_usd:
         description: Maintainer approval of an absolute PR spending cap in USD for this run
         type: string
@@ -207,6 +212,7 @@ jobs:
       site_check: ${{ needs.admission.outputs.site_check }}
       revision: ${{ needs.admission.outputs.test_sha }}
       suite: ${{ needs.admission.outputs.native_suite }}
+      mac_capacity: ${{ inputs.mac_capacity == 'isolated' && needs.start.outputs.local_check && 'isolated' || 'hosted' }}
   required_checks:
     if: always() && needs.start.outputs.authorized == 'true'
     needs: [start, admission, commits, unit_tests]
