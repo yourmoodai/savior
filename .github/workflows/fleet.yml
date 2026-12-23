@@ -1,0 +1,33 @@
+name: Isolated Mac smoke test
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        required: true
+        type: choice
+        options: [macos-15]
+      revision:
+        required: true
+        type: string
+permissions: {}
+cache-mode: none
+jobs:
+  verify:
+    if: >-
+      github.repository == 'yourmoodai/savior' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      inputs.image == 'macos-15' && github.sha == inputs.revision
+    runs-on: ${{ format('isolated-{0}-{1}-{2}', inputs.image, github.run_id, github.run_attempt) }}
+    timeout-minutes: 5
+    steps:
+      - name: Verify the isolated runner
+        shell: bash
+        run: |
+          set -eu
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+          test "$(id -u)" != 0
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test ! -e "$GITHUB_WORKSPACE/.git"
+          printf '%s\n' 'isolated macOS smoke test passed'
