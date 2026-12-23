@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,9 @@ def check(cli):
             subprocess.run(["rustc", "--edition=2024", "--crate-type=cdylib",
                             "--cfg", flag, fixture, "-o", lib], check=True)
             return lib
+        alone = Path(shutil.copy2(cli, tmp))
+        missing = exercise(alone, Path(tmp) / ("missing"+suffix), "sample", "error")
+        assert missing["code"] == "filter_host_unavailable"
         good = build("faults")
         mask = build("mask_word")
         exercise(cli, mask, "sample", "error")

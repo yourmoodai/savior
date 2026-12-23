@@ -16,3 +16,4 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.1"
 base16ct.workspace = true
+tempfile = "3.27.0"

@@ -55,6 +55,70 @@ enum Capability {
     MaskWord = 2,
 }
 
+// The parent owns the snapshot so timeout and worker exit also clean it up.
+// The loader never receives the caller-controlled source path.
+struct Snapshot {
+    #[cfg(windows)]
+    _guard: fs::File,
+    _directory: tempfile::TempDir,
+    path: PathBuf,
+}
+
+impl Snapshot {
+    fn create(source: &Path) -> io::Result<Self> {
+        let mut builder = tempfile::Builder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let directory = builder.prefix("savior-").tempdir()?;
+        let path = directory
+            .path()
+            .join(format!("filter.{}", env::consts::DLL_EXTENSION));
+        let input = fs::File::open(source)?;
+        let size = input.metadata()?.len();
+        {
+            let mut output = fs::File::create_new(&path)?;
+            if io::copy(&mut input.take(size), &mut output)? != size {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o400))?;
+            fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o500))?;
+        }
+        #[cfg(windows)]
+        let guard = {
+            use std::os::windows::fs::OpenOptionsExt;
+            const GENERIC_READ: u32 = 0x8000_0000;
+            const FILE_SHARE_READ: u32 = 1;
+            fs::File::options()
+                .access_mode(GENERIC_READ)
+                .share_mode(FILE_SHARE_READ)
+                .open(&path)?
+        };
+        Ok(Self {
+            #[cfg(windows)]
+            _guard: guard,
+            _directory: directory,
+            path,
+        })
+    }
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(self._directory.path(), fs::Permissions::from_mode(0o700));
+        }
+    }
+}
+
 struct Extension {
     capability: Capability,
     path: PathBuf,
@@ -63,6 +127,7 @@ struct Extension {
 impl Detector for Extension {
     fn detect(&mut self, text: &str) -> savior::Result<Vec<Span>> {
         savior::validate_text(text)?;
+        let snapshot = Snapshot::create(&self.path).map_err(|_| Error::ModelUnavailable)?;
         let mut command = Command::new(env::current_exe().map_err(|_| Error::ModelUnavailable)?);
         command.env_clear();
         #[cfg(windows)]
@@ -74,7 +139,7 @@ impl Detector for Extension {
                 Capability::Spans => "worker",
                 Capability::MaskWord => "mask-worker",
             })
-            .arg(&self.path)
+            .arg(&snapshot.path)
             .arg(&self.hash)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -260,6 +325,22 @@ mod tests {
         }
         assert!(mask_words("`damn`", vec![span(1, 5)]).is_err());
         assert_eq!(mask_words(text, vec![]).unwrap().text, text);
+    }
+    #[test]
+    fn snapshot_survives_source_replacement_and_cleans_up() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("input");
+        fs::write(&source, b"verified").unwrap();
+        let hash = digest(&source).unwrap();
+        let pinned = Snapshot::create(&source).unwrap();
+        let path = pinned.path.clone();
+        fs::write(&source, b"modified").unwrap();
+        fs::remove_file(&source).unwrap();
+        fs::write(&source, b"replacement").unwrap();
+        assert_eq!(digest(&path).unwrap(), hash);
+        assert_ne!(digest(&source).unwrap(), hash);
+        drop(pinned);
+        assert!(!path.exists());
     }
     #[test]
     fn exact_frames_only() {

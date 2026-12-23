@@ -10,6 +10,10 @@ fn main() {
             args.first().and_then(|s| s.to_str()),
             Some("development" | "staging")
         ) {
+            println!(
+                "{}",
+                serde_json::json!({"version":1,"status":"error","code":"invalid_command"})
+            );
             std::process::exit(2);
         }
         let status = std::env::current_exe().and_then(|exe| {
@@ -20,7 +24,16 @@ fn main() {
             .args(args)
             .status()
         });
-        std::process::exit(status.ok().and_then(|s| s.code()).unwrap_or(1));
+        match status.ok().and_then(|s| s.code()) {
+            Some(code) => std::process::exit(code),
+            None => {
+                println!(
+                    "{}",
+                    serde_json::json!({"version":1,"status":"error","code":"filter_host_unavailable"})
+                );
+                std::process::exit(1);
+            }
+        }
     }
     if std::env::args().nth(1).as_deref() == Some("network") {
         let code = network::launch().unwrap_or_else(|_| {

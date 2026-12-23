@@ -62,7 +62,12 @@ Use `shasum -a 256`, `sha256sum`, or `Get-FileHash`. Inspect exports and
 dependencies with `nm -gU` and `otool -L` on macOS, `readelf -Ws -d` on
 Linux, or `dumpbin /exports /dependents` on Windows. Inspect loaded modules
 using `vmmap`, `/proc/PID/maps`, or Process Explorer during a controlled run.
-Never disable system signing protections. A digest alone cannot establish
+Never disable system signing protections. The parent copies the library into a private temporary directory. The
+worker verifies that snapshot before loading it. Bundle dependencies into
+the library or use system libraries. Sibling libraries at the original
+path are unavailable. Use a trusted temporary directory and account.
+A missing companion returns `filter_host_unavailable` in the JSON error.
+A digest alone cannot establish
 authorship or source equivalence. The staging command takes a verified
 inventory digest after the path. Do not treat it as an installer.
 
