@@ -118,6 +118,23 @@ changed behavior can prevent reuse. A hit may refresh the saved copy.
 **24 hours is the quote lifetime.** See the proposed additional checks in
 [ADR 22](../../docs/adr/0022-reuse-routing-qualification.md).
 
+### Interpreting the forecast
+
+The shared action asks each role about observable behavior, authorization
+or compatibility. Numeric pointers identify possible starting points in
+the existing source map. Every planned change still requires assessment.
+Replay uses the role questions recorded in the frozen quote and preserves
+the earlier defaults for older archives.
+
+The job summary shows a separate advisory Ergo scenario using approximately
+3.1 framed bytes per input token and 1,024 output tokens per initial call.
+The first eight distinct settled PRs per configuration fit a cost ratio,
+including conditional work. The next 19 measure the 95% error radius.
+Later observations report the share within $1. Treat this as an estimate
+for comparable workloads. The sealed checkpoint stores aggregate receipts,
+excludes preflight pauses and separates cold and warm assessments.
+Only the original reservation rules authorize spending.
+
 ### Measuring a cheaper review
 
 Compare per-file and grouped plans on identical evidence. Track qualification

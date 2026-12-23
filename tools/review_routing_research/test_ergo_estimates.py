@@ -6,7 +6,7 @@ from zipfile import ZipFile
 from ergo_estimates import compare, digest, FOCUS, plan_digest
 
 
-def archive(*, cached=False, mismatch=False, tamper=False, output_tokens=None):
+def archive(*, variant='matched', output_tokens=None, questions=None):
     binding = {'repository':'org/repo', 'pr':7, 'head':'head', 'base':'base', 'plans':{},
                'routing':{'routing':{'roles':dict.fromkeys(FOCUS, 'amazon_ergo')},
                           'models':{'amazon_ergo':{'model_id':'us.amazon.ergo-1.0', 'adapter':'converse',
@@ -15,15 +15,17 @@ def archive(*, cached=False, mismatch=False, tamper=False, output_tokens=None):
         binding['routing']['models']['amazon_ergo'].update(review_output_tokens=output_tokens)
     sizing = {'complete_evidence':True, 'first_pass_nanodollars':90000000}
     quote = {'binding':binding, 'review_sizing':dict.fromkeys(('baseline','adaptive'), sizing)}
+    if questions is not None:
+        quote['review_focus'] = questions
     out = io.BytesIO()
     with ZipFile(out, 'w') as z:
         for name in ('baseline', 'adaptive'):
             prompt = [{'role':'user', 'content':'Review the sum.\nReturn JSON with "rationale" in order.'}]
-            primary = ['b' if name == 'adaptive' and mismatch else 'a']
+            primary = ['b' if name == 'adaptive' and variant == 'mismatch' else 'a']
             plan = {'primary_evidence':primary, 'chunks':[{'messages':prompt}]}
-            manifest = {'chunks':[{'cached_assessment':cached}], 'review_plan':plan}
+            manifest = {'chunks':[{'cached_assessment':variant == 'cached'}], 'review_plan':plan}
             binding['plans'][name] = plan_digest(manifest)
-            if tamper:
+            if variant == 'tamper':
                 prompt[0]['content'] += 'tampered'
             z.writestr(name+'-manifest.json', json.dumps({'commit_id':'head','manifest':manifest}))
         quote['id'] = digest(quote)
@@ -32,6 +34,19 @@ def archive(*, cached=False, mismatch=False, tamper=False, output_tokens=None):
 
 
 class ErgoEstimates(unittest.TestCase):
+    def test_replay_uses_frozen_questions_and_rejects_missing_roles(self):
+        questions = {role: 'new '+role for role in FOCUS}
+        requests = []
+        def count(messages):
+            requests.append(messages[-1]['content'])
+            return 2
+        with archive(questions=questions) as report:
+            compare(report, count)
+        self.assertIn('new correctness', requests[0])
+        questions.pop('security')
+        with archive(questions=questions) as report, self.assertRaisesRegex(ValueError, 'role questions'):
+            compare(report, count)
+
     def test_frozen_ergo_allowance_sets_output_projection(self):
         with archive(output_tokens=8192) as report:
             arm = compare(report, lambda _: 10)['arms']['baseline']
@@ -55,5 +70,5 @@ class ErgoEstimates(unittest.TestCase):
 
     def test_rejects_confounded_or_mismatched_arms(self):
         for option, reason in [('cached','cached assessments'), ('mismatch','identical primary'), ('tamper','frozen quote')]:
-            with self.subTest(option=option), archive(**{option:True}) as report, self.assertRaisesRegex(ValueError, reason):
+            with self.subTest(option=option), archive(variant=option) as report, self.assertRaisesRegex(ValueError, reason):
                 compare(report, lambda _:1)
