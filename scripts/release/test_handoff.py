@@ -105,6 +105,28 @@ class HandoffTests(unittest.TestCase):
         self.invoke(**options)
         self.assertEqual(Path('out/demo').read_text(), 'qualified')
 
+    def test_qualification_reuses_only_measured_archives_in_same_run(self):
+        Path('stage').mkdir()
+        Path('stage/demo').write_text('sample')
+        receipts = {}
+        for index, name in enumerate(store.TARGETS):
+            attempt = str(1 + index % 2)
+            self.invoke(HANDOFF_NAME=name, GITHUB_RUN_ATTEMPT=attempt)
+            data = self.objects[f'savior@42/handoff/v1/{"a"*40}/3/{attempt}/{name}.zip'][0]
+            receipts[name] = attempt + ':' + hashlib.sha256(data).hexdigest()
+        args = dict(HANDOFF_OPERATION='get', HANDOFF_GROUP='targets', HANDOFF_NAME='',
+                    GITHUB_WORKFLOW_REF='yourmoodai/savior/.github/workflows/qualification.yml@refs/heads/main')
+        self.invoke(**args, HANDOFF_DIGEST=json.dumps(receipts), HANDOFF_PATH='parts')
+        for name in receipts:
+            self.assertEqual((Path('parts') / name / 'demo').read_text(), 'sample')
+        for invalid in ({}, receipts | {'darwin-arm64': '3:' + 'a'*64},
+                        receipts | {'darwin-arm64': '1:' + 'a'*64}):
+            with self.assertRaises(ValueError):
+                self.invoke(**args, HANDOFF_DIGEST=json.dumps(invalid), HANDOFF_PATH='bad')
+        args['GITHUB_WORKFLOW_REF'] = 'yourmoodai/savior/.github/workflows/release.yml@refs/tags/v1'
+        with self.assertRaisesRegex(ValueError, 'unexpected_qualification_source'):
+            self.invoke(**args, HANDOFF_DIGEST=json.dumps(receipts))
+
     def test_mixed_native_and_matrix_attempts_stop_before_signing(self):
         with patch.object(store, 'aws') as transfer:
             for operation, name, group in (('archive', 'darwin-arm64', ''), ('stage', 'linux-x64', ''),

@@ -17,6 +17,10 @@ Claude Code sends your prompt to the AI service.
 **In development.** Free to build from source. No Savior account.
 The filter runs offline after setup. There is no published installer yet.
 
+The harness, system integrations and built-in filter are open source.
+You can also [test your own detector](docs/filters.md) in a separate
+developer build. Future optional filters may have separate terms.
+
 ## Try it
 
 [Build from source](docs/verify.md#build-the-command-line-tool) and

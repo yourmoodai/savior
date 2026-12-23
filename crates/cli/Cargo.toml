@@ -27,6 +27,9 @@ path = "src/bootstrap.rs"
 name = "savior-node-launcher"
 path = "src/node_launcher.rs"
 
+[features]
+filter-staging = []
+
 [dependencies]
 base16ct.workspace = true
 savior.workspace = true

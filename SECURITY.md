@@ -13,3 +13,7 @@ report before posting exploit details publicly.
 Savior has no published release yet. Supported client versions and artifact
 qualification are recorded in [release preparation](docs/releases.md).
 Installation success does not establish interception coverage or publisher trust.
+
+## Optional filters
+
+Native filters run with user permissions and receive the entire input. Only test trusted code with synthetic requests. Report unexpected library loading or fallback privately.

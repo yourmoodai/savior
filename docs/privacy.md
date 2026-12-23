@@ -117,3 +117,7 @@ Technology: Perspectives and Models*, chapter 9, pp. 183–185 and 196–198,
 discusses limits of group-level cultural models and distinctions among affective
 concepts. Savior's requirements for contextual review and avoiding personal
 classification are design applications, not validated outcomes from that research.
+
+## Optional filters
+
+An [experimental native detector](filters.md) sees the complete draft. The offline behavior of the built-in filter cannot establish how another library handles data.
