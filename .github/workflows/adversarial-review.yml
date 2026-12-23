@@ -22,7 +22,7 @@ jobs:
       actions: read
       pull-requests: write
       id-token: write
-    uses: yourmoodai/code-review-action/.github/workflows/review.yml@3e55aa39ee88dd60f3b3ae2f93b61eb5c788eda8
+    uses: yourmoodai/code-review-action/.github/workflows/review.yml@fe7807840b1b4e7ec30cdc93ec5b1235686e4e90
     with:
       command_prefix: /savior review
       marker_prefix: savior
@@ -35,4 +35,4 @@ jobs:
       review_plan: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.review_plan || 'cheapest' }}
       qualify_routing: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.qualify_routing == 'true' || github.event.inputs.qualify_routing == true || (github.event.inputs.review_model != '' && github.event.inputs.review_model != 'configured')) }}
       pr_budget_usd: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.pr_budget_usd || '' }}
-      reviewer_ref: 3e55aa39ee88dd60f3b3ae2f93b61eb5c788eda8
+      reviewer_ref: fe7807840b1b4e7ec30cdc93ec5b1235686e4e90

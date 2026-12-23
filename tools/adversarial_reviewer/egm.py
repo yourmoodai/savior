@@ -4,9 +4,12 @@ from model_catalog import select
 from diagnostics import record
 
 FOCUS = {
-    'correctness': 'Prioritize correctness, failure paths and repository invariants.',
-    'security': 'Prioritize privacy, authorization, trust boundaries and untrusted input.',
-    'compatibility': 'Prioritize compatibility, regression coverage and observable behavior.',
+    'correctness': 'Trace the changed input from caller to effect. At the boundary, on failure or with a missing '
+                   'value, which observation distinguishes old and new behavior?',
+    'security': 'Who controls the input and where is authorization enforced? Compare an allowed and a denied '
+                'case. Trace sensitive data across the trust boundary.',
+    'compatibility': 'Compare an unchanged caller with one using the new behavior. Which default, error or '
+                     'observable result changes? Which case do tests actually cover?',
 }
 
 

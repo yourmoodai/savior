@@ -204,6 +204,7 @@ def create(manifests, summary, qualification, *, now=None, qualify_inline=None):
     maximum = sum(i['reserved_nanodollars'] for i in items)
     quote = {'schema': 3, 'binding': binding, 'issued_at': now, 'expires_at': now+86400,
              'phase': 'review' if selected else 'qualification_required',
+             'review_focus': FOCUS,
              'qualify_inline': bool(inline and not selected),
              'projection_informational': True, 'next_call_reserved_nanodollars': next_reservation,
              'review_sizing': {name: sizing(m) for name, m in manifests.items()},

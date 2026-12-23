@@ -269,6 +269,32 @@ def run_heuristic_reviewer(diff: str, files: List[str]) -> Tuple[str, List[Dict]
     return disposition, findings, summary
 
 
+def review_context(files, anchors):
+    """Point to existing evidence. Never promote a patch or path to an instruction."""
+    hints = []
+    if any(f.startswith('.github/workflows/') and f.endswith(('.yml', '.yaml')) for f in files):
+        hints.append('Follow workflow inputs from the caller through defaults and job conditions. '
+                     'Check permissions, runner selection and retries where relevant.')
+    # Expose only locally valid numeric pointers and fixed topic names. A pointer
+    # is a place to start, never an instruction to exclude the rest of the diff.
+    topics = (
+        ('access and consent', ('consent', 'authorize', 'permission', 'local_check')),
+        ('accounting', ('reservation', 'committed', 'budget', 'quota')),
+        ('failure paths', ('fallback', 'rollback', 'on_error', 'except ')),
+    )
+    for topic, terms in topics:
+        ids = []
+        for index, anchor in enumerate(anchors, 1):
+            text = anchor['evidence'].lower()
+            if any(term in text for term in terms):
+                ids.append(str(index))
+                if len(ids) == 3:
+                    break
+        if ids:
+            hints.append(topic+' (IDs '+', '.join(ids)+')')
+    return '\nReview starting points only. Check all evidence. '+' · '.join(hints) if hints else ''
+
+
 def review_messages(diff, files, doc_context, anchors, candidate=None, supporting_context=''):
     from verification import candidates, SCHEMA as verification_schema
     system_prompt, verification_prompt = prompts(SYSTEM_PROMPT, VERIFICATION_PROMPT)
@@ -286,6 +312,8 @@ def review_messages(diff, files, doc_context, anchors, candidate=None, supportin
         )
     system = (system_prompt if candidate is None else verification_prompt) + '\n' + runtime_facts()
     system += "\nReturn JSON matching this schema: " + json.dumps(RESPONSE_SCHEMA if candidate is None else verification_schema)
+    if candidate is None:
+        content += review_context(files, anchors)
     content += supporting_context
     if candidate is None:
         content += ('\nReturn JSON with "rationale", "findings", and "abstention" in that order. '

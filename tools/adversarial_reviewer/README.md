@@ -83,6 +83,75 @@ Historical cost-waiver reviews cannot establish `pr readiness`. Comments cannot
 increase spending limits or resolve missing spending evidence, failed
 qualification, incomplete coverage, or outstanding requests for changes.
 
+## When hosted review needs qualification
+
+A normal PR run looks for an existing pass. If it cannot restore one,
+it pauses before calling Bedrock. Repeating that run cannot create a pass.
+An authorized maintainer can run `pr-validation.yml` on trusted `main` with
+the current PR number, head and base SHAs, `review_model=configured` and
+`qualify_routing=true`. Selecting a specific candidate also opts into live
+qualification. A different routing may need a separate pass.
+
+1. **Check the quote.** Compare the first reservation and the estimated
+   qualification plus review against the shared pilot, PR and daily balances.
+   An estimate counts input bytes plus framing and the full output allowance.
+   The maximum output is often much larger than a real reply. Record actual
+   usage and retained reservations separately. Stop if funding is unclear.
+2. **Test the reviewer.** The current suite checks six clean changes and four
+   seeded defects. A wrong or incomplete verdict stops the individual trials.
+   The per-file plan must then find exactly the affected files in combined
+   clean and defective batches with complete coverage and no truncation.
+   Grouped review must independently pass those comparisons to be eligible.
+3. **Assess the PR.** By default the reviewer chooses the cheapest estimated
+   first pass among eligible plans with complete evidence. Verify the report
+   and bot verdict against the current head and base. On a later PR, check
+   that the same routing restored a pass and skipped repeat qualification.
+   A synthetic pass alone can never approve a PR.
+
+The shared workflow loads the caller's model catalog and routing. Its
+qualification key covers the assessment code and analyzers, model behavior,
+role assignments, prompt settings, cases and runtime facts. A PR change or a
+price-only change does not by itself invalidate this key. The workflow looks
+for up to five recent trusted `review-qualification` archives within 90 days
+and also restores recent review caches. Artifact expiry, size limits and
+changed behavior can prevent reuse. A hit may refresh the saved copy.
+**24 hours is the quote lifetime.** See the proposed additional checks in
+[ADR 22](../../docs/adr/0022-reuse-routing-qualification.md).
+
+### Interpreting the forecast
+
+The shared action asks each role about observable behavior, authorization
+or compatibility. Numeric pointers identify possible starting points in
+the existing source map. Every planned change still requires assessment.
+Replay uses the role questions recorded in the frozen quote and preserves
+the earlier defaults for older archives.
+
+The job summary shows a separate advisory Ergo scenario using approximately
+3.1 framed bytes per input token and 1,024 output tokens per initial call.
+The first eight distinct settled PRs per configuration fit a cost ratio,
+including conditional work. The next 19 measure the 95% error radius.
+Later observations report the share within $1. Treat this as an estimate
+for comparable workloads. The sealed checkpoint stores aggregate receipts,
+excludes preflight pauses and separates cold and warm assessments.
+Only the original reservation rules authorize spending.
+
+### Measuring a cheaper review
+
+Compare per-file and grouped plans on identical evidence. Track qualification
+once per matching configuration, then divide total usage-priced cost by
+completed PR assessments. Include unsuccessful attempts in the numerator.
+Report coverage, false alarms, missed defects, retries and response truncation
+alongside cost. A cheaper incomplete review fails the comparison.
+
+Chip Huyen's *AI Engineering*, chapter 4, discusses component evaluation and
+cost versus latency. Mauricio Aniche's *Effective Software Testing*, section
+2.1.4, motivates testing at and immediately outside each spending limit.
+[Ribeiro et al., CheckList](https://aclanthology.org/2020.acl-main.442/)
+describes testing specific behaviors. The fixtures here exercise a limited
+set of behaviors and cannot establish accuracy on all PRs.
+Use [AWS's US cross-Region rates](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
+when comparing Ergo usage with estimates.
+
 ## Spending ledger and configuration
 
 GitHub Actions assumes `arn:aws:iam::463509296941:role/savior-bedrock-review`
@@ -102,9 +171,8 @@ variable cannot shadow it. Remove the obsolete environment-level enable variable
 Set the repository flag to `false` to stop new reviews; already reserved calls
 remain charged until settlement. The flag does not cancel an in-flight invocation.
 
-Every enabled run requires passing qualification for the exact routing and
-reviewer configuration; successful qualification is reusable for 24 hours. Every
-paid call, including qualification, must fit the PR, daily and shared pilot balances. The ledger reserves each
+Every enabled assessment requires a matching routing qualification.
+Every paid call, including qualification, must fit the PR, daily and shared pilot balances. The ledger reserves each
 selected model's full context and maximum output at its catalog prices before
 invocation. Actual usage releases unused reservations; missing usage and
 interrupted calls retain the maximum. Prices cover modeled inference only, not

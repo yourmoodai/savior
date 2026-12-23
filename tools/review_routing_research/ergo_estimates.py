@@ -11,9 +11,16 @@ import sys
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'adversarial_reviewer'))
-from egm import FOCUS
 from model_catalog import output_limit
 from quote import digest, plan_digest
+
+# Earlier quote digests did not include the role text. Keep those replays
+# reproducible when the current reviewer changes its questions.
+FOCUS = {
+    'correctness': 'Prioritize correctness, failure paths and repository invariants.',
+    'security': 'Prioritize privacy, authorization, trust boundaries and untrusted input.',
+    'compatibility': 'Prioritize compatibility, regression coverage and observable behavior.',
+}
 
 TOKENIZER_REVISION = '6c3135eb42c8ef2ae46eb693e1a503f57432ff26'
 FILES = {
@@ -49,6 +56,10 @@ def compare(archive, count):
     binding = quote['binding']
     if quote['id'] != digest({k:v for k,v in quote.items() if k != 'id'}):
         raise ValueError('invalid frozen quote')
+    questions = quote.get('review_focus', FOCUS)
+    if (not isinstance(questions, dict) or set(questions) != set(FOCUS)
+            or any(not isinstance(q, str) or not q.strip() or len(q) > 1024 for q in questions.values())):
+        raise ValueError('invalid frozen role questions')
     route = binding['routing']
     if any(route['routing']['roles'].get(role) != 'amazon_ergo' for role in FOCUS):
         raise ValueError('expected Ergo for each first-pass role')
@@ -78,7 +89,8 @@ def compare(archive, count):
             before, footer, after = messages[-1]['content'].rpartition('\nReturn JSON with "rationale"')
             if not footer or messages[-1]['role'] != 'user':
                 raise ValueError('unsupported frozen assessment prompt')
-            for focus in FOCUS.values():
+            for role in FOCUS:
+                focus = questions[role]
                 focused = {**messages[-1], 'content':before+'\nReviewer focus: '+focus+footer+after}
                 tokens += count([*messages[:-1], focused])
                 calls += 1
